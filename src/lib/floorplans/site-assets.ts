@@ -6,7 +6,11 @@
 /**
  * The button picture behind a plan's virtual tour link, per site (Jeff,
  * 2026-09-20): a row with a link carries its site's button in
- * virtualTourImageV2, never the builder's still.
+ * virtualTourImageV2, never the builder's still. Life At Sarasota is not
+ * here yet: nobody has said which picture is its button (its Wix site is a
+ * copy of Parrish's, whose file is named for Parrish). Until it is added, a
+ * Sarasota row with a tour link carries the builder's still instead, as a
+ * site without a button does (writeback.ts, writePlanToWix).
  */
 export const VIRTUAL_TOUR_BUTTONS: Readonly<Record<string, string>> = {
   "lifeatlakewood.com":

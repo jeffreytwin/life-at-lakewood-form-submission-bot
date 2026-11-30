@@ -18,7 +18,7 @@ import { describeError, failedAt as failed } from "@/lib/shared/describe-error";
 import { getDataCollection, getItem, insertItem, queryAllItems, updateItem, type WixDataCollection, type WixDataItem } from "@/lib/wix/client";
 import { writePayload } from "@/lib/villages/sync";
 import { villageKey } from "@/lib/villages/ranges";
-import { LAKEWOOD_PROFILE, PARRISH_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
+import { LAKEWOOD_PROFILE, PARRISH_PROFILE, SARASOTA_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
 import { setSelfCheck, type Outcome } from "@/lib/community-alerts/alerts";
 import { PLACES } from "@/lib/community-alerts/announcements";
 import { placeKey, type NewNeighborhoodDetail } from "@/lib/community-alerts/new-neighborhoods";
@@ -66,6 +66,7 @@ const PHOTO_PLACES: Record<string, string> = {
   "lifeatlakewood.com": "Lakewood Ranch, Florida",
   "lifeinwellenpark.com": "Wellen Park, Florida",
   "lifeatparrish.com": "Parrish, Florida",
+  "lifeatsarasota.com": "Sarasota, Florida",
 };
 
 /** A wix:image URI as a URL a browser can show. */
@@ -89,6 +90,7 @@ const PROFILES: Record<string, typeof LAKEWOOD_PROFILE> = {
   "lifeatlakewood.com": LAKEWOOD_PROFILE,
   "lifeinwellenpark.com": WELLEN_PARK_PROFILE,
   "lifeatparrish.com": PARRISH_PROFILE,
+  "lifeatsarasota.com": SARASOTA_PROFILE,
 };
 
 /** The row of a collection a village name matches: by name as the rows write it, else as the scans key places. */

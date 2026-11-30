@@ -28,6 +28,7 @@ const SITE_PLACE: Record<string, string> = {
   "lifeatlakewood.com": "Lakewood Ranch",
   "lifeinwellenpark.com": "Wellen Park",
   "lifeatparrish.com": "Parrish",
+  "lifeatsarasota.com": "Sarasota",
   "lifeinlongboatkey.com": "Longboat Key",
 };
 

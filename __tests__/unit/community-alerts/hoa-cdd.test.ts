@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
-import { checkName, cleanUrl, feesDueIn, mergePages, mergeSiteFees, nextChecks, pagesFor, siteCheck } from "@/lib/community-alerts/hoa-cdd";
+import { checkName, cleanUrl, FEE_SITES, feesDueIn, mergePages, mergeSiteFees, nextChecks, pagesFor, siteCheck } from "@/lib/community-alerts/hoa-cdd";
 import { checklistFor, feeItemKey, siteFeeItemKey } from "@/lib/community-alerts/checklists";
 import { viewOf } from "@/lib/community-alerts/alerts";
 
@@ -109,6 +109,10 @@ describe("a site with no pages listed yet", () => {
 
   it("gets nothing on a site that states no fees, and its pages' to-dos once it has pages", () => {
     expect(siteCheck("lifeatparrish.com", [], ["hoa", "cdd"])).toBeNull();
+    // Life At Sarasota is a copy of Parrish: no site-wide reminder, only its pages once listed.
+    expect(Object.keys(FEE_SITES).sort()).toEqual(["lifeatlakewood.com", "lifeinwellenpark.com"]);
+    expect(siteCheck("lifeatsarasota.com", [], ["hoa", "cdd"])).toBeNull();
+    expect(siteCheck("lifeatsarasota.com", pagesFor([row("s", true, false)], ["hoa"]), ["hoa"])?.pages.map((p) => p.id)).toEqual(["s"]);
     const pages = pagesFor([row("a", true, true)], ["hoa"]);
     expect(siteCheck("lifeatlakewood.com", pages, ["hoa"])).toEqual({ pages });
   });

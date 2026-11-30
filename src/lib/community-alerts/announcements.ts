@@ -25,6 +25,7 @@ export const PLACES: Record<string, string> = {
   "lifeatlakewood.com": "Lakewood Ranch, Florida (the master-planned community in Manatee and Sarasota counties)",
   "lifeinwellenpark.com": "Wellen Park, Florida (the master-planned community in Venice / North Port)",
   "lifeatparrish.com": "Parrish, Florida (Manatee County)",
+  "lifeatsarasota.com": "Sarasota, Florida (Sarasota County)",
 };
 
 export type AnnouncementStatus = "announced" | "coming_soon" | "selling";

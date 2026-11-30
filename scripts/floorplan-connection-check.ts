@@ -701,7 +701,8 @@ async function v2Audit(): Promise<string> {
     for (const r of data ?? []) tracked.set(r.wix_record_id as string, { site: r.site_id, removed: Boolean(r.removed_at), key: r.plan_key });
     if (!data || data.length < 1000) break;
   }
-  const { data: sites } = await supabase.from("fp_sites").select("id, name, wix_site_id, wix_collection_id").order("name");
+  // Only the sites that are switched on: a new site's row is added inactive, before its Wix site is ready to be read.
+  const { data: sites } = await supabase.from("fp_sites").select("id, name, wix_site_id, wix_collection_id").eq("active", true).order("name");
   const lines: string[] = [];
   const seenIds = new Set<string>();
   for (const site of sites ?? []) {

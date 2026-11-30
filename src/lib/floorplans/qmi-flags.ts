@@ -436,9 +436,18 @@ export async function checkSiteFlags(
   return check;
 }
 
-/** Every site, every row. */
+/**
+ * Every site that is switched on, every row. A site whose fp_sites row is
+ * inactive is not read, let alone fixed: a new site's row is added before
+ * its Wix site is ready, and the first one (Life At Sarasota, 2026-11-30)
+ * was a copy of Parrish still holding Parrish's floor plans.
+ */
 export async function checkAllFlags(opts: { dryRun?: boolean; reason: string; budgetMs?: number }): Promise<FlagCheck[]> {
-  const { data: sites } = await supabase.from("fp_sites").select("id, name, wix_site_id, wix_collection_id").order("name");
+  const { data: sites } = await supabase
+    .from("fp_sites")
+    .select("id, name, wix_site_id, wix_collection_id")
+    .eq("active", true)
+    .order("name");
   const deadline = Date.now() + (opts.budgetMs ?? 200_000);
   const checks: FlagCheck[] = [];
   for (const site of (sites ?? []) as SiteRow[]) {

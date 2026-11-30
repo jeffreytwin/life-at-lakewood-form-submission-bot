@@ -20,7 +20,7 @@ import {
   wholeNumberTags,
   type VillageRow,
 } from "@/lib/villages/ranges";
-import { LAKEWOOD_PROFILE, PARRISH_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
+import { LAKEWOOD_PROFILE, PARRISH_PROFILE, SARASOTA_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
 
 describe("villageKey", () => {
   it("ignores case, spacing, dash style and ampersands", () => {
@@ -293,5 +293,30 @@ describe("Parrish's words", () => {
   it("leaves the other sites' aliases empty and their suffix in place", () => {
     expect(applyVillageAliases(rows, LAKEWOOD_PROFILE)).toEqual(rows);
     expect(rangeFields(aggregateVillageRanges(rows)[0], WELLEN_PARK_PROFILE).squareFootageRange).toBe("2,100 square feet");
+  });
+});
+
+describe("Sarasota's words", () => {
+  const rows: VillageRow[] = [
+    { village: "Skye Ranch", source: "plan", price: 649_900, sqft: 2_100, beds: 3, baths: 2, garages: 2, homeType: "Single Family Home" },
+    { village: "Crosswind Ranch", source: "plan", price: 350_000, sqft: 1_520, beds: 3, baths: 2, garages: 2, homeType: "Single Family Home" },
+  ];
+
+  it("are Parrish's: the site is a copy of it, the grey included", () => {
+    const { name, villageAliases, ...parrish } = PARRISH_PROFILE;
+    const { name: sarasotaName, villageAliases: sarasotaAliases, ...sarasota } = SARASOTA_PROFILE;
+    expect(sarasota).toEqual(parrish);
+    expect([name, sarasotaName]).toEqual(["parrish", "sarasota"]);
+    expect(Object.keys(villageAliases).length).toBeGreaterThan(0);
+    expect(sarasotaAliases).toEqual({});
+    expect(noAvailabilityFields(SARASOTA_PROFILE).buildYourHomeColor).toBe("#BEBEBE");
+    const skye = rangeFields(aggregateVillageRanges(applyVillageAliases(rows, SARASOTA_PROFILE))[1], SARASOTA_PROFILE);
+    expect(skye.squareFootageRange).toBe("2,100 square feet");
+    expect(skye.garagesNew).toEqual(["2 Car"]);
+  });
+
+  it("does not rename a village the way Parrish's aliases would", () => {
+    expect(applyVillageAliases(rows, SARASOTA_PROFILE)).toEqual(rows);
+    expect(applyVillageAliases(rows, PARRISH_PROFILE)[1].village).toBe("Crosswind");
   });
 });

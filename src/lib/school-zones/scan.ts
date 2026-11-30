@@ -33,7 +33,7 @@ import {
 } from "@/lib/wix/client";
 import { writePayload } from "@/lib/villages/sync";
 import { villageKey, type VillageRangeProfile } from "@/lib/villages/ranges";
-import { LAKEWOOD_PROFILE, PARRISH_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
+import { LAKEWOOD_PROFILE, PARRISH_PROFILE, SARASOTA_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
 import { ensureSchoolFields, fieldNamed, indexRows, rowNames, VILLAGE_DETAILS, VILLAGE_PAGES } from "@/lib/villages/collections";
 import { setSelfCheck, type Outcome } from "@/lib/community-alerts/alerts";
 import { SchoolZones, type PointZones, type ZoneSource } from "@/lib/school-zones/districts";
@@ -69,6 +69,7 @@ export const SCHOOL_TARGETS: SchoolTarget[] = [
   { domain: "lifeatlakewood.com", collectionId: VILLAGE_DETAILS, profile: LAKEWOOD_PROFILE, pagesCollectionId: VILLAGE_PAGES, staticPages: true },
   { domain: "lifeinwellenpark.com", collectionId: VILLAGE_PAGES, profile: WELLEN_PARK_PROFILE },
   { domain: "lifeatparrish.com", collectionId: VILLAGE_PAGES, profile: PARRISH_PROFILE },
+  { domain: "lifeatsarasota.com", collectionId: VILLAGE_PAGES, profile: SARASOTA_PROFILE },
 ];
 
 /** A school named for at least this share of a village's homes (and two of them) is named on its page. */
@@ -257,14 +258,27 @@ const isDynamicPage = (url: string) => {
   }
 };
 
-export async function siteIds(domain: string): Promise<{ fpSiteId: string | null; lsSiteId: string | null; wixSiteId: string | null }> {
+export interface SiteIds {
+  fpSiteId: string | null;
+  lsSiteId: string | null;
+  wixSiteId: string | null;
+  /** The site is switched on in the Hub (fp_sites.active); false for a site with no row there. */
+  switchedOn: boolean;
+}
+
+export async function siteIds(domain: string): Promise<SiteIds> {
   const [{ data: fp, error: fpError }, { data: ls, error: lsError }] = await Promise.all([
-    supabase.from("fp_sites").select("id, wix_site_id").eq("domain", domain).maybeSingle(),
+    supabase.from("fp_sites").select("id, wix_site_id, active").eq("domain", domain).maybeSingle(),
     supabase.from("ls_sites").select("id, wix_site_id").eq("domain", domain).maybeSingle(),
   ]);
   if (fpError) throw failed(`reading ${domain}'s site`, fpError);
   if (lsError) throw failed(`reading ${domain}'s listings site`, lsError);
-  return { fpSiteId: fp?.id ?? null, lsSiteId: ls?.id ?? null, wixSiteId: fp?.wix_site_id ?? ls?.wix_site_id ?? null };
+  return {
+    fpSiteId: fp?.id ?? null,
+    lsSiteId: ls?.id ?? null,
+    wixSiteId: fp?.wix_site_id ?? ls?.wix_site_id ?? null,
+    switchedOn: fp?.active === true,
+  };
 }
 
 interface LsVillage {
@@ -306,7 +320,7 @@ async function readCollection(wixSiteId: string, collectionId: string) {
 }
 
 /** The villages to check on a site, each with what its page says and where its homes are. */
-async function subjectsOf(target: SchoolTarget, ids: Awaited<ReturnType<typeof siteIds>>, scan: SiteScan): Promise<Subject[]> {
+async function subjectsOf(target: SchoolTarget, ids: SiteIds, scan: SiteScan): Promise<Subject[]> {
   if (!ids.wixSiteId) throw new Error("the site has no Wix site id");
   const wixSiteId = ids.wixSiteId;
   const villages = await lsVillages(ids.lsSiteId);
@@ -464,7 +478,7 @@ async function recordSubject(fpSiteId: string, subject: Subject, detail: SchoolZ
   if (!insertError) scan.raised.push(subject.name);
 }
 
-async function scanSite(target: SchoolTarget, zones: SchoolZones, startedAt: string): Promise<SiteScan> {
+async function scanSite(target: SchoolTarget, ids: SiteIds, zones: SchoolZones, startedAt: string): Promise<SiteScan> {
   const scan: SiteScan = {
     domain: target.domain,
     checked: 0,
@@ -476,7 +490,6 @@ async function scanSite(target: SchoolTarget, zones: SchoolZones, startedAt: str
     handled: [],
     filled: [],
   };
-  const ids = await siteIds(target.domain);
   if (!ids.fpSiteId) throw new Error("the site is not in the Hub");
   const subjects = await subjectsOf(target, ids, scan);
   const byHand = await placesByHand();
@@ -573,7 +586,12 @@ async function scanRunning(now: Date): Promise<boolean> {
   return Boolean(running?.length);
 }
 
-/** Every site's villages against the districts' zones; one scan at a time. */
+/**
+ * Every switched-on site's villages against the districts' zones; one scan
+ * at a time. A target whose site is not in the Hub yet, or is switched off
+ * there (fp_sites.active false), is passed over before anything of it is
+ * read: its Wix site is not ours to read or write until it is on.
+ */
 export async function runSchoolZoneScan(trigger: "cron" | "hub"): Promise<SchoolScan> {
   const now = new Date();
   if (await scanRunning(now)) throw new Error("A school zone scan is already running; it takes a few minutes");
@@ -592,7 +610,12 @@ export async function runSchoolZoneScan(trigger: "cron" | "hub"): Promise<School
     result.problems = zones.problems;
     for (const target of SCHOOL_TARGETS) {
       try {
-        result.sites.push(await scanSite(target, zones, result.startedAt));
+        const ids = await siteIds(target.domain);
+        if (!ids.switchedOn) {
+          logger.info("School zone scan: site is switched off, not scanned", { site: target.domain });
+          continue;
+        }
+        result.sites.push(await scanSite(target, ids, zones, result.startedAt));
       } catch (error) {
         logger.warn("School zone scan failed for a site", { site: target.domain, error: describeError(error) });
         result.sites.push({

@@ -12,6 +12,19 @@ for the standardized schema, and the per-site field maps.
 | lifeinwellenpark.com | `1a8c2755-823e-4882-ae32-e6c108a30e39` | `FloorPlans` ("Floor Plans", 32 fields) | 329 |
 | lifeatparrish.com | `a704cfe5-dd9b-44ff-a017-9d637d8c6fdc` | `FloorPlans` ("Floor Plans", 38 fields) | 829 |
 | lifeinlongboatkey.com | `8b20e921-5b70-4428-8fcd-8c8ef3bad3ab` | none (listings engine site; see `LISTINGS_ENGINE_PLAN.md`) | |
+| lifeatsarasota.com | `10c25891-bfdc-4f8e-9fb3-33ae860eaccc` | `FloorPlans` (a copy of Parrish's) | not yet its own |
+
+**lifeatsarasota.com (added 2026-11-30, switched off).** The Wix site is a
+duplicate of lifeatparrish.com made that day: unpublished, on the free plan,
+and still holding Parrish's listings, floor plans, neighborhoods and media
+folders. It is expected to carry Parrish's collection ids (`HousesforSale`,
+`HousesforSale2`, `HousesforSale-DynamicPages`, `Builders`, `FloorPlans`,
+`FloorPlansV2`) because it is a copy; nothing has read the site through the
+API to confirm that yet, and its site id above is as Jeff gave it. Its rows
+in `ls_sites` and `fp_sites` (migrations 093 and 095) are inactive, and every
+job that walks the sites skips an inactive one, so nothing reads or writes
+this site until Jeff switches it on. See `LISTINGS_ENGINE_PLAN.md`,
+"Onboarding Life At Sarasota".
 
 All three sites also carry `Builders` and a villages/neighborhoods collection
 that the Floorplans reference fields point at. Where the Floor Plans V2

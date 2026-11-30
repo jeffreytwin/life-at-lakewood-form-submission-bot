@@ -10,6 +10,7 @@ import {
   MIN_MLS_HOMES,
   mlsHomes,
   placeKey,
+  SITE_SOURCES,
   titleCase,
   wellenParkHomes,
 } from "@/lib/community-alerts/new-neighborhoods";
@@ -34,6 +35,26 @@ describe("placeKey", () => {
   it("is empty for a name that is only the place", () => {
     expect(placeKey("WELLEN PARK")).toBe("");
     expect(placeKey("Lakewood Ranch")).toBe("");
+  });
+
+  it("keeps Sarasota in a name, the fifth site notwithstanding", () => {
+    // The keys are stored on alerts, the ignore list and the watch list. Wellen Park's
+    // Sarasota National has had its key since before there was a Sarasota site.
+    expect(placeKey("Sarasota National")).toContain("sarasota");
+    expect(placeKey("Sarasota National")).not.toBe(placeKey("National"));
+    expect(placeKey("SARASOTA")).not.toBe("");
+    expect(placeKey("Artistry Sarasota")).not.toBe(placeKey("Artistry"));
+  });
+});
+
+describe("where each site's new neighborhoods are read", () => {
+  it("reads Sarasota from the MLS, as Parrish, and the two master-planned communities from their home finders", () => {
+    expect(SITE_SOURCES).toEqual({
+      "lifeatlakewood.com": "lakewoodranch",
+      "lifeinwellenpark.com": "wellenpark",
+      "lifeatparrish.com": "mls",
+      "lifeatsarasota.com": "mls",
+    });
   });
 });
 

@@ -24,7 +24,13 @@ import { FEE_LABEL, feeItemKey, type Fee, type FeePage, type SiteFees } from "@/
 
 export { FEE_LABEL, type Fee, type FeePage, type SiteFees };
 
-/** The sites that state HOA and CDD fees, and where: each is reminded on schedule even with no pages listed. */
+/**
+ * The sites that state HOA and CDD fees, and where: each is reminded on
+ * schedule even with no pages listed. Life At Sarasota is not one, for the
+ * reason Parrish, which it was copied from, is not: it gets its alert once
+ * it has pages listed. Only a site that is switched on (fp_sites.active)
+ * is checked at all.
+ */
 export const FEE_SITES: Record<string, string> = {
   "lifeatlakewood.com": "Life At Lakewood's blog articles and village pages",
   "lifeinwellenpark.com": "Wellen Park's master HOA and CDD blog article",
@@ -188,9 +194,9 @@ export async function listFeePages(): Promise<FeePageView[]> {
   });
 }
 
-/** The sites a page can be added to. */
+/** The sites a page can be added to: the ones switched on, which are the ones a check is raised for. */
 export async function feeSites(): Promise<string[]> {
-  const { data, error } = await supabase.from("fp_sites").select("domain").order("domain");
+  const { data, error } = await supabase.from("fp_sites").select("domain").eq("active", true).order("domain");
   if (error) throw failed("reading the sites", error);
   return (data ?? []).map((r) => r.domain as string).filter(Boolean);
 }
@@ -267,12 +273,13 @@ export interface FeeCheckResult {
 /**
  * Raises the check for these fees on every site with a page stating them:
  * a new alert, or the open one with the new pages and fees added (it is
- * never raised twice), its items as they were.
+ * never raised twice), its items as they were. A site that is switched off
+ * (fp_sites.active false) is not asked about, whatever pages it has.
  */
 export async function raiseFeeCheck(fees: Fee[], trigger: HoaCddDetail["trigger"], now = new Date()): Promise<FeeCheckResult> {
   const result: FeeCheckResult = { fees, raised: [], added: [], noPages: [] };
   const [{ data: sites, error: sitesError }, { data: pages, error: pagesError }] = await Promise.all([
-    supabase.from("fp_sites").select("id, domain").order("domain"),
+    supabase.from("fp_sites").select("id, domain").eq("active", true).order("domain"),
     supabase.from("ca_fee_pages").select("id, site_id, label, url, hoa, cdd, created_at").order("created_at"),
   ]);
   if (sitesError) throw failed("reading the sites", sitesError);

@@ -2390,3 +2390,66 @@ ever *labelled*. That is the difference between the old pipeline and the
 engine stated as plainly as it can be, and it is why porting those terms as
 filters was always going to behave differently — the thing migration 056
 learned the hard way on Wellen Park.
+
+## Onboarding Life At Sarasota (2026-11-30): seeded, switched off
+
+The fifth site, lifeatsarasota.com. Jeff's decisions that day: it stays on
+Wix and is onboarded the way Parrish and Wellen Park were; its neighborhood
+pages use their URL shape (`/neighborhood/<slug>` and
+`/neighborhood-homes-for-sale/<slug>`); its market is Sarasota and Nokomis;
+Skye Ranch is one neighborhood at launch; and its lead-routing location will
+be named exactly "Life At Sarasota" (Jeff adds that location himself; no
+migration here touches `locations` or agents).
+
+**The Wix site is a copy of Life At Parrish**, made that day: site id
+`10c25891-bfdc-4f8e-9fb3-33ae860eaccc`, unpublished, on the free plan, and
+on 2026-11-30 still holding Parrish's listings, floor plans, neighborhoods
+and media folders. That one fact shaped the change:
+
+- **Every per-site setting is Parrish's** (migration 093): `HousesforSale2`
+  as the shadow target, `HousesforSale` live, `HousesforSale-DynamicPages`
+  for neighborhoods, Residential only, the `shorthand` price tags, the
+  `standard` record style, no field map, and new construction hidden
+  because the site has its own new-build section. That last one decides a
+  lot here: 92 of the 250 Active Sarasota listings the neighborhoods match
+  are flagged new construction.
+- **Nothing may touch the site until it is cleaned.** Its rows in `ls_sites`
+  (093) and `fp_sites` (095) are inactive. The listings engine already took
+  only active sites (`loadActiveSites`). Five other jobs walked a list of
+  sites kept in code, or every `fp_sites` row, without looking at the flag;
+  each now skips a site that is off: the quick move-in flag check, the
+  school zone scan, the village ranges sync, the new-neighborhood scan with
+  the announcement search and the watch list, and the HOA/CDD check.
+  `__tests__/unit/shared/switched-off-site.test.ts` runs each against a
+  database with Sarasota's rows off and checks Wix is never called with its
+  site id and no alert is raised for it.
+- **There are two switches, and they are separate.** `ls_sites.active` turns
+  on the listings engine for the site (discovery, photos, the shadow
+  write). `fp_sites.active` turns on everything keyed to the new-build
+  engine's site row: the five jobs above. Switching on listings in shadow
+  mode does not start any of those.
+
+**Neighborhoods** (migration 094, `scripts/listings-sarasota-villages.mjs`):
+12, with 22 terms from Jeff's draft, tested against the Sarasota listings
+the engine already holds for Life At Lakewood. No Wix item ids yet, since
+the copy's neighborhood items are still Parrish's.
+
+**Open before switch-on:**
+
+1. Clear Parrish's content from the Wix copy, `HousesforSale2` and
+   `FloorPlansV2` included.
+2. Create the `SarasotaListingPhotos` folder in the site's Media Manager. It
+   did not exist on 2026-11-30, and a named folder that does not resolve
+   holds every photo import (migration 046).
+3. Complete Palmer Ranch's term list (it names six of the master
+   community's subdivisions), and test Talon Preserve's term once Nokomis
+   has been pulled.
+4. Fill in each neighborhood's Wix item id once the site's own neighborhood
+   items exist.
+5. Decide how the new-neighborhood scan should read Sarasota. It is set to
+   the MLS, as Parrish is, because the site has no home finder; but the
+   note in `new-neighborhoods.ts` on why Lakewood Ranch and Wellen Park are
+   not read that way applies to a city-sized market, so expect more names
+   than Parrish raises.
+6. Give the site its virtual tour button (`site-assets.ts`) and its inbox
+   tint in the Email Hub, neither of which was known on 2026-11-30.
