@@ -90,7 +90,7 @@ export async function addWatch(entry: NewWatch): Promise<Outcome & { id?: string
   const sourceUrl = entry.sourceUrl?.trim() || null;
   if (sourceUrl && !/^https?:\/\//.test(sourceUrl)) return { ok: false, status: 400, error: "The link must start with http(s)://" };
   const ctx = await siteContext(entry.site);
-  if (!ctx) return { ok: false, status: 400, error: `No site ${entry.site} in the new-build engine` };
+  if (!ctx) return { ok: false, status: 400, error: `${entry.site} is not in the new-build engine, or is switched off` };
   if (ctx.pages.has(key)) {
     return { ok: false, status: 409, error: `${name} already has a village page on ${entry.site} (it is in the listings engine)` };
   }

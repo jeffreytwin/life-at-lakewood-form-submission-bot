@@ -13,6 +13,10 @@ describe("virtualTourButtonFor", () => {
 
   it("is nothing for a site without one", () => {
     expect(virtualTourButtonFor("lifeinlongboatkey.com")).toBeNull();
+    // Life At Sarasota's button is not known yet (2026-11-30). In particular it does not borrow
+    // Parrish's, which the Wix copy it was made from holds.
+    expect(virtualTourButtonFor("lifeatsarasota.com")).toBeNull();
+    expect(Object.keys(VIRTUAL_TOUR_BUTTONS).sort()).toEqual(["lifeatlakewood.com", "lifeatparrish.com", "lifeinwellenpark.com"]);
     expect(virtualTourButtonFor(null)).toBeNull();
     expect(virtualTourButtonFor("")).toBeNull();
   });

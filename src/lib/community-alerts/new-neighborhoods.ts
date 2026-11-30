@@ -18,13 +18,20 @@
 //    home finder, which lists every builder's homes with the neighborhood
 //    they are in. It is the community's own list, so a name on it is a
 //    place we cover.
-//  - Parrish: the MLS's new-construction listings in the site's market.
-//    The MLS market is wider than the place and a builder's single lot
-//    is no neighborhood, so a subdivision needs MIN_MLS_HOMES of them.
+//  - Parrish and Sarasota: the MLS's new-construction listings in the
+//    site's market. The MLS market is wider than the place and a builder's
+//    single lot is no neighborhood, so a subdivision needs MIN_MLS_HOMES
+//    of them. Sarasota has no home finder of its own to read, so it is
+//    read as Parrish is; its market is a whole city, though, so expect
+//    more names than Parrish raises (see the note on the other two below).
 // Lakewood Ranch and Wellen Park are not read from the MLS: their markets
 // take in Sarasota, Bradenton and North Port, and their new-construction
 // listings are mostly infill lots and condominiums (some 250 subdivisions
 // on 2026-10-17).
+//
+// A site is read only while it is switched on (fp_sites.active): siteContext
+// answers null for one that is off, and every caller here and in
+// announcements.ts and watch-list.ts skips a site without a context.
 //
 // A name a person ignores is never raised again. A dismissed alert is
 // raised again after DISMISS_QUIET_DAYS if the homes are still there; a
@@ -63,8 +70,13 @@ export const SITE_SOURCES: Record<string, Exclude<SourceKind, "floorplans">> = {
   "lifeatlakewood.com": "lakewoodranch",
   "lifeinwellenpark.com": "wellenpark",
   "lifeatparrish.com": "mls",
+  "lifeatsarasota.com": "mls",
 };
 
+// "sarasota" is deliberately not here. The keys this makes are stored (on
+// alerts, the ignore list and the watch list), and the word is part of
+// names the live sites already have keys for: Wellen Park's Sarasota
+// National would become "national" and stop matching its own history.
 const PLACE_NAMES = /\b(?:wellen\s+park|lakewood\s+ranch|parrish)\b/g;
 
 /**
@@ -269,10 +281,16 @@ export interface SiteContext {
   communities: { id: string; name: string; running: boolean }[];
 }
 
+/**
+ * What both engines hold for a site; null for a site the new-build engine
+ * does not have, or has switched off (fp_sites.active false). A site that
+ * is off is not scanned, searched for or watched: a new site's row is
+ * added inactive, while its Wix site may still hold another site's content.
+ */
 export async function siteContext(domain: string): Promise<SiteContext | null> {
-  const { data: fpSite, error } = await supabase.from("fp_sites").select("id").eq("domain", domain).maybeSingle();
+  const { data: fpSite, error } = await supabase.from("fp_sites").select("id, active").eq("domain", domain).maybeSingle();
   if (error) throw failed(`reading ${domain}'s site`, error);
-  if (!fpSite) return null;
+  if (!fpSite || fpSite.active === false) return null;
   const { data: lsSite, error: lsError } = await supabase.from("ls_sites").select("*").eq("domain", domain).maybeSingle();
   if (lsError) throw failed(`reading ${domain}'s listings site`, lsError);
   const villages = lsSite ? await loadVillagesWithTerms(lsSite.id) : [];

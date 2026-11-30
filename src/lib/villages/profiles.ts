@@ -106,3 +106,15 @@ export const PARRISH_PROFILE: VillageRangeProfile = {
     "Del Webb Explore North River Ranch": "Del Webb Explore",
   },
 };
+
+/**
+ * Life At Sarasota's Wix site is a duplicate of Life At Parrish (made
+ * 2026-11-30), so its HousesforSale-DynamicPages is Parrish's shape, the
+ * #BEBEBE grey included. The two aliases are Parrish's own villages and
+ * are not carried over.
+ */
+export const SARASOTA_PROFILE: VillageRangeProfile = {
+  ...PARRISH_PROFILE,
+  name: "sarasota",
+  villageAliases: {},
+};

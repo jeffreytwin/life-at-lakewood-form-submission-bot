@@ -17,7 +17,7 @@ const CHECK_OPTIONS: { value: string; label: string; fees: Fee[] }[] = [
   { value: "cdd", label: "CDD only", fees: ["cdd"] },
 ];
 
-const SITE_ORDER = ["lifeatlakewood.com", "lifeinwellenpark.com", "lifeatparrish.com"];
+const SITE_ORDER = ["lifeatlakewood.com", "lifeinwellenpark.com", "lifeatparrish.com", "lifeatsarasota.com"];
 const bySite = (a: string, b: string) => {
   const ia = SITE_ORDER.indexOf(a);
   const ib = SITE_ORDER.indexOf(b);

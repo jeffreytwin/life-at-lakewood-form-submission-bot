@@ -64,13 +64,16 @@ export async function responseError(res: Response): Promise<string | null> {
 /**
  * The colour each site carries across the Hub: the tints the Email Hub
  * gives the site's inbox (yellow Longboat Key, green Wellen Park, purple
- * Lakewood, teal Parrish), keyed by the site's domain.
+ * Lakewood, teal Parrish), keyed by the site's domain. Sarasota's orange
+ * was picked here first (2026-11-30): its inbox is not connected yet, so
+ * the Email Hub has no tint for it to follow.
  */
 const SITE_RGB: Record<string, string> = {
   "lifeinlongboatkey.com": "250, 204, 21", // yellow
   "lifeinwellenpark.com": "52, 211, 153", // green
   "lifeatlakewood.com": "168, 130, 255", // purple
   "lifeatparrish.com": "34, 211, 238", // teal
+  "lifeatsarasota.com": "251, 146, 60", // orange
 };
 
 export interface SiteColors {

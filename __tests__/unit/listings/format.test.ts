@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanizeMessage, modeLabel, plainError, runOutcome } from "@/app/dashboard/listings/format";
+import { humanizeMessage, modeLabel, plainError, runOutcome, siteColors } from "@/app/dashboard/listings/format";
 
 const longboat = { name: "Life in Longboat Key", domain: "lifeinlongboatkey.com", target_collection_id: "HousesforSale2", live_collection_id: "HousesforSale" };
 
@@ -58,5 +58,21 @@ describe("plainError", () => {
 
   it("falls back to the message for a kind it does not know", () => {
     expect(plainError({ kind: "events_dropped", message: "Event buffer cap reached" }, null)).toEqual({ problem: "Event buffer cap reached", nextStep: "Open Details to see what happened." });
+  });
+});
+
+describe("siteColors", () => {
+  const sites = ["lifeinlongboatkey.com", "lifeinwellenpark.com", "lifeatlakewood.com", "lifeatparrish.com", "lifeatsarasota.com"];
+
+  it("gives each of the five sites a colour of its own", () => {
+    const solids = sites.map((domain) => siteColors(domain)?.solid);
+    expect(solids.every(Boolean)).toBe(true);
+    expect(new Set(solids).size).toBe(sites.length);
+    expect(siteColors("LifeAtSarasota.com")).toEqual({ tint: "rgba(251, 146, 60, 0.06)", accent: "rgba(251, 146, 60, 0.35)", solid: "rgb(251, 146, 60)" });
+  });
+
+  it("has none for a site it does not know", () => {
+    expect(siteColors("example.com")).toBeNull();
+    expect(siteColors(null)).toBeNull();
   });
 });

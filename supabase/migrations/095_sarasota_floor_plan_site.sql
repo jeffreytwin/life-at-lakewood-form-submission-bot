@@ -1,0 +1,44 @@
+-- ============================================================
+-- 095: Life At Sarasota in the new-build engine (the fp_sites row)
+--
+-- The first fp_sites row to arrive by migration. The other three (Lakewood
+-- Ranch, Wellen Park, Parrish) were inserted by hand on 2026-07-02 and no
+-- migration or script seeds them (docs/WIX_COLLECTIONS.md, "Supabase seed
+-- state"), so there was no file to extend; this follows their shape as the
+-- docs and the code describe it:
+--
+--   name                  the place, not the site: the existing rows read
+--                         'Lakewood Ranch' (migration 057 says so), and
+--                         sync.ts passes the name to the builder-page
+--                         search as the place a community is in.
+--   wix_collection_id     FloorPlansV2 on every site since Phase 2.
+--   legacy_collection_id  FloorPlans, the hand-kept collection. The Wix
+--                         site is a duplicate of Life At Parrish, so it
+--                         carries both, with Parrish's rows in them.
+--   insert_publish_mode   published, as every site has been since
+--                         2026-09-20: an approval in the Hub is the
+--                         publication.
+--
+-- THE ROW LANDS INACTIVE and must stay that way until the Wix copy has
+-- been cleared of Parrish's floor plans, builders and neighborhoods. This
+-- one flag is what the Hub's site-by-site jobs check before they touch the
+-- site: the quick move-in flag check (qmi-flags.ts, checkAllFlags), the
+-- school zone scan, the village ranges sync, the new-neighborhood scan and
+-- the announcement search (new-neighborhoods.ts, siteContext), and the
+-- HOA/CDD check. The quick move-in check matters most: it runs four times a
+-- day over every fp_sites row and FIXES what it finds in the site's Floor
+-- Plans V2, so until the change that added this migration it would have
+-- started rewriting Parrish's copied rows on the Sarasota site the day
+-- this row existed.
+--
+-- No fp_communities, fp_builders links or fp_builder_communities rows are
+-- added. Those are the nightly sync's work list (it runs each active
+-- connection and does not look at fp_sites.active), and each is set up in
+-- the Hub with its builder. With none, the nightly has nothing to do here.
+--
+-- NOT applied anywhere by the change that added it. Jeff applies it.
+-- ============================================================
+
+INSERT INTO fp_sites (name, domain, wix_site_id, wix_collection_id, legacy_collection_id, active, insert_publish_mode)
+VALUES ('Sarasota', 'lifeatsarasota.com', '10c25891-bfdc-4f8e-9fb3-33ae860eaccc', 'FloorPlansV2', 'FloorPlans', false, 'published')
+ON CONFLICT (domain) DO NOTHING;

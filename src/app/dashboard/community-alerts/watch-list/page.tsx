@@ -6,7 +6,8 @@ import CommunityAlertTabs from "../tabs";
 import { SiteTag, siteStyle, when } from "../alert-card";
 import type { WatchEntry } from "@/lib/community-alerts/watch-list";
 
-const SITES = ["lifeatlakewood.com", "lifeinwellenpark.com", "lifeatparrish.com"];
+// A name can be watched on a site only while the site is switched on; the Hub says so when it is not.
+const SITES = ["lifeatlakewood.com", "lifeinwellenpark.com", "lifeatparrish.com", "lifeatsarasota.com"];
 
 /**
  * "Coming soon" neighborhoods being waited on (Jeff, 2026-10-17). The daily

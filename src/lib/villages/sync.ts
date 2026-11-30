@@ -8,7 +8,8 @@
 // that changed rows, and on its own cron as a safety net; every run is
 // idempotent and writes only what differs. Off until
 // system_settings.village_ranges_enabled is true; the preview (dry run)
-// works regardless.
+// works regardless. A site that is switched off is never read or written,
+// preview included (loadVillageRows, switchedOff).
 
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
@@ -38,7 +39,7 @@ import {
   type VillageRangeProfile,
   type VillageRow,
 } from "@/lib/villages/ranges";
-import { LAKEWOOD_PROFILE, PARRISH_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
+import { LAKEWOOD_PROFILE, PARRISH_PROFILE, SARASOTA_PROFILE, WELLEN_PARK_PROFILE } from "@/lib/villages/profiles";
 
 /** A site whose villages collection carries the range fields: which collection, spelled how (profiles.ts). */
 export interface VillageRangeTarget {
@@ -50,12 +51,14 @@ export interface VillageRangeTarget {
 /**
  * Lakewood's villages live in AmenitiesbyVillage; Wellen Park's and
  * Parrish's in their HousesforSale-DynamicPages ("Neighborhoods"), each in
- * its own words.
+ * its own words. Sarasota's Wix site is a copy of Parrish's, so it is
+ * Parrish's collection and words.
  */
 export const VILLAGE_RANGE_TARGETS: VillageRangeTarget[] = [
   { domain: "lifeatlakewood.com", collectionId: "AmenitiesbyVillage", profile: LAKEWOOD_PROFILE },
   { domain: "lifeinwellenpark.com", collectionId: "HousesforSale-DynamicPages", profile: WELLEN_PARK_PROFILE },
   { domain: "lifeatparrish.com", collectionId: "HousesforSale-DynamicPages", profile: PARRISH_PROFILE },
+  { domain: "lifeatsarasota.com", collectionId: "HousesforSale-DynamicPages", profile: SARASOTA_PROFILE },
 ];
 
 /**
@@ -249,23 +252,38 @@ export function planVillageUpdates(target: VillageRangeTarget, items: WixDataIte
 interface FpSiteRow {
   id: string;
   wix_site_id: string | null;
+  active: boolean | null;
+}
+
+/**
+ * Whether a site is switched off, from its rows in the two sites tables:
+ * its new-build row's flag where it has one, as every site here does; its
+ * listings row's for a site with listings only. A site in neither is not
+ * off, only without a Wix site id. Pure; exported for tests.
+ */
+export function switchedOff(fpSite: { active: boolean | null } | null, lsSite: { active: boolean | null } | null): boolean {
+  if (fpSite) return fpSite.active === false;
+  return lsSite ? lsSite.active === false : false;
 }
 
 /**
  * The rows a site's ranges are read from: its Floor Plans V2 rows that are
  * in Wix and not removed, and its live Homes for Sale rows. Also the Wix
- * site id, from whichever sites table has it.
+ * site id, from whichever sites table has it. For a site that is switched
+ * off: no rows and no Wix site id, so there is nothing to read it with.
  */
-export async function loadVillageRows(domain: string): Promise<{ rows: VillageRow[]; wixSiteId: string | null }> {
+export async function loadVillageRows(domain: string): Promise<{ rows: VillageRow[]; wixSiteId: string | null; switchedOff: boolean }> {
   const rows: VillageRow[] = [];
   let wixSiteId: string | null = null;
 
-  const { data: fpSite, error: fpSiteError } = await supabase
-    .from("fp_sites")
-    .select("id, wix_site_id")
-    .eq("domain", domain)
-    .maybeSingle();
+  const [{ data: fpSite, error: fpSiteError }, { data: lsSite, error: lsSiteError }] = await Promise.all([
+    supabase.from("fp_sites").select("id, wix_site_id, active").eq("domain", domain).maybeSingle(),
+    supabase.from("ls_sites").select("id, wix_site_id, active").eq("domain", domain).maybeSingle(),
+  ]);
   if (fpSiteError) throw new Error(`load floor plan site: ${errorMessage(fpSiteError)}`);
+  if (lsSiteError) throw new Error(`load listings site: ${errorMessage(lsSiteError)}`);
+  if (switchedOff(fpSite as FpSiteRow | null, lsSite as FpSiteRow | null)) return { rows: [], wixSiteId: null, switchedOff: true };
+
   if (fpSite) {
     const site = fpSite as FpSiteRow;
     wixSiteId = site.wix_site_id ?? wixSiteId;
@@ -301,12 +319,6 @@ export async function loadVillageRows(domain: string): Promise<{ rows: VillageRo
     }
   }
 
-  const { data: lsSite, error: lsSiteError } = await supabase
-    .from("ls_sites")
-    .select("id, wix_site_id")
-    .eq("domain", domain)
-    .maybeSingle();
-  if (lsSiteError) throw new Error(`load listings site: ${errorMessage(lsSiteError)}`);
   if (lsSite) {
     const site = lsSite as FpSiteRow;
     wixSiteId = wixSiteId ?? site.wix_site_id ?? null;
@@ -356,7 +368,7 @@ export async function loadVillageRows(domain: string): Promise<{ rows: VillageRo
     }
   }
 
-  return { rows, wixSiteId };
+  return { rows, wixSiteId, switchedOff: false };
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -461,7 +473,7 @@ async function ensureFields(wixSiteId: string, collectionId: string, profile: Vi
 }
 
 async function syncOne(target: VillageRangeTarget, dryRun: boolean): Promise<VillageRangeSyncResult> {
-  const { rows, wixSiteId } = await loadVillageRows(target.domain);
+  const { rows, wixSiteId, switchedOff: off } = await loadVillageRows(target.domain);
   const ranges = aggregateVillageRanges(applyVillageAliases(rows, target.profile));
   const base = { domain: target.domain, collectionId: target.collectionId, dryRun, fieldAdded: false, written: [], failed: [] };
   const emptyPlan: VillageRangePlan = {
@@ -474,6 +486,9 @@ async function syncOne(target: VillageRangeTarget, dryRun: boolean): Promise<Vil
     unmatchedVillages: [],
     itemsWithoutAvailability: [],
   };
+  // Before anything of the site's is read: a site that is off may hold
+  // another site's content (a new site starts as a copy).
+  if (off) return { ...base, plan: emptyPlan, skipped: "site is switched off; nothing read or written" };
   if (!wixSiteId) return { ...base, plan: emptyPlan, skipped: "site has no wix_site_id" };
   // An empty mirror is a broken read, not a market with nothing for sale:
   // writing from it would blank every village.
