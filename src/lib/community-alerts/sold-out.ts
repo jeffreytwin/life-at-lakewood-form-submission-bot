@@ -22,6 +22,7 @@ import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { failedAt as failed } from "@/lib/shared/describe-error";
 import { setSelfCheck } from "@/lib/community-alerts/alerts";
+import { villagePageOf } from "@/lib/floorplans/wix-references";
 
 /** How many rows one read brings back before another is needed. */
 export const PAGE = 1000;
@@ -80,17 +81,20 @@ export interface VillageRow {
 /**
  * The listings engine's neighborhood a new-build community is, by its
  * name or its page's slug ("Crosswind Point" is the listings engine's
- * "Crosswind", at /neighborhood/crosswind-point). Null when none is.
- * Pure; exported for tests.
+ * "Crosswind", at /neighborhood/crosswind-point). Failing both, the
+ * neighborhood whose page the community is set out to show on
+ * (wix-references.ts, VILLAGE_PAGES: "Cassia at Skye Ranch" is on "Skye
+ * Ranch"'s). Null when none is. Pure; exported for tests.
  */
 export function matchVillage(name: string, villages: VillageRow[]): VillageRow | null {
   const key = nameKey(name);
   if (!key) return null;
-  return (
-    villages.find((v) => nameKey(v.name) === key) ??
-    villages.find((v) => v.wix_slug && nameKey(v.wix_slug) === key) ??
-    null
-  );
+  const named = (wanted: string) =>
+    villages.find((v) => nameKey(v.name) === wanted) ?? villages.find((v) => v.wix_slug && nameKey(v.wix_slug) === wanted) ?? null;
+  const own = named(key);
+  if (own) return own;
+  const page = villagePageOf(name);
+  return page ? named(nameKey(page)) : null;
 }
 
 /**

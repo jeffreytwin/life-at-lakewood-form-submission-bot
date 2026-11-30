@@ -100,6 +100,11 @@ neighborhoods collections carry the same four fields.
 | Button colours | green `#2C9E37`, grey `#A0A09F` | green `#2C9E37`, grey `#A0A09F` | green `#2C9E37`, grey `#BEBEBE` |
 | Village aliases | none | none | "Crosswind Ranch" is the row "Crosswind"; "Del Webb Explore North River Ranch" is "Del Webb Explore" |
 
+Life At Sarasota (added 2026-11-30, switched off) is Parrish's column, its
+site being a copy of Parrish's, with aliases of its own: "Esplanade at Skye
+Ranch", "Cassia at Skye Ranch" and "The Towns at Skye Ranch" are the row
+"Skye Ranch".
+
 Price, bedroom and bathroom formats and the two flags are the same on all
 three. Village names match ignoring case, spacing, dash style, apostrophes
 ("River's Reach" is "Rivers Reach") and "&" vs "and"; a profile's aliases

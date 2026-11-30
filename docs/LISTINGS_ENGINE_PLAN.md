@@ -2434,6 +2434,28 @@ and media folders. That one fact shaped the change:
 the engine already holds for Life At Lakewood. No Wix item ids yet, since
 the copy's neighborhood items are still Parrish's.
 
+**Skye Ranch is one page, three new-build communities** (Jeff, 2026-11-30).
+Taylor Morrison sells Esplanade at Skye Ranch, Cassia at Skye Ranch and The
+Towns at Skye Ranch, each from a page of its own, and its extractor takes
+one page per connection, so each is a community in the new-build engine.
+The site has one "Skye Ranch" neighborhood and none named after the three.
+`VILLAGE_PAGES` (`src/lib/floorplans/wix-references.ts`) sets the three out
+as shown on Skye Ranch's page, the way Parrish's Crosswind Point is on
+Crosswind's:
+
+- a Floor Plans V2 row keeps its community's name in the `village` text
+  field ("Cassia at Skye Ranch") and points its `villages` reference at the
+  "Skye Ranch" item; the quick move-in flag check moves a row that points
+  anywhere else;
+- the village ranges count the three communities' plans toward the "Skye
+  Ranch" row (`SARASOTA_PROFILE.villageAliases`), so it says it has new
+  construction;
+- the new-neighborhood scan does not raise the three as neighborhoods with
+  floor plans and no page (`pageKeys`);
+- a sold-out alert for one of them links Skye Ranch's pages
+  (`sold-out.ts`, `matchVillage`). It is still raised per community: one of
+  the three selling out raises an alert while the other two sell.
+
 **Open before switch-on:**
 
 1. Clear Parrish's content from the Wix copy, `HousesforSale2` and

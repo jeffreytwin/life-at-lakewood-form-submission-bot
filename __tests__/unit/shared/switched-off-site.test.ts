@@ -203,8 +203,9 @@ describe("the lists that name Life At Sarasota", () => {
       expect(sarasota.collectionId).toBe(parrish.collectionId);
       expect(sarasota.profile.fields).toEqual(parrish.profile.fields);
       expect(sarasota.profile.buildColors).toEqual(parrish.profile.buildColors);
-      // Parrish's own village aliases are not Sarasota's.
-      expect(sarasota.profile.villageAliases).toEqual({});
+      // Parrish's own village aliases are not Sarasota's: its own are the three Skye Ranch communities.
+      for (const alias of Object.keys(parrish.profile.villageAliases)) expect(sarasota.profile.villageAliases[alias]).toBeUndefined();
+      expect(new Set(Object.values(sarasota.profile.villageAliases))).toEqual(new Set(["Skye Ranch"]));
     }
     // Every site that is scanned for new neighborhoods has a place to search announcements for.
     for (const domain of Object.keys(SITE_SOURCES)) expect(PLACES[domain]).toBeTruthy();

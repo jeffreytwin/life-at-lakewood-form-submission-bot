@@ -81,6 +81,28 @@ describe("a row's builder and neighborhood links (Jeff, 2026-09-28)", () => {
     expect(fixes.every((f) => f.builder1 === undefined)).toBe(true);
   });
 
+  it("sets a Skye Ranch community's row to Skye Ranch's page, and moves one pointing elsewhere (Jeff, 2026-11-30)", () => {
+    const skye = (village: string, villages: unknown) => row({ floorPlanName: "Farnese", builder: "Taylor Morrison", village, builder1: "taylor-morrison", villages });
+    const blank = skye("Esplanade at Skye Ranch", null);
+    const elsewhere = skye("Cassia at Skye Ranch", "grand-park");
+    const right = skye("The Towns at Skye Ranch", "skye-ranch");
+    const fixes = linkFixes([blank, elsewhere, right], () => ({ builderId: "taylor-morrison", villageId: "skye-ranch" }));
+    expect(fixes).toEqual([
+      expect.objectContaining({ itemId: blank.id, village: "Esplanade at Skye Ranch", villages: "skye-ranch" }),
+      expect.objectContaining({ itemId: elsewhere.id, village: "Cassia at Skye Ranch", villages: "skye-ranch" }),
+    ]);
+  });
+
+  it("keeps each Skye Ranch community's quick move-ins under its own floor plans", () => {
+    // The same plan name in two of the three: a home is counted for its own community's plan only.
+    const esplanade = row({ floorPlanName: "Farnese", builder: "Taylor Morrison", village: "Esplanade at Skye Ranch", ...markersFor(false) });
+    const cassia = row({ floorPlanName: "Farnese", builder: "Taylor Morrison", village: "Cassia at Skye Ranch", ...markersFor(false) });
+    const sold = row({ floorPlanName: "9104 Bernini Pl", builder: "Taylor Morrison", village: "Esplanade at Skye Ranch", relatedFloorPlanQuickMoveInOnly: "Farnese" });
+    const { fixes, problems } = flagFixes([esplanade, cassia, sold]);
+    expect(problems).toEqual([]);
+    expect(fixes).toEqual([expect.objectContaining({ itemId: esplanade.id, has: true, homes: 1 })]);
+  });
+
   it("leaves a link set by hand, one already right, and a name that finds nothing", () => {
     const byHand = parrish({ builder1: "richmond-2", villages: "rivers-edge-2" });
     const right = row({ floorPlanName: "Aspen", builder: "Homes by WestBay", village: "Crosswind Point", builder1: "westbay", villages: "crosswind" });

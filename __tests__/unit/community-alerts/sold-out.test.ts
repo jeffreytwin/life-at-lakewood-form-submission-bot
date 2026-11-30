@@ -79,6 +79,21 @@ describe("nameKey and matchVillage", () => {
     expect(matchVillage("Crosswind Point", villages)?.name).toBe("Crosswind");
   });
 
+  it("takes a community set out to show on another neighborhood's page for that neighborhood (Skye Ranch, 2026-11-30)", () => {
+    const sarasota = [village("Skye Ranch", "skye-ranch"), village("Grand Park", "grand-park"), village("Esplanade on Palmer Ranch", "esplanade-on-palmer-ranch")];
+    for (const community of ["Esplanade at Skye Ranch", "Cassia at Skye Ranch", "The Towns at Skye Ranch"]) {
+      expect(matchVillage(community, sarasota)?.name).toBe("Skye Ranch");
+    }
+    expect(matchVillage("Skye Ranch", sarasota)?.name).toBe("Skye Ranch");
+    expect(matchVillage("Crosswind Ranch", villages)?.name).toBe("Crosswind");
+  });
+
+  it("prefers a neighborhood named like the community, and finds none on a site without the page", () => {
+    const own = [village("Skye Ranch", "skye-ranch"), village("Cassia at Skye Ranch", "cassia-at-skye-ranch")];
+    expect(matchVillage("Cassia at Skye Ranch", own)?.name).toBe("Cassia at Skye Ranch");
+    expect(matchVillage("Cassia at Skye Ranch", villages)).toBeNull();
+  });
+
   it("reads an escaped ampersand in a slug, and a stray percent sign, without throwing", () => {
     expect(nameKey("wellen-park-golf-%26-country-club")).toBe(nameKey("Wellen Park Golf & Country Club"));
     expect(() => nameKey("100% Club")).not.toThrow();

@@ -111,10 +111,20 @@ export const PARRISH_PROFILE: VillageRangeProfile = {
  * Life At Sarasota's Wix site is a duplicate of Life At Parrish (made
  * 2026-11-30), so its HousesforSale-DynamicPages is Parrish's shape, the
  * #BEBEBE grey included. The two aliases are Parrish's own villages and
- * are not carried over.
+ * are not carried over. Its own: Skye Ranch is one neighborhood page
+ * (Jeff, 2026-11-30) and Taylor Morrison's three communities there are
+ * each a community in the new-build engine, so their plans count toward
+ * the "Skye Ranch" row with the listings (wix-references.ts, VILLAGE_PAGES,
+ * points their rows at the same page). Without these the three would be
+ * villages no row matches, and the row would say it has no new
+ * construction.
  */
 export const SARASOTA_PROFILE: VillageRangeProfile = {
   ...PARRISH_PROFILE,
   name: "sarasota",
-  villageAliases: {},
+  villageAliases: {
+    "Esplanade at Skye Ranch": "Skye Ranch",
+    "Cassia at Skye Ranch": "Skye Ranch",
+    "The Towns at Skye Ranch": "Skye Ranch",
+  },
 };

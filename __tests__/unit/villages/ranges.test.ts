@@ -308,7 +308,13 @@ describe("Sarasota's words", () => {
     expect(sarasota).toEqual(parrish);
     expect([name, sarasotaName]).toEqual(["parrish", "sarasota"]);
     expect(Object.keys(villageAliases).length).toBeGreaterThan(0);
-    expect(sarasotaAliases).toEqual({});
+    // Its aliases are its own: none of Parrish's, the three Skye Ranch communities instead.
+    for (const alias of Object.keys(villageAliases)) expect(sarasotaAliases[alias]).toBeUndefined();
+    expect(sarasotaAliases).toEqual({
+      "Esplanade at Skye Ranch": "Skye Ranch",
+      "Cassia at Skye Ranch": "Skye Ranch",
+      "The Towns at Skye Ranch": "Skye Ranch",
+    });
     expect(noAvailabilityFields(SARASOTA_PROFILE).buildYourHomeColor).toBe("#BEBEBE");
     const skye = rangeFields(aggregateVillageRanges(applyVillageAliases(rows, SARASOTA_PROFILE))[1], SARASOTA_PROFILE);
     expect(skye.squareFootageRange).toBe("2,100 square feet");
@@ -318,5 +324,25 @@ describe("Sarasota's words", () => {
   it("does not rename a village the way Parrish's aliases would", () => {
     expect(applyVillageAliases(rows, SARASOTA_PROFILE)).toEqual(rows);
     expect(applyVillageAliases(rows, PARRISH_PROFILE)[1].village).toBe("Crosswind");
+  });
+
+  it("counts Taylor Morrison's three Skye Ranch communities toward the one Skye Ranch row (Jeff, 2026-11-30)", () => {
+    const skyeRows: VillageRow[] = [
+      { village: "Esplanade at Skye Ranch", source: "plan", price: 529_000, sqft: 1_680, beds: 2, baths: 2, garages: 2, homeType: "Single Family Home" },
+      { village: "Cassia at Skye Ranch", source: "plan", price: 899_000, sqft: 3_410, beds: 5, baths: 4, garages: 3, homeType: "Single Family Home" },
+      { village: "The Towns at Skye Ranch", source: "plan", price: 389_000, sqft: 1_520, beds: 3, baths: 2.5, garages: 1, homeType: "Townhome" },
+      { village: "Skye Ranch", source: "listing", price: 1_150_000, sqft: 3_900, beds: 4, baths: 3, garages: 3, homeType: "Single Family Residence" },
+      { village: "Grand Park", source: "listing", price: 610_000, sqft: 2_300, beds: 3, baths: 2, garages: 2, homeType: "Single Family Residence" },
+    ];
+    const ranges = aggregateVillageRanges(applyVillageAliases(skyeRows, SARASOTA_PROFILE));
+    expect(ranges.map((r) => r.village)).toEqual(["Grand Park", "Skye Ranch"]);
+    expect(ranges[1]).toMatchObject({ key: villageKey("Skye Ranch"), plans: 3, listings: 1, minPrice: 389_000, maxPrice: 1_150_000, minBeds: 2, maxBeds: 5 });
+    const skye = rangeFields(ranges[1], SARASOTA_PROFILE);
+    expect(skye.hasNewConstruction).toBe(true);
+    expect(skye.buildYourHomeColor).toBe("#2C9E37");
+    expect(skye.priceRange).toBe("$300s - $1M+");
+    expect(skye.homeTypeNew).toEqual(["Single Family Homes", "Townhomes"]);
+    // Parrish's profile knows none of the three: there they would be villages no row matches.
+    expect(aggregateVillageRanges(applyVillageAliases(skyeRows, PARRISH_PROFILE)).map((r) => r.village)).toContain("Cassia at Skye Ranch");
   });
 });

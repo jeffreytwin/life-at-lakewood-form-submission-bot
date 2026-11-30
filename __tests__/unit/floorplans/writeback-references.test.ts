@@ -21,7 +21,8 @@ vi.mock("@/lib/wix/client", async (importOriginal) => {
   };
 });
 
-import { referenceIdOf, referencesFor, villagePageOf } from "@/lib/floorplans/wix-references";
+import { referenceIdOf, referencesFor, VILLAGE_PAGES, villagePageOf } from "@/lib/floorplans/wix-references";
+import { SARASOTA_PROFILE } from "@/lib/villages/profiles";
 
 describe("referenceIdOf: the Builders and villages items a row points at", () => {
   beforeEach(() => {
@@ -76,5 +77,55 @@ describe("a community shown on another neighborhood's page (Jeff, 2026-09-28)", 
     expect(await referencesFor(site, "Homes by WestBay", "Crosswind Point")).toEqual({ builderId: "westbay", villageId: "crosswind" });
     expect(await referencesFor(site, "Homes by WestBay", "Crosswind Ranch")).toEqual({ builderId: "westbay", villageId: "crosswind" });
     expect((await referencesFor(site, "Pulte Homes", "North River Ranch")).villageId).toBe("nrr");
+  });
+});
+
+describe("Skye Ranch: one neighborhood page, three Taylor Morrison communities (Jeff, 2026-11-30)", () => {
+  const COMMUNITIES = ["Esplanade at Skye Ranch", "Cassia at Skye Ranch", "The Towns at Skye Ranch"];
+
+  beforeEach(() => {
+    collections.Builders = [{ id: "taylor-morrison", data: { title: "Taylor Morrison" } }];
+    // As the site has it: a "Skye Ranch" item and none named after the three.
+    collections["HousesforSale-DynamicPages"] = [
+      { id: "skye-ranch", data: { title: "Skye Ranch" } },
+      { id: "grand-park", data: { title: "Grand Park" } },
+      { id: "palmer-ranch", data: { title: "Esplanade on Palmer Ranch" } },
+    ];
+  });
+
+  it("knows each of the three is shown on Skye Ranch's page, however the name is cased or spaced", () => {
+    for (const community of COMMUNITIES) expect(villagePageOf(community)).toBe("Skye Ranch");
+    expect(villagePageOf("ESPLANADE AT SKYE RANCH")).toBe("Skye Ranch");
+    expect(villagePageOf(" the towns at  skye ranch ")).toBe("Skye Ranch");
+    expect(VILLAGE_PAGES).toMatchObject(Object.fromEntries(COMMUNITIES.map((c) => [c, "Skye Ranch"])));
+  });
+
+  it("maps those three and nothing near them", () => {
+    expect(villagePageOf("Skye Ranch")).toBeNull();
+    expect(villagePageOf("Esplanade on Palmer Ranch")).toBeNull();
+    expect(villagePageOf("Esplanade")).toBeNull();
+    expect(villagePageOf("Cassia")).toBeNull();
+    expect(villagePageOf("Towns at Skye Ranch")).toBeNull();
+  });
+
+  it("points their rows at Skye Ranch's page", async () => {
+    const site = { wix_site_id: "sarasota-pages", wix_collection_id: "FloorPlansV2" };
+    for (const community of COMMUNITIES) {
+      expect(await referencesFor(site, "Taylor Morrison", community)).toEqual({ builderId: "taylor-morrison", villageId: "skye-ranch" });
+    }
+    expect((await referencesFor(site, "Taylor Morrison", "Grand Park")).villageId).toBe("grand-park");
+  });
+
+  it("finds no page for one of their names on its own, which is why they are set out", async () => {
+    for (const community of COMMUNITIES) {
+      expect(await referenceIdOf("sarasota-own-names", "HousesforSale-DynamicPages", community)).toBeNull();
+    }
+  });
+
+  it("folds the same three into the Skye Ranch row of the village ranges", () => {
+    const skye = Object.entries(VILLAGE_PAGES).filter(([, page]) => page === "Skye Ranch");
+    expect(skye.map(([community]) => community).sort()).toEqual([...COMMUNITIES].sort());
+    for (const [community, page] of skye) expect(SARASOTA_PROFILE.villageAliases[community]).toBe(page);
+    expect(Object.keys(SARASOTA_PROFILE.villageAliases).sort()).toEqual([...COMMUNITIES].sort());
   });
 });

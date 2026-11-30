@@ -46,6 +46,7 @@ import { matchVillage as termMatch } from "@/lib/listings/classify";
 import type { LsSite, VillageWithTerms } from "@/lib/listings/types";
 import { setSelfCheck } from "@/lib/community-alerts/alerts";
 import { findHomesForSalePage, nameKey, type VillageRow } from "@/lib/community-alerts/sold-out";
+import { VILLAGE_PAGES } from "@/lib/floorplans/wix-references";
 
 /** A subdivision needs this many new-construction listings on the MLS to be read as a neighborhood. */
 export const MIN_MLS_HOMES = 3;
@@ -282,6 +283,25 @@ export interface SiteContext {
 }
 
 /**
+ * The placeKeys of the neighborhoods with a page on a site: the listings
+ * engine's villages, by name and by their page's slug, and each community
+ * set out to show on one of those pages (wix-references.ts, VILLAGE_PAGES).
+ * Taylor Morrison's three communities at Skye Ranch have floor plans and
+ * no page named after them, and are on "Skye Ranch"'s (Jeff, 2026-11-30):
+ * without this each was read as a neighborhood with floor plans and no
+ * village page, and raised. A community whose page the site does not have
+ * is not counted. Pure; exported for tests.
+ */
+export function pageKeys(villages: { name: string; wix_slug?: string | null }[]): Set<string> {
+  const pages = new Set<string>([...villages.map((v) => v.name), ...villages.map((v) => v.wix_slug ?? "")].map(placeKey).filter(Boolean));
+  for (const [community, page] of Object.entries(VILLAGE_PAGES)) {
+    const key = placeKey(community);
+    if (key && pages.has(placeKey(page))) pages.add(key);
+  }
+  return pages;
+}
+
+/**
  * What both engines hold for a site; null for a site the new-build engine
  * does not have, or has switched off (fp_sites.active false). A site that
  * is off is not scanned, searched for or watched: a new site's row is
@@ -306,7 +326,7 @@ export async function siteContext(domain: string): Promise<SiteContext | null> {
       (bc) => bc.active && bc.fp_builders?.active !== false
     ),
   }));
-  const pages = new Set<string>([...villages.map((v) => v.name), ...villages.map((v) => v.wix_slug ?? "")].map(placeKey).filter(Boolean));
+  const pages = pageKeys(villages);
   const known = new Set<string>([...pages, ...comms.map((c) => placeKey(c.name)).filter(Boolean)]);
   return { fpSiteId: fpSite.id, domain, lsSite: lsSite as LsSite | null, villages, known, pages, communities: comms };
 }
