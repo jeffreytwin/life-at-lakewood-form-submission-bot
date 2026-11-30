@@ -148,11 +148,25 @@ export interface ReferenceSite {
  * "Crosswind Point" and "Crosswind Ranch", but their homes are shown on
  * "Crosswind"'s; "Del Webb Explore North River Ranch" is shown on "Del
  * Webb Explore"'s.
+ *
+ * Sarasota's Skye Ranch is one neighborhood page at launch (Jeff,
+ * 2026-11-30), while Taylor Morrison sells three communities there, each
+ * with a page of its own on the builder's site and so a connection of its
+ * own here. Their rows keep the community's name as text and point at
+ * "Skye Ranch"'s page; the site has no page named after any of the three.
+ *
+ * The same table says a community has a page wherever the Hub asks: the
+ * new-neighborhood scan (new-neighborhoods.ts, pageKeys) and a sold-out
+ * alert's pages (sold-out.ts, matchVillage). The village ranges fold the
+ * same names into one row by the site's own aliases (villages/profiles.ts).
  */
 export const VILLAGE_PAGES: Readonly<Record<string, string>> = {
   "Crosswind Point": "Crosswind",
   "Crosswind Ranch": "Crosswind",
   "Del Webb Explore North River Ranch": "Del Webb Explore",
+  "Esplanade at Skye Ranch": "Skye Ranch",
+  "Cassia at Skye Ranch": "Skye Ranch",
+  "The Towns at Skye Ranch": "Skye Ranch",
 };
 
 /** The neighborhood page a community's rows point at, when it is not the one named like it. Pure; exported for tests. */

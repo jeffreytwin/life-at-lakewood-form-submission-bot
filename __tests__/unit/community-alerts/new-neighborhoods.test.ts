@@ -9,6 +9,7 @@ import {
   lakewoodRanchHomes,
   MIN_MLS_HOMES,
   mlsHomes,
+  pageKeys,
   placeKey,
   SITE_SOURCES,
   titleCase,
@@ -44,6 +45,42 @@ describe("placeKey", () => {
     expect(placeKey("Sarasota National")).not.toBe(placeKey("National"));
     expect(placeKey("SARASOTA")).not.toBe("");
     expect(placeKey("Artistry Sarasota")).not.toBe(placeKey("Artistry"));
+  });
+});
+
+describe("pageKeys: the neighborhoods a site has a page for", () => {
+  const sarasota = [
+    { name: "Skye Ranch", wix_slug: "skye-ranch" },
+    { name: "Grand Park", wix_slug: "grand-park" },
+  ];
+
+  it("counts a village by its name and by its page's slug", () => {
+    const pages = pageKeys([{ name: "Crosswind", wix_slug: "crosswind-point" }]);
+    expect(pages.has(placeKey("Crosswind"))).toBe(true);
+    expect(pages.has(placeKey("Crosswind Point"))).toBe(true);
+  });
+
+  it("counts Taylor Morrison's three Skye Ranch communities as on Skye Ranch's page (Jeff, 2026-11-30)", () => {
+    const pages = pageKeys(sarasota);
+    for (const community of ["Esplanade at Skye Ranch", "Cassia at Skye Ranch", "The Towns at Skye Ranch"]) {
+      expect(pages.has(placeKey(community))).toBe(true);
+      // The floor plans are grouped under the community's own name: that group is not a new neighborhood.
+      expect(pages.has(groupHomes([{ neighborhood: community, builder: "Taylor Morrison", price: 500_000 }])[0].key)).toBe(true);
+    }
+  });
+
+  it("does not count a community whose page the site lacks, or another community at the same place", () => {
+    expect(pageKeys([{ name: "Grand Park", wix_slug: "grand-park" }]).has(placeKey("Cassia at Skye Ranch"))).toBe(false);
+    const pages = pageKeys(sarasota);
+    expect(pages.has(placeKey("Lakehouse Cove at Skye Ranch"))).toBe(false);
+    expect(pages.has(placeKey("Crosswind Ranch"))).toBe(false);
+  });
+
+  it("counts Parrish's Crosswind Ranch and Del Webb Explore North River Ranch where their pages are", () => {
+    const pages = pageKeys([{ name: "Crosswind", wix_slug: "crosswind-point" }, { name: "Del Webb Explore", wix_slug: null }]);
+    expect(pages.has(placeKey("Crosswind Ranch"))).toBe(true);
+    expect(pages.has(placeKey("Del Webb Explore North River Ranch"))).toBe(true);
+    expect(pages.has(placeKey("North River Ranch"))).toBe(false);
   });
 });
 
