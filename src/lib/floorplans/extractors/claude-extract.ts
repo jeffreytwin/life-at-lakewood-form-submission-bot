@@ -18,6 +18,7 @@ import { recordUsage } from "@/lib/floorplans/ai-usage";
 import { createHash } from "node:crypto";
 import { digestOf, readVersion, rememberRead, rememberedRead, variantOf } from "@/lib/floorplans/page-reads";
 import { runContext } from "@/lib/floorplans/run-context";
+import { isWeekleyPage, weekleyDrawingsFor, weekleyPictures } from "@/lib/floorplans/extractors/weekley";
 import { captionedCarousel, documentBase, drawingsMarked, drawingsNamed, elevationPictures, firstGallery, picturesNamedFor, fullSize, imageAddress, lightboxGallery, namedGallery, onePerPicture, payloadGallery, pictureKey } from "@/lib/floorplans/extractors/plan-page";
 import { classifyRoom, fileNameWords, orderGallery } from "@/lib/floorplans/gallery-order";
 import { pageLooksUnrendered } from "@/lib/floorplans/extractors/rendered";
@@ -1140,9 +1141,17 @@ export async function readPlanPageWithClaude(
       : [...ashton.photos, ...(ashton.still ? [ashton.still] : [])]
     : [];
   const ashtonOutside = ashton && !plan.quickMoveIn ? ashton.hero.filter((h) => !ashton.photos.some((p) => pictureKey(p.src) === pictureKey(h.src))) : [];
+  // David Weekley's are read off the page's own data: its carousel's
+  // pictures, whole, which no heading or gallery block marks (weekley.ts).
+  const weekley = isWeekleyPage(page_.url || plan.sourceUrl);
+  const weekleyPhotos = weekley ? weekleyPictures(html, page_.url || plan.sourceUrl) : [];
   // Read off the page's gallery headings, or failing those its first
   // carousel of captioned slides (Pulte).
-  const headed = ashton ? { first: ashtonPhotos, drop: new Set<string>() } : firstGallery(html, page_.url);
+  const headed = ashton
+    ? { first: ashtonPhotos, drop: new Set<string>() }
+    : weekleyPhotos.length
+      ? { first: weekleyPhotos, drop: new Set<string>() }
+      : firstGallery(html, page_.url);
   const lightbox = ashton || headed.first.length ? null : lightboxGallery(html, page_.url);
   const carousel = ashton || headed.first.length || lightbox?.first.length ? null : captionedCarousel(html, page_.url, plan.quickMoveIn ? undefined : plan.name);
   const marked = lightbox?.first.length
@@ -1285,7 +1294,11 @@ export async function readPlanPageWithClaude(
   // night to night as Claude did or did not report them (2026-09-23).
   // Nor is a picture the markup puts in the page's photo gallery a drawing
   // on Claude's word alone (drawingsNotShownAsPhotos).
-  const markedDrawings = drawingsMarked(html, page_.url);
+  // A David Weekley plan's drawing is in its page's data or its community
+  // page's, never its markup (weekley.ts); a home's page draws its own,
+  // which the markup gives as for anyone's.
+  const weekleyDrawings = weekley ? await weekleyDrawingsFor(html, page_.url || plan.sourceUrl, read) : [];
+  const markedDrawings = weekleyDrawings.length ? weekleyDrawings : drawingsMarked(html, page_.url);
   const shownAsPhotos = [...outsides, ...gallery.first, ...carried].map((i) => fullSize(i.src, html));
   const blueprints = [
     ...plan.blueprintImages,
