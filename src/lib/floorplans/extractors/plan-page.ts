@@ -708,7 +708,17 @@ export function pictureKey(src: string): string {
   } catch {
     // left as written
   }
-  const name = IMAGE_FILE.test(file) ? file : src.slice(folder.length);
+  // An address that names no file keeps its query, which may say which
+  // picture it is — but not the size it is asked at: David Weekley serves
+  // a home's front as ".../TCuWvt?w=400" on the list and ".../TCuWvt?h=800"
+  // in its gallery, and the Radke at Lakeview Crossing carried it twice
+  // (Jeff, 2026-12-01).
+  const name = IMAGE_FILE.test(file)
+    ? file
+    : src
+        .slice(folder.length)
+        .replace(/([?&])(?:width|w|height|h)=\d+(?:&|$)/gi, "$1")
+        .replace(/[?&]+$/, "");
   const sized = name.match(SIZED) ?? name.match(THUMB);
   // And a WordPress upload is that upload at whatever size WordPress cut
   // it to: Neal leads a home with "…Elevation-C1-300x180.jpg" one night
