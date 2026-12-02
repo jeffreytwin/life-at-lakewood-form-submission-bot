@@ -132,6 +132,7 @@ export const EXTRACT_TOOL: Anthropic.Tool = {
             quickMoveIn: { type: "boolean", description: "True if this is a quick move-in / inventory home (often has a street address)" },
             seriesOfPlans: { type: "boolean", description: "True when this entry is not one plan but a group of plans with a page of its own — a series, collection or lot width (\"Seaire 40'\", \"The Townhomes\"), usually showing its own counts of plans and homes (\"3 Plans\", \"9 Homes\") and ranges of sizes and prices. Report it once, with its page link in sourceUrl; its plans are read from that page" },
             relatedPlanName: { type: "string", description: "For a quick move-in: the name of the floor plan it is built from, where the page gives one — an inventory listing usually prints it above the address. Where the page gives a plan both a code and a name (\"Plan B929 The Waterway\"), the name (\"The Waterway\")" },
+            builder: { type: "string", description: "The builder this entry's own card names, where the page labels each entry with its builder — a community's own site listing several builders' homes (\"Builder: David Weekley Homes\"); omit if the page gives none" },
             sourceUrl: { type: "string", description: "Absolute URL of the plan's detail page if linked" },
             description: { type: "string", description: "The builder's own description of the plan, copied exactly as the page writes it, word for word, nothing reworded or shortened, without a heading or title above it; omit if the page gives none" },
             virtualTourUrl: { type: "string", description: "Absolute URL of a virtual tour / 3D walkthrough for this plan; omit if none" },
@@ -198,6 +199,45 @@ export interface ExtractedPlan {
   photoImages?: string[];
   blueprintImages?: string[];
   seriesOfPlans?: boolean;
+  builder?: string;
+}
+
+/**
+ * A builder's name down to what tells it from another's: "David Weekley
+ * Homes" and "David Weekley" are one builder, "Homes by WestBay" and "West
+ * Bay" too, and a card's own label ("Builder: Privada Homes") is the name.
+ */
+function builderWords(name: string | null | undefined): string {
+  return (name ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(?:builders?|homes?|by|the|inc|llc)\b/g, " ")
+    .replace(/\s+/g, "");
+}
+
+/**
+ * A page's entries without the ones it gives to another builder. A
+ * community's own site lists every builder's homes on one page and labels
+ * each: gracewatersrq.com sends all sixteen of Gracewater's, ten "Builder:
+ * Privada Homes" and six "Builder: David Weekley Homes", whatever its
+ * builder filter is set to, and read for Privada the six came through as
+ * Privada's — three David Weekley homes went on the site under the wrong
+ * builder, one of them beside David Weekley's own listing of it at another
+ * price (Jeff, 2026-12-02).
+ *
+ * Only a page that gives some entries to this builder and others to
+ * another is taken for such a page. Where no entry carries this builder's
+ * name, nothing is left out: a name a builder sells under (Del Webb, for
+ * Pulte) is not another builder, and a page emptied by it would read as
+ * every plan gone. An entry with no builder named stays. Pure; exported
+ * for tests.
+ */
+export function ofThisBuilder<T extends { builder?: string }>(entries: T[], builder: string | null | undefined): T[] {
+  const own = builderWords(builder);
+  if (!own) return entries;
+  const named = entries.map((entry) => builderWords(entry.builder));
+  if (!named.some((n) => n === own) || !named.some((n) => n && n !== own)) return entries;
+  return entries.filter((_, i) => !named[i] || named[i] === own);
 }
 
 /** Strip HTML to visible text; keep img/link URLs as annotations. */
@@ -1541,7 +1581,17 @@ async function listPage(
     reported = list;
     if (list.length) await rememberRead(url, "list", digest, variant, reported, LIST_READ_MODEL, content);
   }
-  const answered = reported.filter((p) => p?.name?.trim()).map(withoutBlanks);
+  const named = reported.filter((p) => p?.name?.trim()).map(withoutBlanks);
+  // Another builder's homes on a community's own site are not this builder's (ofThisBuilder).
+  const answered = ofThisBuilder(named, runContext()?.builder);
+  if (answered.length < named.length) {
+    logger.info("Another builder's entries left out of a page shared by several builders", {
+      url,
+      builder: runContext()?.builder,
+      kept: answered.length,
+      leftOut: named.filter((p) => !answered.includes(p)).map((p) => `${p.name} (${p.builder})`),
+    });
+  }
   // A series is a page of plans, not a plan (Dream Finders' Seaire, Jeff
   // 2026-09-26): its page is read in its turn (extractPages).
   const series = [

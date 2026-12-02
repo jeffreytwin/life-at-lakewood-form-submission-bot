@@ -23,6 +23,7 @@ import {
   EXTRACT_TOOL_STRICT,
   drawingsOrPhotos,
   drawingsNotShownAsPhotos,
+  ofThisBuilder,
 } from "@/lib/floorplans/extractors/claude-extract";
 import type { NormalizedPlan } from "@/lib/floorplans/types";
 import { elevationPictures, firstGallery } from "@/lib/floorplans/extractors/plan-page";
@@ -914,5 +915,85 @@ describe("livingSqft (Kolter's Woodland Preserve, 2026-10-07)", () => {
     expect(livingSqft(3405, "3,405 Total Sq. Ft. Move-In: Immediate")).toBe(3405);
     expect(livingSqft(1638, "1,638 Sq Ft")).toBe(1638);
     expect(livingSqft(null, rachel)).toBeNull();
+  });
+});
+
+describe("ofThisBuilder (Gracewater's own site, 2026-12-02)", () => {
+  // gracewatersrq.com/find-a-home/?builder=privada-homes as a fetch gets it:
+  // every home of both builders, each card headed with its builder.
+  const privada = "Builder: Privada Homes";
+  const weekley = "BUILDER: DAVID WEEKLEY HOMES";
+  const gracewater = [
+    { name: "Tidal View", builder: privada },
+    { name: "Bay Haven", builder: privada },
+    { name: "721 Anegada Lane", builder: privada },
+    { name: "Bishop", builder: weekley },
+    { name: "Fieldview", builder: weekley },
+    { name: "2849 Marrakesh Lane", builder: weekley },
+    { name: "751 Maldives Trail", builder: weekley },
+    { name: "2841 Marrakesh Lane", builder: weekley },
+  ];
+  const names = (entries: { name: string }[]) => entries.map((e) => e.name);
+
+  it("leaves another builder's homes out of a page that lists both", () => {
+    expect(names(ofThisBuilder(gracewater, "Privada Homes"))).toEqual(["Tidal View", "Bay Haven", "721 Anegada Lane"]);
+    expect(names(ofThisBuilder(gracewater, "David Weekley Homes"))).toEqual([
+      "Bishop",
+      "Fieldview",
+      "2849 Marrakesh Lane",
+      "751 Maldives Trail",
+      "2841 Marrakesh Lane",
+    ]);
+  });
+
+  it("knows a builder by its name however the card writes it", () => {
+    const page = [
+      { name: "Sandpiper", builder: "Privada" },
+      { name: "Egret", builder: "privada homes, llc" },
+      { name: "Bayport", builder: "West Bay" },
+      { name: "Bishop", builder: "David Weekley" },
+    ];
+    expect(names(ofThisBuilder(page, "Privada Homes"))).toEqual(["Sandpiper", "Egret"]);
+    expect(names(ofThisBuilder(page, "Homes by WestBay"))).toEqual(["Bayport"]);
+    // Two builders that share a word are two builders.
+    const neal = [
+      { name: "Avery", builder: "Neal Communities" },
+      { name: "Captiva", builder: "Neal Signature Homes" },
+    ];
+    expect(names(ofThisBuilder(neal, "Neal Signature Homes"))).toEqual(["Captiva"]);
+  });
+
+  it("keeps an entry the page gives to no builder", () => {
+    const page = [{ name: "Tidal View", builder: privada }, { name: "Seascape" }, { name: "Bishop", builder: weekley }];
+    expect(names(ofThisBuilder(page, "Privada Homes"))).toEqual(["Tidal View", "Seascape"]);
+  });
+
+  it("leaves a builder's own page as it is", () => {
+    const own: { name: string; builder?: string }[] = [{ name: "Aspen" }, { name: "Birch" }];
+    expect(ofThisBuilder(own, "Pulte Homes")).toBe(own);
+    const allOurs = [{ name: "Aspen", builder: "Pulte Homes" }, { name: "Birch", builder: "Pulte" }];
+    expect(ofThisBuilder(allOurs, "Pulte Homes")).toBe(allOurs);
+  });
+
+  it("empties no page over a name the builder sells under", () => {
+    // Del Webb is Pulte's: no entry carries the connection's own name, so
+    // none is taken for another builder's.
+    const delWebb = [
+      { name: "Prestige", builder: "Del Webb" },
+      { name: "Mystique", builder: "Del Webb" },
+    ];
+    expect(ofThisBuilder(delWebb, "Pulte Homes")).toBe(delWebb);
+  });
+
+  it("leaves the list alone when the run names no builder", () => {
+    expect(ofThisBuilder(gracewater, null)).toBe(gracewater);
+    expect(ofThisBuilder(gracewater, "")).toBe(gracewater);
+  });
+
+  it("is asked of the list in both of its forms", () => {
+    const fieldsOf = (tool: typeof EXTRACT_TOOL) =>
+      (tool.input_schema as unknown as { properties: { plans: { items: { properties: Record<string, unknown> } } } }).properties.plans.items.properties;
+    expect(fieldsOf(EXTRACT_TOOL)).toHaveProperty("builder");
+    expect(fieldsOf(EXTRACT_TOOL_STRICT)).toHaveProperty("builder");
   });
 });
