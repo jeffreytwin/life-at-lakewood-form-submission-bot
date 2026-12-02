@@ -23,7 +23,12 @@ import { readingPrompts } from "@/lib/floorplans/extractors/claude-extract";
 // so the queue does not get every description at once.
 // 2026-10-14: without the heading above the prose. Neither version raised:
 // a read kept with one has it taken off (diff.ts, withoutHeadline).
-const PINNED = "44cd85685e5daf6494f9c0282fd18400a272005e9b7e4f4ec4544acda5e9cca0";
+// 2026-12-02: a list entry says which builder its card names, for a
+// community's own site that lists several builders' homes (ofThisBuilder).
+// "Privada Homes" raised, whose list at Gracewater is such a page; no other
+// builder's saved list needs it, a builder's own site names no builder per
+// entry.
+const PINNED = "77c2b8e72c4f7f4e93ae533255ee845e65637858450e7366fe8cb3b87a0b7471";
 
 describe("what Claude is told when it reads a page (2026-10-07)", () => {
   it("is pinned, so a change to it is a choice of which pages to read again", () => {

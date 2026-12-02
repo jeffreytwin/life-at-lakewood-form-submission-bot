@@ -87,7 +87,12 @@ export const READ_VERSION = 1;
  * 2 after a fix to how its sizes are read). A builder not named here is
  * at 0.
  */
-export const BUILDER_READ_VERSIONS: Record<string, number> = {};
+export const BUILDER_READ_VERSIONS: Record<string, number> = {
+  // 2026-12-02: its homes are listed on Gracewater's own site beside David
+  // Weekley's, and a list read before the reader noted each entry's builder
+  // says nothing of whose each is (claude-extract.ts, ofThisBuilder).
+  "Privada Homes": 1,
+};
 
 /** The version a builder's reads are kept under: the read version and the builder's own. Pure. */
 export function readVersion(builder: string | null | undefined): string {
