@@ -110,6 +110,7 @@ const INBOX_TINT: Record<string, string> = {
   "lynn@lifeinwellenpark.com": "rgba(52, 211, 153, 0.06)",  // green
   "lynn@lifeatparrish.com": "rgba(34, 211, 238, 0.06)",     // cyan
   "lynn@lifeinlongboatkey.com": "rgba(250, 204, 21, 0.06)", // yellow
+  "lynn@lifeatsarasota.com": "rgba(251, 146, 60, 0.06)",    // orange
 };
 
 /** Accent color for inbox left-border highlight */
@@ -118,6 +119,7 @@ const INBOX_ACCENT: Record<string, string> = {
   "lynn@lifeinwellenpark.com": "rgba(52, 211, 153, 0.35)",
   "lynn@lifeatparrish.com": "rgba(34, 211, 238, 0.35)",
   "lynn@lifeinlongboatkey.com": "rgba(250, 204, 21, 0.35)",
+  "lynn@lifeatsarasota.com": "rgba(251, 146, 60, 0.35)",
 };
 
 const POLL_INTERVAL_MS = 15_000;
