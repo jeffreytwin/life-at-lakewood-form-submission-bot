@@ -80,6 +80,13 @@ describe("a home named by its list label takes the address its own page gives", 
     });
   });
 
+  it("takes the street alone, without the city, state and zip", () => {
+    expect(homeAddressed(listed, "18366 Rockport Place, Lakewood Ranch, FL 34211")).toMatchObject({
+      name: "18366 Rockport Place",
+      planKey: "18366-rockport-place",
+    });
+  });
+
   it("is left alone where the list already named it by that address, it is a plan, or the page gives none", () => {
     expect(homeAddressed(home(), "12422 Stonegate Trail")).toEqual({});
     expect(homeAddressed(home({ name: "12422 Stonegate Trail, Lot 14" }), "12422 Stonegate Trail")).toEqual({});
