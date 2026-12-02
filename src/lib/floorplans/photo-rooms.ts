@@ -293,6 +293,31 @@ export function withLookedAtRooms(plan: NormalizedPlan, looked: Map<string, Phot
   return { ...plan, galleryImages: ordered.urls, galleryMeta: meta };
 }
 
+/**
+ * The builders' own lead pictures a run should look at before it orders
+ * its galleries: one nobody has looked at, leading a gallery where another
+ * picture has been seen to be the front. Left unseen, such a lead loses its
+ * place for good (withLookedAtRooms), and in a gallery of five or fewer it
+ * stays unseen, because the background sort never looks at one that small
+ * (sort-queue.ts, FEW_PHOTOS). Neal's 6246 Dry Tortugas Drive opened on the
+ * plan's stock rendering, looked at for another home in October, with the
+ * home's own elevation behind it (Jeff, 2026-12-02: "the main image for the
+ * quick move-in is not the main image on the landing page"). Looked at, a
+ * lead that shows the front keeps the lead, being the first of the fronts
+ * (sortByRooms), and one that does not gives way as before (Pulte's "Peace
+ * of Mind" graphic). Each picture once, in the order the plans came. Pure.
+ */
+export function unseenLeads(plans: Pick<NormalizedPlan, "galleryImages">[], looked: Map<string, PhotoLabel | null>): string[] {
+  const leads = new Set<string>();
+  for (const plan of plans) {
+    const urls = plan.galleryImages ?? [];
+    const lead = urls[0];
+    if (urls.length < 2 || !lead || looked.has(lead)) continue;
+    if (urls.some((url) => looked.get(url) === "front")) leads.add(lead);
+  }
+  return [...leads];
+}
+
 /** Whether most of a gallery's photos are placed already, so looking at them would buy little. Exported for tests. */
 export function mostlyPlaced(plan: Pick<NormalizedPlan, "galleryImages" | "galleryMeta">): boolean {
   const urls = plan.galleryImages ?? [];
