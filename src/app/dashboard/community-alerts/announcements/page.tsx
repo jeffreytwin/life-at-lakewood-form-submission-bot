@@ -42,7 +42,7 @@ export default function AnnouncementsPage() {
         <div>
           <h2>Community Alerts</h2>
           <p className="text-muted">
-            New neighborhoods announced in Lakewood Ranch, Wellen Park and Parrish that don&apos;t have homes for sale yet,
+            New neighborhoods announced in Lakewood Ranch, Wellen Park, Parrish and Sarasota that don&apos;t have homes for sale yet,
             found by a web search every Monday. Watch one to hear the day its homes are listed, Ignore it to never hear
             about it again, or Dismiss it for now.
           </p>

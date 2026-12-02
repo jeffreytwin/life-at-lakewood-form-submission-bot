@@ -245,7 +245,7 @@ export default function SchoolZonesPage() {
               className="btn btn-primary"
               onClick={applyAll}
               disabled={applying || queued.length > 0 || running || Boolean(unfinished)}
-              title="Apply on every Wellen Park and Parrish alert, in the background"
+              title="Apply on every Wellen Park, Parrish and Sarasota alert, in the background"
             >
               {queued.length > 0 ? `Applying… ${queued.length} left` : `Apply all (${applicable.length})`}
             </button>
