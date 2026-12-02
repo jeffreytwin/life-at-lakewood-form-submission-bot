@@ -59,7 +59,7 @@ import { inKnownOrder, withKnownSpellings, withScrapedPictures } from "@/lib/flo
 import { AUTO_RUN } from "@/lib/floorplans/run-state";
 import { runContext, withRunContext } from "@/lib/floorplans/run-context";
 import { runTotals } from "@/lib/floorplans/ai-usage";
-import { rememberedRooms, withLookedAtRooms } from "@/lib/floorplans/photo-rooms";
+import { labelPhotos, rememberedRooms, unseenLeads, withLookedAtRooms } from "@/lib/floorplans/photo-rooms";
 import { listedPictures, picturesOnWix, unwrittenPictureChanges } from "@/lib/floorplans/pictures-on-wix";
 import { CONFIRMED_LABELS, confirmChanges, keepSightings, loadSightings, waitingValues, type Confirmation, type Sighting } from "@/lib/floorplans/confirm-reads";
 import { runFileBudget, withSameFilesAsRecord } from "@/lib/floorplans/same-files";
@@ -615,6 +615,17 @@ export async function loadStandInRules(scope: PlanScopeIds): Promise<StandInRule
 }
 
 /**
+ * The most lead pictures one run looks at itself (preparePlans): three
+ * requests side by side, fifteen pictures apiece (photo-rooms.ts). A
+ * community turned on with more homes than that has the rest looked at by
+ * its next run.
+ */
+const LEADS_LOOKED_AT_PER_RUN = 45;
+
+/** How long a run waits on that look, and never past the time it has to prepare its plans. */
+const LEAD_LOOK_MS = 60_000;
+
+/**
  * What a run makes of the plans its extractor read, before anything is
  * compared or queued: the site's standard fields, quick move-ins tied to
  * their plans, stand-ins, descriptions. Reads settings and stand-in rules
@@ -631,6 +642,13 @@ export async function preparePlans(
     known?: Map<string, Partial<NormalizedPlan> | null>;
     /** The rows those records come from, so a home read under another name finds its own (knownRecordsOf). */
     filed?: FiledHome[];
+    /**
+     * Whether a builder's own lead picture nobody has looked at may be
+     * looked at here, where a picture already seen to be the front would
+     * take its place (photo-rooms.ts, unseenLeads). A run asks for it; the
+     * connection check does not, and so still writes nothing.
+     */
+    lookAtLeads?: boolean;
   } = {}
 ): Promise<NormalizedPlan[]> {
   const { site, community, builder } = scope;
@@ -730,6 +748,29 @@ export async function preparePlans(
   // that cannot be read costs the order, never the run.
   try {
     const looked = await rememberedRooms(plans.flatMap((p) => p.galleryImages));
+    // The one look a run takes itself: a builder's own lead nobody has
+    // looked at, in a gallery where a picture already seen to be the front
+    // would lead instead (unseenLeads). Few on any night, each once ever,
+    // and the answer is remembered, so the order is still the same every
+    // run. A look that fails leaves the order as it was. A home the site
+    // already shows keeps the lead its record has either way (below).
+    const lookFor = Math.min(LEAD_LOOK_MS, (opts.deadline ?? Infinity) - Date.now());
+    if (opts.lookAtLeads && looked.size && lookFor > 0) {
+      const leads = unseenLeads(plans, looked).slice(0, LEADS_LOOKED_AT_PER_RUN);
+      if (leads.length) {
+        // Waited on only so long: a look that outlasts it is remembered
+        // when it lands, and the next run orders by it.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const seen = await Promise.race([
+          labelPhotos(leads).catch(() => null),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), lookFor);
+          }),
+        ]);
+        clearTimeout(timer);
+        for (const lead of leads) if (seen?.has(lead)) looked.set(lead, seen.get(lead) ?? null);
+      }
+    }
     if (looked.size) {
       plans = plans.map((p, i) => {
         const sorted = withLookedAtRooms(p, looked);
@@ -927,6 +968,7 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
       }
       plans = await preparePlans(plans, { site, community, builder }, {
         deadline: startedAt + RUN_PREPARE_MS,
+        lookAtLeads: true,
         known: new Map((canonical ?? []).map((c) => [c.plan_key, c.record as Partial<NormalizedPlan> | null])),
         filed: canonical ?? [],
       });

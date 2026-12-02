@@ -6,6 +6,7 @@ import {
   leadsWithARoom,
   mostlyPlaced,
   sortByRooms,
+  unseenLeads,
   withLookedAtRooms,
   type PhotoLabel,
 } from "@/lib/floorplans/photo-rooms";
@@ -181,6 +182,36 @@ describe("withLookedAtRooms: the same order every run for the same answers", () 
   it("leaves a gallery nobody has looked at exactly as it came", () => {
     const untouched = plan([hero, a, b], meta);
     expect(withLookedAtRooms(untouched, new Map())).toBe(untouched);
+  });
+});
+
+describe("unseenLeads: the builders' own leads a run looks at before it orders a gallery", () => {
+  // Neal's 6246 Dry Tortugas Drive (2026-12-02): the home's own elevation, never looked at, ahead of the plan's stock renderings.
+  const [own, stock, left, right] = [pic("vision-3-elevation-c1"), pic("vision-elevation-i2"), pic("vision-elevation-c1"), pic("vision-elevation-i1")];
+  const looked = labelled([[stock, "front"], [left, "exterior"], [right, "exterior"]]);
+
+  it("names a lead nobody has looked at where another picture was seen to be the front", () => {
+    expect(unseenLeads([plan([own, stock, left, right])], looked)).toEqual([own]);
+    // Unseen, it loses the lead; seen to be the front, it keeps it, and the stock rendering follows as an elevation.
+    expect(withLookedAtRooms(plan([own, stock, left, right]), looked).galleryImages[0]).toBe(stock);
+    const seen = labelled([...looked, [own, "front"]]);
+    expect(withLookedAtRooms(plan([own, stock, left, right]), seen).galleryImages).toEqual([own, stock, left, right]);
+    // Seen to be something else, it gives way as before (Pulte's graphic).
+    expect(withLookedAtRooms(plan([own, stock, left, right]), labelled([...looked, [own, "other"]])).galleryImages[0]).toBe(stock);
+  });
+
+  it("names none where the lead has been looked at, placed or not, or nothing was seen to be the front", () => {
+    expect(unseenLeads([plan([own, stock, left])], labelled([...looked, [own, "front"]]))).toEqual([]);
+    expect(unseenLeads([plan([own, stock, left])], labelled([...looked, [own, null]]))).toEqual([]);
+    expect(unseenLeads([plan([own, left, right])], looked)).toEqual([]);
+    expect(unseenLeads([plan([stock, own, left])], looked)).toEqual([]);
+    expect(unseenLeads([plan([own])], looked)).toEqual([]);
+    expect(unseenLeads([plan([])], looked)).toEqual([]);
+  });
+
+  it("names each picture once, in the order the plans came", () => {
+    const other = pic("another-homes-own");
+    expect(unseenLeads([plan([own, stock]), plan([other, stock, left]), plan([own, stock, right])], looked)).toEqual([own, other]);
   });
 });
 
