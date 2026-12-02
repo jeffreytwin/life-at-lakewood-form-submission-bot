@@ -9,8 +9,18 @@ function toEasternDate(d: Date): string {
   return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
-/** Get start-of-day in Eastern time as a UTC ISO string */
-function easternMonthBoundary(year: number, month: number, day: number): string {
+/**
+ * Get start-of-day in Eastern time as a UTC ISO string.
+ *
+ * `monthIn` is zero-based and may run past December: the caller asks for
+ * "the month after this one" to close the current month, which is month 12
+ * in December. That rolls into January of the next year here. Without it the
+ * date string read "2026-13-01", which is not a date, and the whole route
+ * failed for all of December.
+ */
+function easternMonthBoundary(yearIn: number, monthIn: number, day: number): string {
+  const year = yearIn + Math.floor(monthIn / 12);
+  const month = ((monthIn % 12) + 12) % 12;
   const str = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}T00:00:00`;
   const eastern = new Date(
     new Date(str).toLocaleString("en-US", { timeZone: "America/New_York" })
