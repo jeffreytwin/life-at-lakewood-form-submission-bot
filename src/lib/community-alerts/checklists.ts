@@ -150,7 +150,8 @@ export function soldOutItems(ctx: ChecklistContext): ChecklistItem[] {
 export function newNeighborhoodItems(ctx: ChecklistContext): ChecklistItem[] {
   const pageHint = ctx.legacySite ? LEGACY_PAGES : undefined;
   // Life At Lakewood's villages are AmenitiesbyVillage ("Villages"); Wellen
-  // Park's and Parrish's are the Neighborhoods collection (docs/VILLAGE_RANGES.md).
+  // Park's, Parrish's and Sarasota's are the Neighborhoods collection
+  // (docs/VILLAGE_RANGES.md).
   const collection = ctx.legacySite ? "Villages" : "Neighborhoods";
   return [
     {

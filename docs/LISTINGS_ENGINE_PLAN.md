@@ -2474,4 +2474,6 @@ Crosswind's:
    not read that way applies to a city-sized market, so expect more names
    than Parrish raises.
 6. Give the site its virtual tour button (`site-assets.ts`) and its inbox
-   tint in the Email Hub, neither of which was known on 2026-11-30.
+   tint in the Email Hub, neither of which was known on 2026-11-30. Both
+   done on 2026-12-02: the button is the shared artwork on the logo gold,
+   the tint is orange.

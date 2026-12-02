@@ -374,7 +374,7 @@ export default function ListingsOverviewPage() {
     if (
       enabled &&
       !confirm(
-        "Turn village ranges on? After every floor plan and listings sync, and every two hours, each Lakewood village's price and square footage ranges are rewritten in Wix from what is for sale."
+        "Turn village ranges on? After every floor plan and listings sync, and every two hours, each neighborhood's price and square footage ranges are rewritten in Wix from what is for sale, on every site that is switched on."
       )
     ) {
       return;
@@ -522,9 +522,9 @@ export default function ListingsOverviewPage() {
             {/*
               Both switches on one row. The villages collection's price and
               size ranges follow the inventory (docs/VILLAGE_RANGES.md): both
-              the floor plans and the listings, after either changes. Lakewood
-              only until the other sites' neighborhoods collections carry the
-              same fields.
+              the floor plans and the listings, after either changes. Every site in
+              VILLAGE_RANGE_TARGETS (villages/sync.ts) that is switched on:
+              Lakewood, Wellen Park, Parrish and Sarasota.
             */}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "center" }}>
               <Toggle
@@ -551,7 +551,7 @@ export default function ListingsOverviewPage() {
             </div>
             <div className="text-muted text-sm" style={{ marginTop: 8 }}>
               {villagesOn
-                ? "Village ranges follow each Lakewood village's floor plans and homes for sale after every sync, and every two hours"
+                ? "Village ranges follow each neighborhood's floor plans and homes for sale after every sync, and every two hours"
                 : "Village ranges are off: the villages collection keeps what it has; updates happen only from Update Ranges below"}
               {" · last run "}
               {ago(villageState.lastRunAt)}
