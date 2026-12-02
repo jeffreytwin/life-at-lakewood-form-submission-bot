@@ -163,7 +163,9 @@ const styles: Record<string, React.CSSProperties> = {
   input: {
     width: "100%",
     padding: "10px 12px",
-    fontSize: 14,
+    // 16px or more: iOS Safari zooms the page in when a smaller field is
+    // focused, and the zoom stays on through to the dashboard.
+    fontSize: 16,
     border: "1px solid #2a2e3a",
     borderRadius: 8,
     outline: "none",
