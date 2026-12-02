@@ -364,6 +364,30 @@ export function namesAnAddress(name: string | null | undefined): boolean {
   return STREET_ADDRESS.test(String(name ?? "").trim());
 }
 
+const STATE_AND_ZIP = /^(.*?)[,\s]\s*(?:FL|Florida)\b\.?(?:,?\s+\d{5}(?:-\d{4})?)?$/i;
+const UNIT = /^(?:unit|apt|apartment|suite|ste|bldg|building|lot|homesite)\b|^#/i;
+
+/**
+ * A home's street address alone, without the city, state and zip a page
+ * may print after it: "6812 Chloe Court, Sarasota, FL 34241" is "6812
+ * Chloe Court". David Weekley's list was read with them one night and
+ * without them the next, and each reading proposed renaming the home to
+ * the other — Lakeview Crossing's three were renamed on 2026-12-01 and
+ * offered back the day after (Jeff, 2026-12-02). A unit stays ("12785 Jade
+ * Empress Loop, Unit 202"), and a name that is no address is left as it
+ * is. Exported for tests.
+ */
+export function streetAlone(name: string): string {
+  const full = name.trim().replace(/\s+/g, " ");
+  if (!namesAnAddress(full)) return name;
+  const head = full.match(STATE_AND_ZIP)?.[1].replace(/[,\s]+$/, "");
+  if (!head || !namesAnAddress(head)) return full;
+  const parts = head.split(/\s*,\s*/);
+  // "…, Sarasota, FL": the city is the last part. "… Ave Parrish, FL": it follows the street unmarked.
+  if (parts.length > 1) return (UNIT.test(parts[parts.length - 1]) ? parts : parts.slice(0, -1)).join(", ");
+  return head.match(STREET_ADDRESS)?.[0].trim() ?? head;
+}
+
 const HOME_LABEL =
   /^(.+?)\s*[-–—|:]\s*(?:move[\s-]*in[\s-]*ready|quick[\s-]*move[\s-]*in|ready\s+now|available\s+now|under\s+construction)\b/i;
 

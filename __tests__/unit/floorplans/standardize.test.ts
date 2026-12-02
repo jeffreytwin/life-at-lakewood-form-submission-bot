@@ -10,6 +10,7 @@ import {
   showablePicture,
   standardGarages,
   standardHomeType,
+  streetAlone,
   standardizePlan,
   weekleyCounts,
   withPlanNamePrefix,
@@ -486,5 +487,27 @@ describe("weekleyCounts with a range in the strip (David Weekley's Palmera, 2026
 
   it("reads a strip with no range as before", () => {
     expect(weekleyCounts("2 Stories 3 Bedrooms 2 Full Baths 1 Half Baths 2 Car Garage")).toEqual({ beds: "3", baths: "2.5" });
+  });
+});
+
+describe("a home's address is its street alone", () => {
+  it("drops the city, state and zip after the street", () => {
+    expect(streetAlone("6812 Chloe Court, Sarasota, Fl 34241")).toBe("6812 Chloe Court");
+    expect(streetAlone("17793 Blue Hespher Dr., Venice, FL 34293")).toBe("17793 Blue Hespher Dr.");
+    expect(streetAlone("2131 Sylvester Palm Lane, Lakewood Ranch, FL 34212")).toBe("2131 Sylvester Palm Lane");
+    expect(streetAlone("10672 Crescent Creek Crossing, Parrish, Florida")).toBe("10672 Crescent Creek Crossing");
+    expect(streetAlone("10709 Wading River Ave Parrish, FL 34219")).toBe("10709 Wading River Ave");
+    expect(streetAlone("11808 Full Moon Loop, Parrish FL 34219-1234")).toBe("11808 Full Moon Loop");
+    expect(streetAlone("7249 Meadowshade Court, FL 34241")).toBe("7249 Meadowshade Court");
+  });
+
+  it("keeps a unit, and leaves a bare address or a name that is no address as it is", () => {
+    expect(streetAlone("12785 Jade Empress Loop, Unit 202, Sarasota, FL 34240")).toBe("12785 Jade Empress Loop, Unit 202");
+    expect(streetAlone("12785 Jade Empress Loop, Unit 202")).toBe("12785 Jade Empress Loop, Unit 202");
+    expect(streetAlone("6812 Chloe Court")).toBe("6812 Chloe Court");
+    expect(streetAlone("123 Florida Ave")).toBe("123 Florida Ave");
+    expect(streetAlone("17602 Meandering Palms Crossing - Ready Feb 2027")).toBe("17602 Meandering Palms Crossing - Ready Feb 2027");
+    expect(streetAlone("The Radke")).toBe("The Radke");
+    expect(streetAlone("Casey - Move-In Ready")).toBe("Casey - Move-In Ready");
   });
 });

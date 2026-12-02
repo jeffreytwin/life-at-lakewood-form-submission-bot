@@ -24,7 +24,7 @@ import { classifyRoom, fileNameWords, orderGallery } from "@/lib/floorplans/gall
 import { pageLooksUnrendered } from "@/lib/floorplans/extractors/rendered";
 import { planViewerExtras, type PlanViewerExtras } from "@/lib/floorplans/extractors/planviewer";
 import { zondaCountsFor } from "@/lib/floorplans/extractors/zonda";
-import { asTour, bathsStated, namesAnAddress, planInHomeLabel, weekleyCounts } from "@/lib/floorplans/standardize";
+import { asTour, bathsStated, namesAnAddress, planInHomeLabel, streetAlone, weekleyCounts } from "@/lib/floorplans/standardize";
 import { looksLikeHighlights, looksLikeSpecList, looksLikeTagline, writtenInSentences } from "@/lib/floorplans/description";
 import { seriesOf as seriesOfPage } from "@/lib/floorplans/series-labels";
 import { ashtonPictures, ashtonTour, isAshtonPage } from "@/lib/floorplans/extractors/ashton";
@@ -942,7 +942,8 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
  * Pure; exported for tests.
  */
 export function homeAddressed(plan: NormalizedPlan, address: string | null | undefined): Partial<NormalizedPlan> {
-  const street = address?.trim().replace(/\s+/g, " ");
+  // The street alone, without the city, state and zip after it (streetAlone).
+  const street = address ? streetAlone(address.trim().replace(/\s+/g, " ")) : "";
   if (!plan.quickMoveIn || !street || !namesAnAddress(street)) return {};
   // A list's address is taken where the home's own page says the same
   // house: an address the list gave that the page does not is the
@@ -1562,7 +1563,9 @@ async function listPage(
   }
 
   const listed = plans.map((p) => {
-    const read = planName(p.name);
+    // A home's address is its street alone, however much of the rest this
+    // reading took in (streetAlone; Jeff, 2026-12-02).
+    const read = streetAlone(planName(p.name));
     // A home named by its street address is a home, whatever this reading
     // said (namesAnAddress).
     const quickMoveIn = opts.quickMoveIns || p.quickMoveIn === true || namesAnAddress(read);
