@@ -405,6 +405,18 @@ describe("pictureAddresses: a picture is an address, not its name (Pulte, 2026-0
     ).toEqual(["https://res.cloudinary.com/x/image/fetch/w_1200/a.jpg", "https://cdn.example.com/b.png"]);
     expect(pictureAddresses("not a list")).toEqual([]);
   });
+
+  it("drops a document given as a drawing: Wix takes no PDF for a picture (SimplyDwell's Oak and Pine, 2026-12-03)", () => {
+    const up = "https://simplydwellhomes.com/wp-content/uploads/2026/09";
+    expect(
+      pictureAddresses([`${up}/SimplyDwell_OakFloorplan_R3.pdf`, `${up}/SimplyDwell_OakFloorplan_R3.jpg`, `${up}/Brochure.PDF?download=1`, `${up}/plan.pdf#page=2`])
+    ).toEqual([`${up}/SimplyDwell_OakFloorplan_R3.jpg`]);
+    // A picture an image service is asked to make from a PDF is a picture; so is one that only mentions the word.
+    expect(pictureAddresses(["https://cdn.example.com/render?src=plan.pdf&format=png", "https://cdn.example.com/pdf-covers/oak.jpg"])).toEqual([
+      "https://cdn.example.com/render?src=plan.pdf&format=png",
+      "https://cdn.example.com/pdf-covers/oak.jpg",
+    ]);
+  });
 });
 
 describe("distill: a page as Claude is given it", () => {

@@ -17,6 +17,7 @@ import {
   askedSize,
   onePerPicture,
   drawingsMarked,
+  pictureFallbacks,
 } from "@/lib/floorplans/extractors/plan-page";
 
 const BASE = "https://www.stockdevelopment.com/projects/wild-blue-at-waterside/floorplans/320/";
@@ -641,5 +642,36 @@ describe("pictureKey: a Cloudinary upload is its public id", () => {
   it("shows each once in a gallery, where the page first put it", () => {
     const gallery = [labelled, `${up}/v1753884838/2016F_E1_Web_xl0q1t.jpg`, `${up}/v1753884846/2016F_E31_Web_hvttov.jpg`, `${up}/v1733169043/2016F_E31_Web_hvttov.jpg`];
     expect(onePerPicture(gallery).photos).toEqual([labelled, `${up}/v1753884846/2016F_E31_Web_hvttov.jpg`]);
+  });
+});
+
+describe("pictureFallbacks: the second address a page gives for a picture (Neal, 2026-12-03)", () => {
+  const PAGE = "https://nealcommunities.com/new-homes/vistera-of-venice/sea-mist-3/";
+  const file = "wp-content/uploads/2018/08/Sea-Mist_result-Users-stella-Desktop-PLANS-Cove-Sea-Mist-scaled.webp";
+
+  it("files Neal's data-nc-imgix-fb under the address the picture is drawn from, without its query", () => {
+    const html = `<h2 class="nc-fplan__heading">Sea Mist Floorplan</h2><div class="nc-fplan__viewport" data-nc-fplan>
+      <img data-nc-imgix-fb="https://www.nealcommunities.com/${file}" class="nc-fplan__img" src="https://images.nealcommunities.com/${file}?auto=format%2Ccompress" alt="Sea Mist" loading="eager"></div>
+      <img data-nc-imgix-fb="https://www.nealcommunities.com/wp-content/uploads/2024/01/Sea-Mist-9.jpg" src="https://images.nealcommunities.com/wp-content/uploads/2024/01/02145717/Sea-Mist-9.jpg?auto=format%2Ccompress&amp;fit=crop&amp;w=1600" alt="Lanai">`;
+    const got = pictureFallbacks(html, PAGE);
+    expect(got.get(`https://images.nealcommunities.com/${file}`)).toBe(`https://www.nealcommunities.com/${file}`);
+    expect(got.get("https://images.nealcommunities.com/wp-content/uploads/2024/01/02145717/Sea-Mist-9.jpg")).toBe(
+      "https://www.nealcommunities.com/wp-content/uploads/2024/01/Sea-Mist-9.jpg"
+    );
+    expect(got.size).toBe(2);
+  });
+
+  it("gives nothing for a picture with one address, or whose second is the first again", () => {
+    const html = `<img src="https://cdn.example.com/a.jpg" alt="A">
+      <img data-nc-imgix-fb="/uploads/b.jpg" src="/uploads/b.jpg?w=800" alt="B">
+      <img data-nc-imgix-fb="" src="https://cdn.example.com/c.jpg" alt="C">`;
+    expect(pictureFallbacks(html, PAGE).size).toBe(0);
+  });
+
+  it("reads a second address written from the page's own folder", () => {
+    const html = `<img data-nc-imgix-fb="/wp-content/uploads/plan.webp" src="https://images.nealcommunities.com/wp-content/uploads/plan.webp?auto=format" alt="Plan">`;
+    expect(pictureFallbacks(html, PAGE).get("https://images.nealcommunities.com/wp-content/uploads/plan.webp")).toBe(
+      "https://nealcommunities.com/wp-content/uploads/plan.webp"
+    );
   });
 });

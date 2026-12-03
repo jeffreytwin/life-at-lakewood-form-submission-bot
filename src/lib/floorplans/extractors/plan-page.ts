@@ -560,6 +560,44 @@ export function drawingsMarked(html: string, pageUrl: string): string[] {
   return found;
 }
 
+/** Where a page keeps a picture's second address, for its own script to turn to when the first fails: Neal's "data-nc-imgix-fb". */
+const FALLBACK_ATTRS = ["data-nc-imgix-fb"] as const;
+
+/** An address without what follows its "?" or "#": what a picture's second address is filed under. */
+export const withoutQuery = (url: string): string => url.replace(/[?#].*$/, "");
+
+/**
+ * The second address a page gives for a picture, by the first: Neal draws
+ * each one through an image service — src="https://images.nealcommunities.com/
+ * …-scaled.webp?auto=format%2Ccompress" — and names the file it was made
+ * from in data-nc-imgix-fb ("https://www.nealcommunities.com/…-scaled.webp"),
+ * which its own script shows when the service has nothing. For four plans
+ * at Vistera of Venice the service had nothing (2026-12-03), and the run
+ * knew only the address that failed (standing-pictures.ts). Filed under the
+ * first address without its query. Pure; exported for tests.
+ */
+export function pictureFallbacks(html: string, pageUrl: string): Map<string, string> {
+  const baseUrl = documentBase(html, pageUrl);
+  const abs = (u: string): string | null => {
+    try {
+      return new URL(u.replace(/&amp;/gi, "&"), baseUrl).href;
+    } catch {
+      return null;
+    }
+  };
+  const found = new Map<string, string>();
+  for (const m of html.matchAll(/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+    const second = FALLBACK_ATTRS.map((name) => attr(m[0], name)).find((v): v is string => Boolean(v));
+    const first = imageAddress(m[0], { joined: false });
+    if (!second || !first) continue;
+    const from = abs(first);
+    const to = abs(second);
+    if (!from || !to || !/^https?:/i.test(to) || withoutQuery(from) === withoutQuery(to)) continue;
+    if (!found.has(withoutQuery(from))) found.set(withoutQuery(from), to);
+  }
+  return found;
+}
+
 /**
  * The floor plan drawings a page carries for this plan, found by their
  * names: a file or folder that says it is a floor plan ("fp", "floorplan",
