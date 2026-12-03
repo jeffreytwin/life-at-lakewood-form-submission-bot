@@ -61,6 +61,7 @@ interface EmailDraft {
   created_at: string;
   edited_at: string | null;
   approved_at: string | null;
+  unapproved_at: string | null;
   sent_at: string | null;
 }
 
@@ -288,9 +289,15 @@ function EmailDraftsPageInner() {
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(new Set());
   const [approveResult, setApproveResult] = useState<string | null>(null);
+  const approveResultOk =
+    !!approveResult &&
+    ["Approved", "Reminder sent", "Unapproved."].some((p) => approveResult.startsWith(p));
 
   // Reminder state
   const [remindingId, setRemindingId] = useState<string | null>(null);
+
+  // Unapprove state
+  const [unapprovingId, setUnapprovingId] = useState<string | null>(null);
 
   // Discard state
   const [discardingId, setDiscardingId] = useState<string | null>(null);
@@ -335,12 +342,16 @@ function EmailDraftsPageInner() {
         .then((data) => {
           if (Array.isArray(data)) {
             setDrafts(data);
-            // Update approved set from fetched data
-            const newApproved = new Set(approvedIds);
-            data.forEach((d: EmailDraft) => {
-              if (d.status === "approved") newApproved.add(d.id);
+            // Update approved set from fetched data. A draft on hold was
+            // unapproved (possibly from another browser), so it comes out.
+            setApprovedIds((prev) => {
+              const next = new Set(prev);
+              data.forEach((d: EmailDraft) => {
+                if (d.status === "approved") next.add(d.id);
+                else if (d.unapproved_at) next.delete(d.id);
+              });
+              return next;
             });
-            setApprovedIds(newApproved);
           } else if (!isPolling) {
             setError(data.error ?? "Failed to load drafts");
           }
@@ -353,7 +364,6 @@ function EmailDraftsPageInner() {
           }
         });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [statusFilter, showSimulations]
   );
 
@@ -583,6 +593,47 @@ function EmailDraftsPageInner() {
       setApproveResult(e instanceof Error ? e.message : "Reminder failed");
     } finally {
       setRemindingId(null);
+    }
+  }
+
+  async function unapproveDraft(draftId: string) {
+    if (
+      !confirm(
+        "Unapprove this draft? Frontlines will be texted not to send it, and it will be pulled from Gmail until it is approved again."
+      )
+    )
+      return;
+    setUnapprovingId(draftId);
+    setApproveResult(null);
+    try {
+      const res = await fetch(`/api/internal/email-hub/drafts/${draftId}/unapprove`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Unapprove failed");
+      setApprovedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(draftId);
+        return next;
+      });
+      setDrafts((prev) =>
+        prev.map((d) =>
+          d.id === draftId
+            ? { ...d, status: "drafted", approved_at: null, unapproved_at: new Date().toISOString() }
+            : d
+        )
+      );
+      setApproveResult(
+        data.sms_sent
+          ? "Unapproved. Frontlines has been texted to hold, and the draft is out of Gmail until it's approved again."
+          : "Pulled from Gmail and unapproved, but no hold text went out - let frontlines know directly."
+      );
+      fetchDrafts();
+    } catch (e) {
+      setApproveResult(e instanceof Error ? e.message : "Unapprove failed");
+      fetchDrafts();
+    } finally {
+      setUnapprovingId(null);
     }
   }
 
@@ -1122,6 +1173,7 @@ function EmailDraftsPageInner() {
                   const statusColor = isApproved ? "#34d399" : STATUS_COLORS[draft.status];
                   const isSent = draft.status === "sent";
                   const displayStatus = isApproved ? "approved" : draft.status;
+                  const isOnHold = draft.status === "drafted" && !isApproved && !!draft.unapproved_at;
                   const senderEmail = draft.sender_email ?? "";
                   const senderName = draft.sender_name ?? senderEmail.split("@")[0] ?? "Unknown";
                   const hasGravatar = senderEmail && !failedGravatars.has(senderEmail);
@@ -1678,7 +1730,7 @@ function EmailDraftsPageInner() {
                           }}
                           disabled={approvingId === draft.id}
                         >
-                          {approvingId === draft.id ? "Approving..." : "Approve"}
+                          {approvingId === draft.id ? "Approving..." : isOnHold ? "Re-approve" : "Approve"}
                         </button>
                       )}
 
@@ -1717,7 +1769,38 @@ function EmailDraftsPageInner() {
                           >
                             {remindingId === draft.id ? "Sending..." : "Send Reminder"}
                           </button>
+                          <button
+                            className="btn btn-secondary"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              unapproveDraft(draft.id);
+                            }}
+                            disabled={unapprovingId === draft.id}
+                            style={{ fontSize: 13 }}
+                          >
+                            {unapprovingId === draft.id ? "Unapproving..." : "Unapprove"}
+                          </button>
                         </>
+                      )}
+
+                      {/* On-hold indicator - unapproved, out of Gmail until approved again */}
+                      {isOnHold && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            padding: "6px 14px",
+                            borderRadius: 6,
+                            fontSize: 13,
+                            fontWeight: 600,
+                            background: "#fbbf2422",
+                            color: "#fbbf24",
+                            border: "1px solid #fbbf2444",
+                          }}
+                          title="Frontlines was texted not to send this draft. It is out of Gmail until it is approved again."
+                        >
+                          On hold - not in Gmail
+                        </span>
                       )}
 
                       {/* Discard button - hidden when editing or approved */}
@@ -1992,13 +2075,13 @@ function EmailDraftsPageInner() {
                         style={{
                           marginBottom: 12,
                           padding: "10px 14px",
-                          background: approveResult.startsWith("Approved") || approveResult.startsWith("Reminder sent")
+                          background: approveResultOk
                             ? "#34d39922"
                             : "#f8717122",
-                          border: `1px solid ${approveResult.startsWith("Approved") || approveResult.startsWith("Reminder sent") ? "#34d39944" : "#f8717144"}`,
+                          border: `1px solid ${approveResultOk ? "#34d39944" : "#f8717144"}`,
                           borderRadius: 6,
                           fontSize: 13,
-                          color: approveResult.startsWith("Approved") || approveResult.startsWith("Reminder sent")
+                          color: approveResultOk
                             ? "#34d399"
                             : "#f87171",
                         }}

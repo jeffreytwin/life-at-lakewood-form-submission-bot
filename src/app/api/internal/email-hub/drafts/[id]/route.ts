@@ -91,7 +91,7 @@ export async function PUT(
     // Load full draft before update (need provider_draft_id for Gmail delete)
     const { data: fullDraft } = await supabase
       .from("email_drafts")
-      .select("*, email_accounts(id, credentials)")
+      .select("*, email_accounts(id, credentials), email_threads:thread_id(sender_name, sender_email)")
       .eq("id", id)
       .single();
 
@@ -115,6 +115,27 @@ export async function PUT(
       } catch (deleteError) {
         // Non-blocking: draft is discarded locally even if Gmail delete fails
         console.warn("Gmail draft delete failed:", deleteError);
+      }
+    }
+
+    // A draft on hold (unapproved) left frontlines waiting for the next
+    // approval. Discarding it means none is coming, so tell them.
+    if (
+      status === "discarded" &&
+      fullDraft?.status === "drafted" &&
+      fullDraft?.unapproved_at
+    ) {
+      try {
+        const { disregardText, sendFrontlinesDraftText } = await import("@/lib/email/draft-texts");
+        const thread = fullDraft.email_threads as {
+          sender_name: string | null;
+          sender_email: string | null;
+        } | null;
+        const leadName = thread?.sender_name || thread?.sender_email || null;
+        await sendFrontlinesDraftText(disregardText(leadName), { draftId: id, kind: "disregard" });
+      } catch (smsError) {
+        // Non-blocking: the draft is discarded even if the text fails
+        console.warn("Disregard SMS failed:", smsError);
       }
     }
 
