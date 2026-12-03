@@ -19,7 +19,8 @@ import { createHash } from "node:crypto";
 import { digestOf, readVersion, rememberRead, rememberedRead, variantOf } from "@/lib/floorplans/page-reads";
 import { runContext } from "@/lib/floorplans/run-context";
 import { isWeekleyPage, weekleyDrawingsFor, weekleyPictures } from "@/lib/floorplans/extractors/weekley";
-import { captionedCarousel, documentBase, drawingsMarked, drawingsNamed, elevationPictures, firstGallery, picturesNamedFor, fullSize, imageAddress, lightboxGallery, namedGallery, onePerPicture, payloadGallery, pictureKey } from "@/lib/floorplans/extractors/plan-page";
+import { captionedCarousel, documentBase, drawingsMarked, drawingsNamed, elevationPictures, firstGallery, picturesNamedFor, fullSize, imageAddress, lightboxGallery, namedGallery, onePerPicture, payloadGallery, pictureFallbacks, pictureKey } from "@/lib/floorplans/extractors/plan-page";
+import { standingDrawings } from "@/lib/floorplans/extractors/standing-pictures";
 import { classifyRoom, fileNameWords, orderGallery } from "@/lib/floorplans/gallery-order";
 import { pageLooksUnrendered } from "@/lib/floorplans/extractors/rendered";
 import { planViewerExtras, type PlanViewerExtras } from "@/lib/floorplans/extractors/planviewer";
@@ -276,12 +277,22 @@ function listOf<T>(value: unknown): T[] {
  * addresses, Claude handed back the names — "Exterior CO2", "Elevation
  * FM1" — as if they were pictures (Pulte, 2026-09-23), and a name is not
  * something a site can show. Only an absolute web address is kept.
+ * Nor is a document a picture: SimplyDwell links each plan's
+ * "SimplyDwell_OakFloorplan_R3.pdf" beside its drawing, it came back as
+ * one of Oak's and Pine's drawings, and since Wix takes no PDF for a
+ * picture nothing of either plan was written, twice (Jeff, 2026-12-03).
  * Exported for tests.
  */
 export function pictureAddresses(value: unknown): string[] {
-  return listOf<unknown>(value).filter(
-    (u): u is string => typeof u === "string" && /^https?:\/\/[^\s]+$/i.test(u.trim())
-  ).map((u) => u.trim());
+  return listOf<unknown>(value)
+    .filter((u): u is string => typeof u === "string" && /^https?:\/\/[^\s]+$/i.test(u.trim()))
+    .map((u) => u.trim())
+    .filter((u) => !isDocument(u));
+}
+
+/** An address that ends in a document's name, whatever follows its "?" or "#". */
+function isDocument(url: string): boolean {
+  return /\.pdf$/i.test(url.replace(/[?#].*$/, ""));
 }
 
 /**
@@ -1366,6 +1377,11 @@ export async function readPlanPageWithClaude(
   const viewer = viewerFills({ blueprints, photos, ownElevations }, await planViewerExtras(html));
   blueprints.splice(0, blueprints.length, ...viewer.blueprints);
   photos.splice(0, photos.length, ...viewer.photos);
+  // A drawing the page gives a second address for is given at the one
+  // that answers: Neal's image service had nothing for four of Vistera's
+  // drawings, and each plan failed on it twice (standing-pictures.ts).
+  const standing = await standingDrawings(blueprints, pictureFallbacks(html, page_.url || plan.sourceUrl));
+  blueprints.splice(0, blueprints.length, ...standing);
   // A list gives the plans it prices; the rest carry their price on their
   // own page, in a band under the title (Jeff, 2026-09-22, SimplyDwell).
   const price = plan.price ?? statedPrice(page.price, content);
