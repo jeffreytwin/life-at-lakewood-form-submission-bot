@@ -1776,7 +1776,7 @@ function EmailDraftsPageInner() {
                               unapproveDraft(draft.id);
                             }}
                             disabled={unapprovingId === draft.id}
-                            style={{ fontSize: 13 }}
+                            style={{ fontSize: 13, borderColor: "var(--text)" }}
                           >
                             {unapprovingId === draft.id ? "Unapproving..." : "Unapprove"}
                           </button>
