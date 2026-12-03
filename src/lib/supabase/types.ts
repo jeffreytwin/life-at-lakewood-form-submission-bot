@@ -354,6 +354,8 @@ export interface EmailDraft {
   created_at: string;
   edited_at: string | null;
   approved_at: string | null;
+  /** Set while an unapproved draft is on hold (pulled from Gmail); cleared by the next approval. */
+  unapproved_at: string | null;
   sent_at: string | null;
   sent_body_text: string | null;
   was_changed: boolean;

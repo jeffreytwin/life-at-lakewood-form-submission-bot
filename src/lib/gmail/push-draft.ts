@@ -158,6 +158,8 @@ export async function pushAllPendingDrafts(): Promise<{
     .from("email_drafts")
     .select("*")
     .is("provider_draft_id", null)
+    // Unapproved drafts are on hold: they stay out of Gmail until re-approved.
+    .is("unapproved_at", null)
     .in("status", ["drafted", "approved"])
     .eq("is_simulation", false)
     .not("thread_id", "is", null)
