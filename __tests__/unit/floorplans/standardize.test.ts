@@ -317,11 +317,11 @@ describe("weekleyCounts: David Weekley's own strip, number before label", () => 
     const page =
       "REQUEST A BROCHURE BROCHURE 2 Stories 3 Bedrooms 2 Full Baths 1 Half Baths 2 Car Garage 10780 Oak Bend Drive, Parrish, FL 34219 Ready 1/28/2027 " +
       "The Peppermill Call For Information | Sq. Ft: 1791 Stories 2 Bedrooms 3 Full Baths 2 Half Bath 1 Car Garage 2 Share";
-    expect(weekleyCounts(page)).toEqual({ beds: "3", baths: "2.5" });
+    expect(weekleyCounts(page)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
   });
 
   it("gives the full baths alone where the strip has no half baths", () => {
-    expect(weekleyCounts("1 Story 4 Bedrooms 3 Full Baths 3 Car Garage")).toEqual({ beds: "4", baths: "3" });
+    expect(weekleyCounts("1 Story 4 Bedrooms 3 Full Baths 3 Car Garage")).toEqual({ beds: "4", baths: "3", garages: "3" });
   });
 
   it("says nothing for a community page's cards, which put each number after its label", () => {
@@ -478,15 +478,33 @@ describe("withFiledPlanKeys (Aviary at Rutland Ranch, 2026-11-02)", () => {
 
 describe("weekleyCounts with a range in the strip (David Weekley's Palmera, 2026-10-07)", () => {
   it("takes the larger end of a range of full baths, with the half bath", () => {
-    expect(weekleyCounts("BROCHURE 1 Stories 4 Bedrooms 3 - 4 Full Baths 1 Half Baths 3 Car Garage Overview")).toEqual({ beds: "4", baths: "4.5" });
+    expect(weekleyCounts("BROCHURE 1 Stories 4 Bedrooms 3 - 4 Full Baths 1 Half Baths 3 Car Garage Overview")).toEqual({ beds: "4", baths: "4.5", garages: "3" });
   });
 
   it("takes the larger end of a range of bedrooms", () => {
-    expect(weekleyCounts("2 Stories 3 - 4 Bedrooms 3 Full Baths 3 Car Garage")).toEqual({ beds: "4", baths: "3" });
+    expect(weekleyCounts("2 Stories 3 - 4 Bedrooms 3 Full Baths 3 Car Garage")).toEqual({ beds: "4", baths: "3", garages: "3" });
   });
 
   it("reads a strip with no range as before", () => {
-    expect(weekleyCounts("2 Stories 3 Bedrooms 2 Full Baths 1 Half Baths 2 Car Garage")).toEqual({ beds: "3", baths: "2.5" });
+    expect(weekleyCounts("2 Stories 3 Bedrooms 2 Full Baths 1 Half Baths 2 Car Garage")).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+  });
+});
+
+describe("weekleyCounts with a range of garages (The Boundary, Vistera of Venice, 2026-12-03)", () => {
+  const page =
+    "REQUEST A BROCHURE BROCHURE 1 Stories 3 Bedrooms 2 Full Baths 2 - 3 Car Garage Overview The Boundary by David Weekley " +
+    "The Boundary 348 Vistera Blvd., Nokomis, FL 34275 $449,990 | Sq. Ft: 2131 Story 1 Bedrooms 3 Full Baths 2 Car Garage 2 Share";
+
+  it("reads the strip, whose baths are its own and whose garage is the range", () => {
+    expect(weekleyCounts(page)).toEqual({ beds: "3", baths: "2", garages: "2 - 3" });
+  });
+
+  it("shows the larger end of the garage's range", () => {
+    expect(standardGarages(weekleyCounts(page)!.garages)).toBe("3 car");
+  });
+
+  it("still says nothing for a card whose garage is a range", () => {
+    expect(weekleyCounts("Call For Information | Sq. Ft: 2004 - 2030 Story 1 Bedrooms 3 Full Baths 2 Car Garage 2 - 3 Share")).toBeNull();
   });
 });
 

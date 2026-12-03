@@ -1396,7 +1396,9 @@ export async function readPlanPageWithClaude(
     // 2026-09-24). David Weekley's strip decides its own the same way.
     baths: zonda?.baths || bathsStated(content) || strip?.baths || plan.baths || (page.baths ?? ""),
     sqft: plan.sqft ?? statedSqft(livingSqft(page.sqft, content), content, plan.name),
-    garages: plan.garages ?? page.garages ?? null,
+    // David Weekley's strip gives its garage too, and a card's garage is
+    // no more to be trusted than its baths (Jeff, 2026-12-03).
+    garages: strip?.garages ?? plan.garages ?? page.garages ?? null,
     description,
     // A tour on a host that serves tours wins outright, wherever it was
     // found: the list read may have picked up the builder's own page about

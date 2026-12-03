@@ -81,17 +81,31 @@ export function bathsStated(text: string): string | null {
  * the cards for other homes come after it. A count given as a range is its
  * larger end: The Crab Creek's strip reads "4 Bedrooms 3 - 4 Full Baths 1
  * Half Baths", 4.5, where the strip went unread and a reading gave 4 one
- * night and 4.5 the next (Palmera, Jeff 2026-10-07). Null without one. Pure.
+ * night and 4.5 the next (Palmera, Jeff 2026-10-07).
+ *
+ * The garage is the strip's too, as the page writes it, range and all, for
+ * standardGarages to take the larger end of. The strip was read only where
+ * its garage was one number, so The Boundary's "1 Stories 3 Bedrooms 2 Full
+ * Baths 2 - 3 Car Garage" went unread, and the counts came from the
+ * community page's card instead — "Full Baths 2 Car Garage 2 - 3", which a
+ * reading paired the wrong way round: 3 baths and a 2 car garage, where the
+ * plan has 2 baths and up to 3 (Vistera of Venice, Jeff 2026-12-03). Null
+ * without a strip. Pure.
  */
-export function weekleyCounts(text: string): { beds: string; baths: string } | null {
+export function weekleyCounts(text: string): { beds: string; baths: string; garages: string } | null {
   const count = String.raw`(\d+)(?:\s*(?:-|–|to)\s*(\d+))?`;
+  const cars = String.raw`(\d+(?:\.\d+)?(?:\s*(?:-|–|to)\s*\d+(?:\.\d+)?)?)`;
   const strip = new RegExp(
-    String.raw`\b(\d)\s*Stor(?:y|ies)\s+${count}\s*Bedrooms?\s+${count}\s*Full\s*Baths?(?:\s+(\d+)\s*Half\s*Baths?)?\s+\d+\s*Car\b`,
+    String.raw`\b(\d)\s*Stor(?:y|ies)\s+${count}\s*Bedrooms?\s+${count}\s*Full\s*Baths?(?:\s+(\d+)\s*Half\s*Baths?)?\s+${cars}\s*Car\b`,
     "i"
   ).exec(text);
   if (!strip) return null;
   const top = (low: string, high: string | undefined) => Math.max(Number(low), high != null ? Number(high) : 0);
-  return { beds: String(top(strip[2], strip[3])), baths: bathsOf(top(strip[4], strip[5]), strip[6] != null ? Number(strip[6]) : null)! };
+  return {
+    beds: String(top(strip[2], strip[3])),
+    baths: bathsOf(top(strip[4], strip[5]), strip[6] != null ? Number(strip[6]) : null)!,
+    garages: strip[7].replace(/\s+/g, " "),
+  };
 }
 
 /**
