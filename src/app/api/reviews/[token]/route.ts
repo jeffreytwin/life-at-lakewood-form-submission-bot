@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { looksAutomated, type ReviewRequestRow } from "@/lib/reviews/logic";
-import { contextFor, loadLocationsAndAgents, syncYesToSalesforce } from "@/lib/reviews/run";
+import { contextFor, loadLocationsAndAgents, syncAnswerToSalesforce } from "@/lib/reviews/run";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,14 @@ export async function POST(
     const answeredAt = new Date().toISOString();
     let update = supabase
       .from("review_requests")
-      .update({ answer, answered_at: answeredAt, updated_at: answeredAt })
+      .update({
+        answer,
+        answered_at: answeredAt,
+        updated_at: answeredAt,
+        // A no changed to a yes has to be told to Salesforce again.
+        salesforce_synced_at: null,
+        salesforce_sync_error: null,
+      })
       .eq("id", row.id);
     update = row.answer === null ? update.is("answer", null) : update.eq("answer", row.answer);
     const { data: changed, error: updateError } = await update.select("*");
@@ -66,14 +73,15 @@ export async function POST(
 
     logger.info("Review question answered", { id: row.id, answer });
 
-    if (answer === "yes") {
-      // Best effort here; the hourly run retries a yes Zapier did not take.
+    // Yes or no, Salesforce is told. Best effort here; the hourly run
+    // retries an answer Zapier did not take.
+    {
       try {
         const { locations, agents } = await loadLocationsAndAgents();
         const ctx = contextFor(row, locations, agents);
-        await syncYesToSalesforce(changed[0] as ReviewRequestRow, ctx.location, ctx.agent);
+        await syncAnswerToSalesforce(changed[0] as ReviewRequestRow, ctx.location, ctx.agent);
       } catch (syncError) {
-        logger.error("Review yes sync failed", { id: row.id, error: describeError(syncError) });
+        logger.error("Review answer sync failed", { id: row.id, error: describeError(syncError) });
       }
     }
 

@@ -101,19 +101,22 @@ async function sendText(to: string, body: string): Promise<void> {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Tells Zapier an agent said yes, so it ticks the Salesforce checkboxes
- * ActiveCampaign waits for. Records on the row whether Zapier took it; a
- * failure is retried by the hourly run.
+ * Tells Zapier how an agent answered, so it sets the two checkboxes on the
+ * Salesforce Account: Asked_About_Review__c on any answer, and
+ * Ask_for_Review__c on a yes (which is what ActiveCampaign waits for, once
+ * Salesforce's flows copy it to the Contact). Records on the row whether
+ * Zapier took it; a failure is retried by the hourly run.
  */
-export async function syncYesToSalesforce(
+export async function syncAnswerToSalesforce(
   row: ReviewRequestRow,
   location: ReviewLocation | null,
   agent: ReviewAgent | null
 ): Promise<boolean> {
   let failure: string | null = null;
-  const hook = process.env.ZAPIER_REVIEW_YES_HOOK;
+  const hook = process.env.ZAPIER_REVIEW_ANSWER_HOOK;
+  if (!row.answer) return false;
   if (!hook) {
-    failure = "ZAPIER_REVIEW_YES_HOOK is not set";
+    failure = "ZAPIER_REVIEW_ANSWER_HOOK is not set";
   } else {
     try {
       const response = await fetch(hook, {
@@ -121,14 +124,16 @@ export async function syncYesToSalesforce(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           salesforce_opportunity_id: row.salesforce_opportunity_id,
+          salesforce_account_id: row.salesforce_account_id,
           salesforce_contact_id: row.salesforce_contact_id,
           client_name: clientName(row),
           agent_name: agent?.name ?? row.salesforce_owner_name,
           location: location?.name ?? null,
           review_link: location?.review_link ?? null,
           closing_date: row.closing_date,
-          asked_for_review: true,
-          leave_a_review: true,
+          answer: row.answer,
+          asked_about_review: true,
+          ask_for_review: row.answer === "yes",
           answered_at: row.answered_at,
         }),
       });
@@ -146,7 +151,7 @@ export async function syncYesToSalesforce(
         : { salesforce_synced_at: new Date().toISOString(), salesforce_sync_error: null }
     )
     .eq("id", row.id);
-  if (failure) logger.error("Review yes not passed to Salesforce", { id: row.id, failure });
+  if (failure) logger.error("Review answer not passed to Salesforce", { id: row.id, failure });
   return !failure;
 }
 
@@ -184,7 +189,7 @@ export interface RunSummary {
 
 /**
  * The hourly run: sends each closing whatever text it is due, and retries
- * any yes Zapier has not taken yet. Does nothing while reviews are switched
+ * any answer Zapier has not taken yet. Does nothing while reviews are switched
  * off, and sends no texts outside daytime Eastern hours.
  */
 export async function runReviewRequests(now: Date = new Date()): Promise<RunSummary> {
@@ -213,10 +218,10 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
   const { locations, agents } = await loadLocationsAndAgents();
 
   for (const row of rows) {
-    if (row.answer === "yes" && !row.salesforce_synced_at) {
+    if (row.answer && !row.salesforce_synced_at) {
       const ctx = contextFor(row, locations, agents);
       summary.salesforceRetried++;
-      if (!(await syncYesToSalesforce(row, ctx.location, ctx.agent))) summary.failed++;
+      if (!(await syncAnswerToSalesforce(row, ctx.location, ctx.agent))) summary.failed++;
     }
   }
 
@@ -239,6 +244,22 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
     try {
       if (step !== "send_request" && !base) {
         throw new Error("The Hub's address is not set (HUB_URL), so there is no link to send");
+      }
+      // Two closings for one client at once: only the first is asked about,
+      // and the other is dropped (the intake won't take it back).
+      if (step === "ask" && row.salesforce_account_id) {
+        const { data: before, error: beforeError } = await supabase
+          .from("review_requests")
+          .select("id")
+          .eq("salesforce_account_id", row.salesforce_account_id)
+          .not("asked_at", "is", null)
+          .neq("id", row.id)
+          .limit(1);
+        if (beforeError) throw beforeError;
+        if (before && before.length > 0) {
+          await supabase.from("review_requests").delete().eq("id", row.id);
+          continue;
+        }
       }
       if (!(await claim(row.id, column))) continue;
     } catch (claimError) {

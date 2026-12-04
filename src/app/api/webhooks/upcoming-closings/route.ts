@@ -29,10 +29,17 @@ function splitName(full: string | null): [string | null, string | null] {
  * corrected here, and one that stops being reported is left alone by the
  * review texts (reviews/logic.ts, stillReported).
  *
- * { webhook_secret, closings: [{ opportunity_id, contact_id,
+ * { webhook_secret, closings: [{ opportunity_id, account_id, contact_id,
  *   client_first_name, client_last_name (or client_name), client_phone,
  *   closing_date,
- *   lead_source, personal_network, owner_id, owner_name }] }
+ *   lead_source, personal_network, already_asked, owner_id, owner_name }] }
+ *
+ * A client is asked for a review once, ever (Jeff, 2026-12-04). So a closing
+ * new to the Hub is left out when its Account has been asked before: the
+ * report says so in `already_asked` (the Account's Asked_About_Review__c),
+ * or the Hub asked about another of that Account's closings itself. A
+ * closing the Hub already holds is kept either way, since its own answer is
+ * what checked that box.
  *
  * `closings` may be a JSON string (a Zapier Code step), and a single
  * closing may be sent flat without the array. Closings that are not ours to
@@ -71,6 +78,7 @@ export async function POST(request: NextRequest) {
     const rows = new Map<string, Record<string, unknown>>();
     const skipped: { opportunity_id: string | null; reason: string }[] = [];
     let ignored = 0;
+    const askedInSalesforce = new Set<string>();
 
     for (const entry of closings as Record<string, unknown>[]) {
       const opportunityId = text(entry?.opportunity_id);
@@ -95,8 +103,10 @@ export async function POST(request: NextRequest) {
         ? agents.find((a) => a.salesforce_user_id?.slice(0, 15) === ownerId.slice(0, 15))
         : null;
 
+      if (parseBool(entry.already_asked) === true) askedInSalesforce.add(opportunityId);
       rows.set(opportunityId, {
         salesforce_opportunity_id: opportunityId,
+        salesforce_account_id: text(entry.account_id),
         salesforce_contact_id: text(entry.contact_id),
         client_first_name: text(entry.client_first_name) ?? splitFirst,
         client_last_name: text(entry.client_last_name) ?? splitLast,
@@ -123,8 +133,25 @@ export async function POST(request: NextRequest) {
       for (const r of data ?? []) known.add(r.salesforce_opportunity_id as string);
     }
 
+    // Accounts the Hub has already asked about, through another closing.
+    const askedAccounts = new Set<string>();
+    const newAccounts = [...rows.entries()]
+      .filter(([id]) => !known.has(id))
+      .map(([, row]) => row.salesforce_account_id)
+      .filter((id): id is string => typeof id === "string");
+    if (newAccounts.length > 0) {
+      const { data, error } = await supabase
+        .from("review_requests")
+        .select("salesforce_account_id")
+        .in("salesforce_account_id", newAccounts)
+        .not("asked_at", "is", null);
+      if (error) throw error;
+      for (const r of data ?? []) askedAccounts.add(r.salesforce_account_id as string);
+    }
+
     let added = 0;
     let updated = 0;
+    let repeatClients = 0;
     for (const [id, row] of rows) {
       if (known.has(id)) {
         const { error } = await supabase
@@ -133,6 +160,11 @@ export async function POST(request: NextRequest) {
           .eq("salesforce_opportunity_id", id);
         if (error) throw error;
         updated++;
+      } else if (
+        askedInSalesforce.has(id) ||
+        askedAccounts.has(row.salesforce_account_id as string)
+      ) {
+        repeatClients++;
       } else {
         const { error } = await supabase
           .from("review_requests")
@@ -142,8 +174,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    logger.info("Upcoming closings synced", { added, updated, ignored, skipped: skipped.length });
-    return NextResponse.json({ success: true, added, updated, ignored, skipped });
+    logger.info("Upcoming closings synced", {
+      added,
+      updated,
+      ignored,
+      repeatClients,
+      skipped: skipped.length,
+    });
+    return NextResponse.json({ success: true, added, updated, ignored, repeat_clients: repeatClients, skipped });
   } catch (error) {
     logger.error("Upcoming closings webhook failed", { error: describeError(error) });
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
