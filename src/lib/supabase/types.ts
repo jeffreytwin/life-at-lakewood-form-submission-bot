@@ -87,6 +87,8 @@ export interface Location {
   is_active: boolean;
   photo_url: string | null;
   photo_thumb_url: string | null;
+  /** The Google review link clients are sent; null until the location has one. */
+  review_link?: string | null;
   created_at: string;
 }
 

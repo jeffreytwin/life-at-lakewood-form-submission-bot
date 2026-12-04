@@ -1,0 +1,551 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type Stage =
+  | "blocked"
+  | "dropped"
+  | "scheduled"
+  | "waiting"
+  | "no"
+  | "yes_before_closing"
+  | "yes_text_due"
+  | "sent"
+  | "expired";
+
+type Blocker = "no_location" | "no_review_link" | "no_agent" | "no_phone" | null;
+
+interface ReviewRow {
+  id: string;
+  client_first_name: string | null;
+  client_last_name: string | null;
+  closing_date: string;
+  lead_source: string | null;
+  agent_name: string | null;
+  location_name: string | null;
+  asked_at: string | null;
+  answer: "yes" | "no" | null;
+  answered_at: string | null;
+  salesforce_synced_at: string | null;
+  salesforce_sync_error: string | null;
+  request_sent_at: string | null;
+  last_error: string | null;
+  stage: Stage;
+  blocker: Blocker;
+}
+
+interface ReviewLocation {
+  id: string;
+  name: string;
+  review_link: string | null;
+}
+
+interface ReviewData {
+  today: string;
+  settings: {
+    reviews_enabled: boolean;
+    review_instructions_text: string | null;
+    review_client_text: string | null;
+  };
+  defaults: { instructions: string; client: string };
+  locations: ReviewLocation[];
+  requests: ReviewRow[];
+}
+
+const FILTERS = [
+  { key: "upcoming", label: "Upcoming closings" },
+  { key: "waiting", label: "Waiting on the agent" },
+  { key: "yes", label: "Answered yes" },
+  { key: "no", label: "Answered no" },
+  { key: "all", label: "Everything" },
+] as const;
+
+type FilterKey = (typeof FILTERS)[number]["key"];
+
+function shortDate(date: string): string {
+  const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function shortDateET(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function askDate(closing: string): string {
+  const [y, m, d] = closing.split("-").map(Number);
+  return shortDate(new Date(Date.UTC(y, m - 1, d - 3)).toISOString());
+}
+
+function name(row: ReviewRow): string {
+  return `${row.client_first_name ?? ""} ${row.client_last_name ?? ""}`.trim() || "Unnamed client";
+}
+
+function blockerText(row: ReviewRow): string {
+  switch (row.blocker) {
+    case "no_location":
+      return `Lead source "${row.lead_source ?? ""}" doesn't match a location`;
+    case "no_review_link":
+      return `${row.location_name} has no review link yet`;
+    case "no_agent":
+      return `${row.agent_name ?? "The owner"} isn't an active agent in the Hub`;
+    case "no_phone":
+      return `${row.agent_name ?? "The agent"} has no mobile number`;
+    default:
+      return "";
+  }
+}
+
+function StageBadge({ row }: { row: ReviewRow }) {
+  switch (row.stage) {
+    case "blocked":
+      return <span className="badge badge-warning">Skipped</span>;
+    case "dropped":
+      return <span className="badge badge-muted">Off the Salesforce report</span>;
+    case "scheduled":
+      return <span className="badge badge-muted">Asking {askDate(row.closing_date)}</span>;
+    case "waiting":
+      return (
+        <span className="badge badge-info">
+          Asked {row.asked_at ? shortDateET(row.asked_at) : ""}, no answer yet
+        </span>
+      );
+    case "no":
+      return <span className="badge badge-muted">No</span>;
+    case "yes_before_closing":
+      return <span className="badge badge-success">Yes</span>;
+    case "yes_text_due":
+      return <span className="badge badge-success">Yes, text going out</span>;
+    case "sent":
+      return <span className="badge badge-success">Yes, review text sent</span>;
+    case "expired":
+      return <span className="badge badge-muted">Never answered</span>;
+  }
+}
+
+export default function ReviewsPage() {
+  const [data, setData] = useState<ReviewData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterKey>("upcoming");
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const [instructions, setInstructions] = useState("");
+  const [clientText, setClientText] = useState("");
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    fetch("/api/internal/reviews")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.error) {
+          setError(d.error);
+          return;
+        }
+        setError(null);
+        setData(d);
+        setLinks(Object.fromEntries(d.locations.map((l: ReviewLocation) => [l.id, l.review_link ?? ""])));
+        setInstructions(d.settings.review_instructions_text ?? d.defaults.instructions);
+        setClientText(d.settings.review_client_text ?? d.defaults.client);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function patch(url: string, body: unknown, key: string) {
+    setSaving(key);
+    try {
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Save failed");
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const requests = useMemo(() => data?.requests ?? [], [data]);
+  const today = data?.today ?? "";
+
+  const attention = useMemo(
+    () =>
+      requests.filter(
+        (r) =>
+          (r.stage === "blocked" && r.closing_date >= today) ||
+          (r.answer === "yes" && !r.salesforce_synced_at) ||
+          (r.last_error && !r.request_sent_at && r.closing_date >= today)
+      ),
+    [requests, today]
+  );
+
+  const shown = useMemo(() => {
+    switch (filter) {
+      case "upcoming":
+        return requests.filter((r) => r.closing_date >= today).reverse();
+      case "waiting":
+        return requests.filter((r) => r.stage === "waiting");
+      case "yes":
+        return requests.filter((r) => r.answer === "yes");
+      case "no":
+        return requests.filter((r) => r.answer === "no");
+      default:
+        return requests;
+    }
+  }, [requests, filter, today]);
+
+  const byAgent = useMemo(() => {
+    const tally = new Map<string, { asked: number; yes: number; no: number; silent: number }>();
+    for (const r of requests) {
+      if (!r.asked_at) continue;
+      const key = r.agent_name ?? "Unknown";
+      const t = tally.get(key) ?? { asked: 0, yes: 0, no: 0, silent: 0 };
+      t.asked++;
+      if (r.answer === "yes") t.yes++;
+      else if (r.answer === "no") t.no++;
+      else if (r.closing_date < today) t.silent++;
+      tally.set(key, t);
+    }
+    return [...tally.entries()].sort((a, b) => b[1].asked - a[1].asked);
+  }, [requests, today]);
+
+  if (error && !data) {
+    return (
+      <>
+        <div className="page-header">
+          <h2>Reviews</h2>
+        </div>
+        <div className="card">
+          <div className="empty-state">
+            <h3>Error</h3>
+            <p>{error}</p>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="page-header">
+        <h2>Reviews</h2>
+        <p>Loading...</p>
+      </div>
+    );
+  }
+
+  const enabled = data.settings.reviews_enabled;
+  const asked = requests.filter((r) => r.asked_at);
+  const count = (answer: "yes" | "no") => requests.filter((r) => r.answer === answer).length;
+
+  return (
+    <>
+      <div className="page-header">
+        <h2>Reviews</h2>
+        <p>
+          Three days before a closing, the agent is texted a link asking whether the client had a
+          5-star experience. On a yes, the client gets the review email, and the day after closing
+          the agent is texted a message to copy and paste to them.
+        </p>
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <div>
+            <h3>
+              <span className={`status-dot ${enabled ? "active" : "inactive"}`} />
+              Review texts are {enabled ? "on" : "off"}
+            </h3>
+            <p className="text-muted text-sm" style={{ marginTop: 4 }}>
+              {enabled
+                ? "Agents are being texted between 9am and 7pm Eastern."
+                : "Closings are still collected below, but no agent is texted until this is turned on."}
+            </p>
+          </div>
+          <button
+            className={`btn ${enabled ? "btn-secondary" : "btn-primary"}`}
+            disabled={saving === "switch"}
+            onClick={() => {
+              if (
+                enabled ||
+                confirm("Turn review texts on? Agents with a closing in the next three days will be texted at the next hourly run.")
+              ) {
+                patch("/api/internal/reviews", { reviews_enabled: !enabled }, "switch");
+              }
+            }}
+          >
+            {enabled ? "Turn off" : "Turn on"}
+          </button>
+        </div>
+      </div>
+
+      <div className="stats-grid">
+        <div className="stat-card">
+          <div className="stat-label">Upcoming closings</div>
+          <div className="stat-value">{requests.filter((r) => r.closing_date >= today).length}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Waiting on the agent</div>
+          <div className="stat-value">{requests.filter((r) => r.stage === "waiting").length}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Answered yes</div>
+          <div className="stat-value">{count("yes")}</div>
+          <div className="stat-sub">of {asked.length} asked, last 6 months</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Answered no</div>
+          <div className="stat-value">{count("no")}</div>
+          <div className="stat-sub">of {asked.length} asked, last 6 months</div>
+        </div>
+      </div>
+
+      {attention.length > 0 && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div className="card-header">
+            <h3>Needs attention ({attention.length})</h3>
+          </div>
+          <div className="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Closing</th>
+                  <th>Client</th>
+                  <th>Agent</th>
+                  <th>What&apos;s wrong</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attention.map((r) => (
+                  <tr key={r.id}>
+                    <td>{shortDate(r.closing_date)}</td>
+                    <td style={{ fontWeight: 600 }}>{name(r)}</td>
+                    <td>{r.agent_name ?? "Unknown"}</td>
+                    <td>
+                      {r.stage === "blocked"
+                        ? `${blockerText(r)}, so no one was asked.`
+                        : r.answer === "yes" && !r.salesforce_synced_at
+                          ? `The yes hasn't reached Salesforce, so the review email won't send (${r.salesforce_sync_error ?? "still trying"}).`
+                          : `A text failed to send: ${r.last_error}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card-header">
+          <h3>Closings</h3>
+          <select
+            className="form-input"
+            style={{ width: "auto" }}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as FilterKey)}
+          >
+            {FILTERS.map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {shown.length === 0 ? (
+          <div className="empty-state">
+            <h3>Nothing here</h3>
+            <p>
+              {requests.length === 0
+                ? "No closings have come in from Salesforce yet."
+                : "No closings match this view."}
+            </p>
+          </div>
+        ) : (
+          <div className="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Closing</th>
+                  <th>Client</th>
+                  <th>Agent</th>
+                  <th>Location</th>
+                  <th>5-star question</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.id}>
+                    <td>{shortDate(r.closing_date)}</td>
+                    <td style={{ fontWeight: 600 }}>{name(r)}</td>
+                    <td>{r.agent_name ?? "Unknown"}</td>
+                    <td>{r.location_name ?? <span className="text-muted">{r.lead_source}</span>}</td>
+                    <td>
+                      <StageBadge row={r} />
+                      {r.stage === "blocked" && (
+                        <div className="text-muted text-sm" style={{ marginTop: 4 }}>
+                          {blockerText(r)}
+                        </div>
+                      )}
+                      {r.answered_at && (
+                        <span className="text-muted text-sm" style={{ marginLeft: 8 }}>
+                          answered {shortDateET(r.answered_at)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {byAgent.length > 0 && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div className="card-header">
+            <h3>How agents answer (last 6 months)</h3>
+          </div>
+          <div className="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Asked</th>
+                  <th>Yes</th>
+                  <th>No</th>
+                  <th>Never answered</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byAgent.map(([agent, t]) => (
+                  <tr key={agent}>
+                    <td style={{ fontWeight: 600 }}>{agent}</td>
+                    <td>{t.asked}</td>
+                    <td>{t.yes}</td>
+                    <td>{t.no}</td>
+                    <td>{t.silent}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card-header">
+          <h3>Review link for each location</h3>
+        </div>
+        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
+          A location without a link is skipped: its agents aren&apos;t asked and its closings show
+          under Needs attention.
+        </p>
+        {data.locations.map((loc) => {
+          const changed = (links[loc.id] ?? "").trim() !== (loc.review_link ?? "");
+          return (
+            <div key={loc.id} className="form-group">
+              <label>{loc.name}</label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  className="form-input"
+                  value={links[loc.id] ?? ""}
+                  placeholder="No review link yet"
+                  onChange={(e) => setLinks({ ...links, [loc.id]: e.target.value })}
+                />
+                <button
+                  className="btn btn-primary"
+                  disabled={!changed || saving === loc.id}
+                  onClick={() =>
+                    patch(
+                      "/api/internal/locations",
+                      { id: loc.id, review_link: (links[loc.id] ?? "").trim() || null },
+                      loc.id
+                    )
+                  }
+                >
+                  {saving === loc.id ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h3>The two texts an agent gets the day after closing</h3>
+        </div>
+        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
+          These fill in on their own: {"{client_first}"}, {"{client_name}"}, {"{agent_first}"},{" "}
+          {"{location}"}, {"{review_link}"}.
+        </p>
+        <div className="form-group">
+          <label>1. Instructions for the agent</label>
+          <textarea
+            className="form-input"
+            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
+            rows={4}
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+          />
+        </div>
+        <div className="form-group">
+          <label>2. The message they copy and paste to the client</label>
+          <textarea
+            className="form-input"
+            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
+            rows={7}
+            value={clientText}
+            onChange={(e) => setClientText(e.target.value)}
+          />
+          {!clientText.includes("{review_link}") && (
+            <p style={{ color: "var(--warning)", marginTop: 6 }} className="text-sm">
+              This message has no {"{review_link}"}, so the client won&apos;t get a link.
+            </p>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            className="btn btn-primary"
+            disabled={saving === "texts"}
+            onClick={() =>
+              patch(
+                "/api/internal/reviews",
+                {
+                  review_instructions_text:
+                    instructions.trim() === data.defaults.instructions ? null : instructions,
+                  review_client_text: clientText.trim() === data.defaults.client ? null : clientText,
+                },
+                "texts"
+              )
+            }
+          >
+            {saving === "texts" ? "Saving..." : "Save texts"}
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              setInstructions(data.defaults.instructions);
+              setClientText(data.defaults.client);
+            }}
+          >
+            Reset to the standard wording
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}

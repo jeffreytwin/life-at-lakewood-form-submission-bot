@@ -13,6 +13,7 @@ const navItems = [
   { href: "/dashboard/listings", label: "Listings", icon: "\u2616" },
   { href: "/dashboard/community-alerts", label: "Community Alerts", icon: "\u2691" },
   { href: "/dashboard/agents", label: "Agents", icon: "\u263A" },
+  { href: "/dashboard/reviews", label: "Reviews", icon: "\u2605" },
 ];
 
 export default function Sidebar({

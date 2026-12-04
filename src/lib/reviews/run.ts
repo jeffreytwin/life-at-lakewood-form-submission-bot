@@ -1,0 +1,288 @@
+import { supabase } from "@/lib/supabase/client";
+import { getTwilioClient, getTwilioPhoneNumber } from "@/lib/twilio/client";
+import { logger } from "@/lib/shared/logger";
+import { describeError } from "@/lib/shared/describe-error";
+import {
+  DEFAULT_CLIENT_TEXT,
+  DEFAULT_INSTRUCTIONS_TEXT,
+  GIVE_UP_DAYS_AFTER_CLOSING,
+  askText,
+  clientName,
+  etDate,
+  etHour,
+  firstName,
+  nextStep,
+  reminderText,
+  renderTemplate,
+  type ReviewRequestRow,
+  type RowContext,
+} from "./logic";
+
+/** Texts go out between 9am and 7pm Eastern, whenever the cron fires. */
+const SEND_FROM_HOUR = 9;
+const SEND_UNTIL_HOUR = 19;
+
+export interface ReviewSettings {
+  reviews_enabled: boolean;
+  review_instructions_text: string | null;
+  review_client_text: string | null;
+}
+
+export async function getReviewSettings(): Promise<ReviewSettings> {
+  const { data, error } = await supabase
+    .from("system_settings")
+    .select("reviews_enabled, review_instructions_text, review_client_text")
+    .eq("id", 1)
+    .single();
+  if (error) throw error;
+  return data as ReviewSettings;
+}
+
+export interface ReviewLocation {
+  id: string;
+  name: string;
+  review_link: string | null;
+}
+
+export interface ReviewAgent {
+  id: string;
+  name: string;
+  phone: string | null;
+  is_active: boolean;
+  salesforce_user_id: string | null;
+}
+
+export async function loadLocationsAndAgents(): Promise<{
+  locations: ReviewLocation[];
+  agents: ReviewAgent[];
+}> {
+  const [locations, agents] = await Promise.all([
+    supabase.from("locations").select("id, name, review_link").order("name"),
+    supabase.from("agents").select("id, name, phone, is_active, salesforce_user_id"),
+  ]);
+  if (locations.error) throw locations.error;
+  if (agents.error) throw agents.error;
+  return {
+    locations: (locations.data ?? []) as ReviewLocation[],
+    agents: (agents.data ?? []) as ReviewAgent[],
+  };
+}
+
+export function contextFor(
+  row: Pick<ReviewRequestRow, "location_id" | "agent_id">,
+  locations: ReviewLocation[],
+  agents: ReviewAgent[]
+): RowContext & { location: ReviewLocation | null; agent: ReviewAgent | null } {
+  const location = locations.find((l) => l.id === row.location_id) ?? null;
+  const agent = agents.find((a) => a.id === row.agent_id && a.is_active) ?? null;
+  return {
+    location,
+    agent,
+    reviewLink: location?.review_link?.trim() || null,
+    hasAgent: !!agent,
+    hasPhone: !!agent?.phone?.trim(),
+  };
+}
+
+/** Where the Hub lives, for the tap link; null when the deployment does not say. */
+export function hubUrl(): string | null {
+  const explicit = process.env.HUB_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL;
+  if (explicit) return explicit.replace(/\/+$/, "");
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return vercel ? `https://${vercel}` : null;
+}
+
+async function sendText(to: string, body: string): Promise<void> {
+  await getTwilioClient().messages.create({ to, from: getTwilioPhoneNumber(), body });
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Tells Zapier an agent said yes, so it ticks the Salesforce checkboxes
+ * ActiveCampaign waits for. Records on the row whether Zapier took it; a
+ * failure is retried by the hourly run.
+ */
+export async function syncYesToSalesforce(
+  row: ReviewRequestRow,
+  location: ReviewLocation | null,
+  agent: ReviewAgent | null
+): Promise<boolean> {
+  let failure: string | null = null;
+  const hook = process.env.ZAPIER_REVIEW_YES_HOOK;
+  if (!hook) {
+    failure = "ZAPIER_REVIEW_YES_HOOK is not set";
+  } else {
+    try {
+      const response = await fetch(hook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          salesforce_opportunity_id: row.salesforce_opportunity_id,
+          salesforce_contact_id: row.salesforce_contact_id,
+          client_name: clientName(row),
+          agent_name: agent?.name ?? row.salesforce_owner_name,
+          location: location?.name ?? null,
+          review_link: location?.review_link ?? null,
+          closing_date: row.closing_date,
+          asked_for_review: true,
+          leave_a_review: true,
+          answered_at: row.answered_at,
+        }),
+      });
+      if (!response.ok) failure = `Zapier answered ${response.status}`;
+    } catch (error) {
+      failure = `Zapier could not be reached: ${describeError(error)}`;
+    }
+  }
+
+  await supabase
+    .from("review_requests")
+    .update(
+      failure
+        ? { salesforce_sync_error: failure }
+        : { salesforce_synced_at: new Date().toISOString(), salesforce_sync_error: null }
+    )
+    .eq("id", row.id);
+  if (failure) logger.error("Review yes not passed to Salesforce", { id: row.id, failure });
+  return !failure;
+}
+
+/**
+ * Marks a text as sent before sending it, so two overlapping runs can't
+ * both send. False when another run got there first.
+ */
+async function claim(id: string, column: "asked_at" | "reminded_at" | "request_sent_at"): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("review_requests")
+    .update({ [column]: new Date().toISOString(), last_error: null })
+    .eq("id", id)
+    .is(column, null)
+    .select("id");
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+async function unclaim(id: string, column: string, error: unknown): Promise<void> {
+  await supabase
+    .from("review_requests")
+    .update({ [column]: null, last_error: describeError(error) })
+    .eq("id", id);
+}
+
+export interface RunSummary {
+  enabled: boolean;
+  asked: number;
+  reminded: number;
+  requestsSent: number;
+  salesforceRetried: number;
+  failed: number;
+  note?: string;
+}
+
+/**
+ * The hourly run: sends each closing whatever text it is due, and retries
+ * any yes Zapier has not taken yet. Does nothing while reviews are switched
+ * off, and sends no texts outside daytime Eastern hours.
+ */
+export async function runReviewRequests(now: Date = new Date()): Promise<RunSummary> {
+  const summary: RunSummary = {
+    enabled: false,
+    asked: 0,
+    reminded: 0,
+    requestsSent: 0,
+    salesforceRetried: 0,
+    failed: 0,
+  };
+
+  const settings = await getReviewSettings();
+  if (!settings.reviews_enabled) return summary;
+  summary.enabled = true;
+
+  const today = etDate(now);
+  const oldest = new Date(now.getTime() - (GIVE_UP_DAYS_AFTER_CLOSING + 2) * 86_400_000);
+  const { data, error } = await supabase
+    .from("review_requests")
+    .select("*")
+    .is("request_sent_at", null)
+    .gte("closing_date", etDate(oldest));
+  if (error) throw error;
+  const rows = (data ?? []) as ReviewRequestRow[];
+  const { locations, agents } = await loadLocationsAndAgents();
+
+  for (const row of rows) {
+    if (row.answer === "yes" && !row.salesforce_synced_at) {
+      const ctx = contextFor(row, locations, agents);
+      summary.salesforceRetried++;
+      if (!(await syncYesToSalesforce(row, ctx.location, ctx.agent))) summary.failed++;
+    }
+  }
+
+  const hour = etHour(now);
+  if (hour < SEND_FROM_HOUR || hour >= SEND_UNTIL_HOUR) {
+    summary.note = "Outside texting hours";
+    return summary;
+  }
+
+  const base = hubUrl();
+  for (const row of rows) {
+    const ctx = contextFor(row, locations, agents);
+    const step = nextStep(row, today, ctx);
+    if (!step || !ctx.agent?.phone || !ctx.reviewLink) continue;
+    const phone = ctx.agent.phone;
+    const agentFirst = firstName(ctx.agent.name);
+
+    const column =
+      step === "ask" ? "asked_at" : step === "remind" ? "reminded_at" : "request_sent_at";
+    try {
+      if (step !== "send_request" && !base) {
+        throw new Error("The Hub's address is not set (HUB_URL), so there is no link to send");
+      }
+      if (!(await claim(row.id, column))) continue;
+    } catch (claimError) {
+      summary.failed++;
+      await supabase
+        .from("review_requests")
+        .update({ last_error: describeError(claimError) })
+        .eq("id", row.id);
+      continue;
+    }
+
+    try {
+      if (step === "ask") {
+        await sendText(phone, askText(agentFirst, row, `${base}/r/${row.token}`));
+        summary.asked++;
+      } else if (step === "remind") {
+        await sendText(phone, reminderText(row, `${base}/r/${row.token}`));
+        summary.reminded++;
+      } else {
+        const values = {
+          client_first: firstName(row.client_first_name),
+          client_name: clientName(row),
+          agent_first: agentFirst,
+          location: ctx.location?.name ?? "",
+          review_link: ctx.reviewLink,
+        };
+        await sendText(
+          phone,
+          renderTemplate(settings.review_instructions_text?.trim() || DEFAULT_INSTRUCTIONS_TEXT, values)
+        );
+        // Two texts sent together can land in either order; the pause keeps
+        // the instructions first.
+        await pause(2500);
+        await sendText(
+          phone,
+          renderTemplate(settings.review_client_text?.trim() || DEFAULT_CLIENT_TEXT, values)
+        );
+        summary.requestsSent++;
+      }
+      logger.info("Review text sent", { id: row.id, step, agent: ctx.agent.name });
+    } catch (sendError) {
+      summary.failed++;
+      logger.error("Review text failed", { id: row.id, step, error: describeError(sendError) });
+      await unclaim(row.id, column, sendError);
+    }
+  }
+
+  return summary;
+}
