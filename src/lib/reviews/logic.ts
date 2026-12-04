@@ -386,6 +386,21 @@ export function looksAutomated(userAgent: string | null): boolean {
   );
 }
 
+/**
+ * A client's phone number the one way agents see it, "(224) 622-6722",
+ * however Salesforce had it typed (Jeff, 2026-12-04). A number that isn't
+ * a plain US one (an extension, another country) is left as written rather
+ * than guessed at.
+ */
+export function formatPhone(value: string | null | undefined): string | null {
+  const written = (value ?? "").trim();
+  if (!written) return null;
+  let digits = written.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  if (digits.length !== 10) return written;
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
 export function firstName(fullName: string | null | undefined): string {
   return (fullName ?? "").trim().split(/\s+/)[0] || "there";
 }

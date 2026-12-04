@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatPhone,
   canChangeAnswer,
   blockerFor,
   daysBetween,
@@ -328,5 +329,21 @@ describe("canChangeAnswer", () => {
   it("locks once the review request has gone to the agent", () => {
     const sent = row({ closing_date: closing, answer: "yes", request_sent_at: "2026-12-19T15:00:00Z" });
     expect(canChangeAnswer(sent, "2026-12-18")).toBe(false);
+  });
+});
+
+describe("formatPhone", () => {
+  it("writes a US number one way, however it was typed", () => {
+    for (const typed of ["224-622-6722", "224 622-6722", "2246226722", "(224) 622-6722", "+1 224.622.6722", "1-224-622-6722"]) {
+      expect(formatPhone(typed)).toBe("(224) 622-6722");
+    }
+  });
+  it("leaves a number it can't be sure of as written", () => {
+    expect(formatPhone("224-622-6722 x14")).toBe("224-622-6722 x14");
+    expect(formatPhone("+44 20 7946 0958")).toBe("+44 20 7946 0958");
+  });
+  it("has nothing for no number", () => {
+    expect(formatPhone(null)).toBeNull();
+    expect(formatPhone("  ")).toBeNull();
   });
 });
