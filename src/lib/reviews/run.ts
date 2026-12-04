@@ -5,6 +5,7 @@ import { describeError } from "@/lib/shared/describe-error";
 import {
   DEFAULT_CLIENT_TEXT,
   DEFAULT_INSTRUCTIONS_TEXT,
+  DEFAULT_PHONE_TEXT,
   GIVE_UP_DAYS_AFTER_CLOSING,
   askText,
   clientName,
@@ -26,12 +27,13 @@ export interface ReviewSettings {
   reviews_enabled: boolean;
   review_instructions_text: string | null;
   review_client_text: string | null;
+  review_phone_text: string | null;
 }
 
 export async function getReviewSettings(): Promise<ReviewSettings> {
   const { data, error } = await supabase
     .from("system_settings")
-    .select("reviews_enabled, review_instructions_text, review_client_text")
+    .select("reviews_enabled, review_instructions_text, review_client_text, review_phone_text")
     .eq("id", 1)
     .single();
   if (error) throw error;
@@ -253,12 +255,13 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
         await sendText(phone, askText(agentFirst, row, `${base}/r/${row.token}`));
         summary.asked++;
       } else if (step === "remind") {
-        await sendText(phone, reminderText(row, `${base}/r/${row.token}`));
+        await sendText(phone, reminderText(agentFirst, row, `${base}/r/${row.token}`));
         summary.reminded++;
       } else {
         const values = {
           client_first: firstName(row.client_first_name),
           client_name: clientName(row),
+          client_phone: row.client_phone ?? "",
           agent_first: agentFirst,
           location: ctx.location?.name ?? "",
           review_link: ctx.reviewLink,
@@ -267,13 +270,20 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
           phone,
           renderTemplate(settings.review_instructions_text?.trim() || DEFAULT_INSTRUCTIONS_TEXT, values)
         );
-        // Two texts sent together can land in either order; the pause keeps
-        // the instructions first.
+        // Texts sent together can land in any order; the pauses keep them
+        // in theirs.
         await pause(2500);
         await sendText(
           phone,
           renderTemplate(settings.review_client_text?.trim() || DEFAULT_CLIENT_TEXT, values)
         );
+        if (row.client_phone) {
+          await pause(2500);
+          await sendText(
+            phone,
+            renderTemplate(settings.review_phone_text?.trim() || DEFAULT_PHONE_TEXT, values)
+          );
+        }
         summary.requestsSent++;
       }
       logger.info("Review text sent", { id: row.id, step, agent: ctx.agent.name });

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import type { ReviewRequestRow } from "@/lib/reviews/logic";
+import { looksAutomated, type ReviewRequestRow } from "@/lib/reviews/logic";
 import { contextFor, loadLocationsAndAgents, syncYesToSalesforce } from "@/lib/reviews/run";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,10 @@ export const dynamic = "force-dynamic";
  * The agent's answer to the 5-star question, from the tap link in their
  * text. The token in the link is the only credential. A no can be changed
  * to a yes; a yes stands, because Salesforce has already been told.
+ *
+ * `auto` marks an answer the page sent on its own because the agent opened
+ * the Yes or No link. Link previews open links too, so one from a browser
+ * that looks like a machine is refused and the page shows its buttons.
  */
 export async function POST(
   request: NextRequest,
@@ -24,6 +28,9 @@ export async function POST(
     const answer = body?.answer;
     if (answer !== "yes" && answer !== "no") {
       return NextResponse.json({ error: "Answer must be yes or no" }, { status: 400 });
+    }
+    if (body.auto === true && looksAutomated(request.headers.get("user-agent"))) {
+      return NextResponse.json({ error: "Tap to confirm", confirm: true }, { status: 409 });
     }
 
     const { data: found, error } = await supabase

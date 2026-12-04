@@ -4,7 +4,7 @@
 -- homepage prompt and ActiveCampaign, with the review link per location
 -- buried in both. Now Salesforce tells the Hub which closings are coming
 -- (the upcoming-closings webhook, at least daily), the Hub texts the agent
--- a tap link three days before closing asking whether the client had a
+-- a Yes link and a No link three days before closing asking whether the client had a
 -- 5-star experience, and on a yes it has Zapier tick the Salesforce
 -- checkboxes ActiveCampaign waits for, then the day after closing texts the
 -- agent a message to copy and paste to the client. A "no" is only kept here.
@@ -20,11 +20,12 @@ UPDATE locations SET review_link = 'https://g.page/r/CavDJ-MQeVrZEBM/review'
 UPDATE locations SET review_link = 'https://g.page/r/CSNYXbLVasjpEBM/review'
   WHERE slug = 'parrish' AND review_link IS NULL;
 
--- Off until the frontlines team turns it on from the Reviews page; the two
+-- Off until the frontlines team turns it on from the Reviews page; the three
 -- texts the agent gets after closing can be reworded there (NULL = default).
 ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS reviews_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS review_instructions_text text;
 ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS review_client_text text;
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS review_phone_text text;
 
 CREATE TABLE IF NOT EXISTS review_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -32,13 +33,15 @@ CREATE TABLE IF NOT EXISTS review_requests (
   salesforce_contact_id text,
   client_first_name text,
   client_last_name text,
+  -- Texted to the agent after closing in case they don't have it.
+  client_phone text,
   closing_date date NOT NULL,
   lead_source text,
   location_id uuid REFERENCES locations(id) ON DELETE SET NULL,
   salesforce_owner_id text,
   salesforce_owner_name text,
   agent_id uuid REFERENCES agents(id) ON DELETE SET NULL,
-  -- The secret in the agent's tap link.
+  -- The secret in the agent's Yes and No links.
   token text NOT NULL UNIQUE,
   -- When Salesforce last reported this closing. A closing that stops being
   -- reported (cancelled, pushed far out) is left alone.

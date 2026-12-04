@@ -4,7 +4,9 @@ import {
   daysBetween,
   etDate,
   etHour,
+  askText,
   isEligible,
+  looksAutomated,
   matchLocation,
   nextStep,
   parseBool,
@@ -28,6 +30,7 @@ function row(over: Partial<ReviewRequestRow> = {}): ReviewRequestRow {
     salesforce_contact_id: "003A",
     client_first_name: "Pat",
     client_last_name: "Lee",
+    client_phone: "(941) 555-0100",
     closing_date: "2026-12-18",
     lead_source: "Life At Lakewood",
     location_id: "loc1",
@@ -206,6 +209,7 @@ describe("renderTemplate", () => {
     const values = {
       client_first: "Pat",
       client_name: "Pat Lee",
+      client_phone: "(941) 555-0100",
       agent_first: "Sam",
       location: "Life At Lakewood",
       review_link: "https://g.page/r/x/review",
@@ -213,5 +217,32 @@ describe("renderTemplate", () => {
     expect(renderTemplate("Hi {client_first}: {review_link} {unknown}", values)).toBe(
       "Hi Pat: https://g.page/r/x/review {unknown}"
     );
+  });
+});
+
+describe("the question text", () => {
+  it("carries a Yes link and a No link, and does not end on a link", () => {
+    const text = askText("Sam", row(), "https://hub.example/r/tok");
+    expect(text).toContain("Yes: https://hub.example/r/tok?a=yes");
+    expect(text).toContain("No: https://hub.example/r/tok?a=no");
+    expect(text.trimEnd().endsWith("The Life At Lakewood Team")).toBe(true);
+  });
+});
+
+describe("looksAutomated", () => {
+  it("knows a link preview from a phone's browser", () => {
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const android =
+      "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    expect(looksAutomated(iphone)).toBe(false);
+    expect(looksAutomated(android)).toBe(false);
+    expect(
+      looksAutomated(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0"
+      )
+    ).toBe(true);
+    expect(looksAutomated("Googlebot/2.1")).toBe(true);
+    expect(looksAutomated(null)).toBe(true);
   });
 });

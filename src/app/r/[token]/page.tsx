@@ -10,16 +10,20 @@ export const metadata = {
 };
 
 /**
- * The page behind the tap link in an agent's text. Opening it records
- * nothing (phones open links on their own to show a preview); only a tap
- * on Yes or No does.
+ * The page behind the Yes and No links in an agent's text. The page itself
+ * records nothing when fetched (phones fetch links on their own to show a
+ * preview): the answer in the link is sent by the browser once the page is
+ * actually on someone's screen (AnswerButtons).
  */
 export default async function ReviewQuestionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ a?: string }>;
 }) {
   const { token } = await params;
+  const { a } = await searchParams;
   const { data } = await supabase
     .from("review_requests")
     .select("client_first_name, client_last_name, closing_date, answer")
@@ -47,6 +51,7 @@ export default async function ReviewQuestionPage({
             client={clientName(row)}
             closing={friendlyDate(row.closing_date)}
             initialAnswer={row.answer}
+            tapped={a === "yes" || a === "no" ? a : null}
           />
         ) : (
           <>

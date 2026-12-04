@@ -18,6 +18,7 @@ export interface ReviewRequestRow {
   salesforce_contact_id: string | null;
   client_first_name: string | null;
   client_last_name: string | null;
+  client_phone: string | null;
   closing_date: string; // "YYYY-MM-DD"
   lead_source: string | null;
   location_id: string | null;
@@ -229,19 +230,26 @@ export function stageOf(row: ReviewRequestRow, today: string, ctx: RowContext): 
   return row.asked_at ? "waiting" : "scheduled";
 }
 
+// The wording the agents already knew from the Salesforce and ActiveCampaign
+// version of this (Jeff, 2026-12-04). Three texts, in this order.
 export const DEFAULT_INSTRUCTIONS_TEXT =
-  "Congrats on closing with {client_name}! The next text is a ready-made review request. " +
-  "Copy it, paste it into a text to {client_first}, and send it from your own phone. " +
-  "Feel free to tweak it so it sounds like you.";
+  "According to our records, {client_name} is closed!  \u{1F389}\n\n" +
+  "Getting this client to leave a review is critical. Please copy and paste the following text to this person...";
 
 export const DEFAULT_CLIENT_TEXT =
-  "Hi {client_first}! It was such a pleasure helping you with your new home. " +
-  "If you have a minute, would you share your experience in a quick Google review? " +
-  "It means the world to me and our team: {review_link}\n\nThank you!\n{agent_first}";
+  "\u{1F389} Congratulations on your closing, {client_first}! \n\n" +
+  "When you have a moment, can you help me out by leaving a review? It would mean a lot to me! \n\n" +
+  "Here's the link: \n{review_link}\n\n" +
+  "\u{1F31F} Thank you so much!";
+
+/** Sent only when Salesforce gave us the client's number. */
+export const DEFAULT_PHONE_TEXT =
+  "(in case you don't have {client_name}'s phone number)\n{client_phone}";
 
 export const TEMPLATE_FIELDS = [
   "client_first",
   "client_name",
+  "client_phone",
   "agent_first",
   "location",
   "review_link",
@@ -256,15 +264,44 @@ export function renderTemplate(template: string, values: TemplateValues): string
   );
 }
 
-export function askText(agentFirst: string, row: ReviewRequestRow, link: string): string {
+/**
+ * The Yes and No links, one tap each, and the sign-off the agents know from
+ * the text this replaces (Jeff, 2026-12-04). The links sit in the middle of
+ * the text, never at its end: a phone draws a preview for a link that ends
+ * a message, and a preview opens the link.
+ */
+function answerLinks(link: string): string {
   return (
-    `Hi ${agentFirst}! ${clientName(row)} has an upcoming closing on ${friendlyDate(row.closing_date)}. ` +
-    `Did they have a 5-star experience? Tap to answer: ${link}`
+    `Yes: ${link}?a=yes\n\nNo: ${link}?a=no\n\n` +
+    "If you're having trouble, email or text Jeff Brown.\n\nThe Life At Lakewood Team"
   );
 }
 
-export function reminderText(row: ReviewRequestRow, link: string): string {
-  return `Quick reminder: did ${clientName(row)} have a 5-star experience? Tap to answer: ${link}`;
+export function askText(agentFirst: string, row: ReviewRequestRow, link: string): string {
+  return (
+    `Hey ${agentFirst}!\n\n` +
+    `Your closing for ${clientName(row)} is coming up on ${friendlyDate(row.closing_date)}.\n\n` +
+    `Did they have a 5-star experience? Just tap one:\n\n${answerLinks(link)}`
+  );
+}
+
+export function reminderText(agentFirst: string, row: ReviewRequestRow, link: string): string {
+  return (
+    `Hey ${agentFirst}, quick reminder!\n\n` +
+    `Did ${clientName(row)} have a 5-star experience? Just tap one:\n\n${answerLinks(link)}`
+  );
+}
+
+/**
+ * Whether a browser's name is a machine's: link previews and scanners open
+ * every link in a text, and their opening one must not count as an answer.
+ * (An iPhone's preview calls itself facebookexternalhit and Twitterbot.)
+ */
+export function looksAutomated(userAgent: string | null): boolean {
+  if (!userAgent) return true;
+  return /bot|crawl|spider|preview|facebookexternalhit|whatsapp|slack|scan|headless|curl|python|http-?client/i.test(
+    userAgent
+  );
 }
 
 export function firstName(fullName: string | null | undefined): string {

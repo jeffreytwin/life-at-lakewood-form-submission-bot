@@ -46,8 +46,9 @@ interface ReviewData {
     reviews_enabled: boolean;
     review_instructions_text: string | null;
     review_client_text: string | null;
+    review_phone_text: string | null;
   };
-  defaults: { instructions: string; client: string };
+  defaults: { instructions: string; client: string; phone: string };
   locations: ReviewLocation[];
   requests: ReviewRow[];
 }
@@ -137,6 +138,7 @@ export default function ReviewsPage() {
   const [links, setLinks] = useState<Record<string, string>>({});
   const [instructions, setInstructions] = useState("");
   const [clientText, setClientText] = useState("");
+  const [phoneText, setPhoneText] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -152,6 +154,7 @@ export default function ReviewsPage() {
         setLinks(Object.fromEntries(d.locations.map((l: ReviewLocation) => [l.id, l.review_link ?? ""])));
         setInstructions(d.settings.review_instructions_text ?? d.defaults.instructions);
         setClientText(d.settings.review_client_text ?? d.defaults.client);
+        setPhoneText(d.settings.review_phone_text ?? d.defaults.phone);
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -255,8 +258,8 @@ export default function ReviewsPage() {
       <div className="page-header">
         <h2>Reviews</h2>
         <p>
-          Three days before a closing, the agent is texted a link asking whether the client had a
-          5-star experience. On a yes, the client gets the review email, and the day after closing
+          Three days before a closing, the agent is texted a Yes link and a No link asking whether the
+          client had a 5-star experience. On a yes, the client gets the review email, and the day after closing
           the agent is texted a message to copy and paste to them.
         </p>
       </div>
@@ -486,10 +489,10 @@ export default function ReviewsPage() {
 
       <div className="card">
         <div className="card-header">
-          <h3>The two texts an agent gets the day after closing</h3>
+          <h3>The three texts an agent gets the day after closing</h3>
         </div>
         <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
-          These fill in on their own: {"{client_first}"}, {"{client_name}"}, {"{agent_first}"},{" "}
+          These fill in on their own: {"{client_first}"}, {"{client_name}"}, {"{client_phone}"}, {"{agent_first}"},{" "}
           {"{location}"}, {"{review_link}"}.
         </p>
         <div className="form-group">
@@ -517,6 +520,16 @@ export default function ReviewsPage() {
             </p>
           )}
         </div>
+        <div className="form-group">
+          <label>3. The client&apos;s phone number (skipped when Salesforce has none)</label>
+          <textarea
+            className="form-input"
+            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
+            rows={3}
+            value={phoneText}
+            onChange={(e) => setPhoneText(e.target.value)}
+          />
+        </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button
             className="btn btn-primary"
@@ -526,8 +539,9 @@ export default function ReviewsPage() {
                 "/api/internal/reviews",
                 {
                   review_instructions_text:
-                    instructions.trim() === data.defaults.instructions ? null : instructions,
-                  review_client_text: clientText.trim() === data.defaults.client ? null : clientText,
+                    instructions === data.defaults.instructions ? null : instructions,
+                  review_client_text: clientText === data.defaults.client ? null : clientText,
+                  review_phone_text: phoneText === data.defaults.phone ? null : phoneText,
                 },
                 "texts"
               )
@@ -540,6 +554,7 @@ export default function ReviewsPage() {
             onClick={() => {
               setInstructions(data.defaults.instructions);
               setClientText(data.defaults.client);
+              setPhoneText(data.defaults.phone);
             }}
           >
             Reset to the standard wording

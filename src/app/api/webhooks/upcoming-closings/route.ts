@@ -30,7 +30,8 @@ function splitName(full: string | null): [string | null, string | null] {
  * review texts (reviews/logic.ts, stillReported).
  *
  * { webhook_secret, closings: [{ opportunity_id, contact_id,
- *   client_first_name, client_last_name (or client_name), closing_date,
+ *   client_first_name, client_last_name (or client_name), client_phone,
+ *   closing_date,
  *   lead_source, personal_network, owner_id, owner_name }] }
  *
  * `closings` may be a JSON string (a Zapier Code step), and a single
@@ -99,6 +100,7 @@ export async function POST(request: NextRequest) {
         salesforce_contact_id: text(entry.contact_id),
         client_first_name: text(entry.client_first_name) ?? splitFirst,
         client_last_name: text(entry.client_last_name) ?? splitLast,
+        client_phone: text(entry.client_phone),
         closing_date: closingDate,
         lead_source: leadSource,
         location_id: matchLocation(leadSource, locations)?.id ?? null,
