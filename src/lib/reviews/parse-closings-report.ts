@@ -67,6 +67,32 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+const looksLikeReport = (r: Record<string, unknown>) => !!(r.factMap || r.reportMetadata);
+
+/** The report itself, wherever in an envelope it sits; parsed data before text of the same. */
+function findReport(value: unknown, depth: number): Record<string, unknown> | null {
+  let inner = value;
+  if (typeof inner === "string") {
+    const text = inner.trim();
+    if (!text.startsWith("{")) return null;
+    try {
+      inner = JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  const record = asRecord(inner);
+  if (!record) return null;
+  if (looksLikeReport(record) || depth >= 4) return looksLikeReport(record) ? record : null;
+  for (const key of ["data", "response", "result", "report", "body"]) {
+    if (key in record) {
+      const found = findReport(record[key], depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   let raw = input;
   if (typeof raw === "string") {
@@ -76,26 +102,11 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
       raw = null;
     }
   }
-  // However the Zap came by the report, it may arrive inside an envelope
-  // (an API step's { data: ... } or { body: ... }): look one layer in.
-  let report = asRecord(raw);
-  if (report && !report.factMap && !report.reportMetadata) {
-    for (const key of ["data", "body", "response", "result", "report"]) {
-      let inner: unknown = report[key];
-      if (typeof inner === "string") {
-        try {
-          inner = JSON.parse(inner);
-        } catch {
-          inner = null;
-        }
-      }
-      const found = asRecord(inner);
-      if (found && (found.factMap || found.reportMetadata)) {
-        report = found;
-        break;
-      }
-    }
-  }
+  // However the Zap came by the report, it may arrive inside an envelope.
+  // Zapier's Salesforce API step hands over { request, response: { status,
+  // headers, body: "<the report as text>", data: <the report> } }, so the
+  // report is looked for a few layers in.
+  const report = findReport(raw, 0);
   const detailColumns = asRecord(report?.reportMetadata)?.detailColumns;
   const info = asRecord(asRecord(report?.reportExtendedMetadata)?.detailColumnInfo) ?? {};
   const factMap = asRecord(report?.factMap) ?? {};
