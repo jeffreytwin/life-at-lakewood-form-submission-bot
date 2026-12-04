@@ -11,6 +11,42 @@
 export const ASK_DAYS_BEFORE_CLOSING = 3;
 /** A closing first heard of this long after it happened is too old to ask about. */
 export const GIVE_UP_DAYS_AFTER_CLOSING = 14;
+/** How many times an unanswered question is followed up on its own, one a day. */
+export const MAX_AUTO_FOLLOW_UPS = 3;
+
+/** The follow-ups a closing's question has had so far. */
+export interface FollowUps {
+  /** Sent by the hourly run. */
+  auto: number;
+  /** Sent by hand from the Reviews page. */
+  manual: number;
+  /** When the latest of either kind went out. */
+  lastAt: string | null;
+  lastKind: "auto" | "manual" | null;
+}
+
+export const NO_FOLLOW_UPS: FollowUps = { auto: 0, manual: 0, lastAt: null, lastKind: null };
+
+/** Tallies follow-up rows (oldest or newest first, either way). */
+export function tallyFollowUps(rows: { kind: "auto" | "manual"; sent_at: string }[]): FollowUps {
+  const tally: FollowUps = { ...NO_FOLLOW_UPS };
+  for (const r of rows) {
+    tally[r.kind]++;
+    if (!tally.lastAt || r.sent_at > tally.lastAt) {
+      tally.lastAt = r.sent_at;
+      tally.lastKind = r.kind;
+    }
+  }
+  return tally;
+}
+
+/**
+ * Whether the frontlines team can send a follow-up by hand: the agent was
+ * asked, hasn't answered, and can still be texted a working link.
+ */
+export function canFollowUp(row: ReviewRequestRow, ctx: RowContext): boolean {
+  return !!row.asked_at && !row.answer && !blockerFor(row, ctx);
+}
 
 export interface ReviewRequestRow {
   id: string;
@@ -186,10 +222,16 @@ export type Step = "ask" | "remind" | "send_request" | null;
 /**
  * The next text this closing is due, as of `today` (Eastern "YYYY-MM-DD").
  *  - ask: within three days of closing and never asked.
- *  - remind: asked on an earlier day, still unanswered, closing tomorrow or sooner. Once.
+ *  - remind: asked on an earlier day and still unanswered. One a day (a
+ *    follow-up sent by hand counts as that day's), three in all.
  *  - send_request: answered yes and the closing was yesterday or earlier.
  */
-export function nextStep(row: ReviewRequestRow, today: string, ctx: RowContext): Step {
+export function nextStep(
+  row: ReviewRequestRow,
+  today: string,
+  ctx: RowContext,
+  followUps: FollowUps = NO_FOLLOW_UPS
+): Step {
   if (row.request_sent_at || row.answer === "no") return null;
   if (blockerFor(row, ctx)) return null;
   if (!stillReported(row, today)) return null;
@@ -201,8 +243,10 @@ export function nextStep(row: ReviewRequestRow, today: string, ctx: RowContext):
 
   if (daysToClosing > ASK_DAYS_BEFORE_CLOSING) return null;
   if (!row.asked_at) return "ask";
-  if (!row.reminded_at && daysToClosing <= 1 && etDate(row.asked_at) < today) return "remind";
-  return null;
+  if (etDate(row.asked_at) >= today) return null;
+  if (followUps.auto >= MAX_AUTO_FOLLOW_UPS) return null;
+  if (followUps.lastAt && etDate(followUps.lastAt) >= today) return null;
+  return "remind";
 }
 
 export type Stage =

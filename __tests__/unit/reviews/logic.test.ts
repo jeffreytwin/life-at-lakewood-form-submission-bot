@@ -5,6 +5,8 @@ import {
   etDate,
   etHour,
   askText,
+  canFollowUp,
+  tallyFollowUps,
   isEligible,
   looksAutomated,
   matchLocation,
@@ -156,13 +158,37 @@ describe("nextStep", () => {
     expect(nextStep(moved, "2026-12-15", ready)).toBeNull();
   });
 
-  it("reminds once, the day before closing, never on the day it asked", () => {
-    const asked = row({ asked_at: noon("2026-12-15"), last_seen_at: noon("2026-12-17") });
-    expect(nextStep(asked, "2026-12-16", ready)).toBeNull();
-    expect(nextStep(asked, "2026-12-17", ready)).toBe("remind");
-    expect(nextStep({ ...asked, reminded_at: noon("2026-12-17") }, "2026-12-18", ready)).toBeNull();
-    const askedLate = row({ asked_at: noon("2026-12-17"), last_seen_at: noon("2026-12-17") });
-    expect(nextStep(askedLate, "2026-12-17", ready)).toBeNull();
+  it("follows up once a day while unanswered, three times in all, never on the day it asked", () => {
+    const asked = row({ asked_at: noon("2026-12-15"), last_seen_at: noon("2026-12-18") });
+    const sent = (...days: string[]) =>
+      tallyFollowUps(days.map((d) => ({ kind: "auto" as const, sent_at: noon(d) })));
+    expect(nextStep(asked, "2026-12-15", ready)).toBeNull();
+    expect(nextStep(asked, "2026-12-16", ready)).toBe("remind");
+    expect(nextStep(asked, "2026-12-16", ready, sent("2026-12-16"))).toBeNull();
+    expect(nextStep(asked, "2026-12-17", ready, sent("2026-12-16"))).toBe("remind");
+    expect(
+      nextStep(asked, "2026-12-19", ready, sent("2026-12-16", "2026-12-17", "2026-12-18"))
+    ).toBeNull();
+  });
+
+  it("counts a follow-up sent by hand as that day's, but not toward the three", () => {
+    const asked = row({ asked_at: noon("2026-12-15"), last_seen_at: noon("2026-12-18") });
+    const byHand = tallyFollowUps([{ kind: "manual", sent_at: noon("2026-12-16") }]);
+    expect(byHand).toMatchObject({ auto: 0, manual: 1, lastKind: "manual" });
+    expect(nextStep(asked, "2026-12-16", ready, byHand)).toBeNull();
+    expect(nextStep(asked, "2026-12-17", ready, byHand)).toBe("remind");
+  });
+
+  it("stops following up once the agent answers", () => {
+    const answered = row({ asked_at: noon("2026-12-15"), answer: "no", last_seen_at: noon("2026-12-17") });
+    expect(nextStep(answered, "2026-12-17", ready)).toBeNull();
+  });
+
+  it("lets the frontlines team follow up by hand only on an unanswered ask that can be texted", () => {
+    expect(canFollowUp(row({ asked_at: noon("2026-12-15") }), ready)).toBe(true);
+    expect(canFollowUp(row(), ready)).toBe(false);
+    expect(canFollowUp(row({ asked_at: noon("2026-12-15"), answer: "yes" }), ready)).toBe(false);
+    expect(canFollowUp(row({ asked_at: noon("2026-12-15") }), { ...ready, hasPhone: false })).toBe(false);
   });
 
   it("sends the copy-and-paste text the day after closing on a yes", () => {

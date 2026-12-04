@@ -33,6 +33,8 @@ interface ReviewRow {
   last_error: string | null;
   stage: Stage;
   blocker: Blocker;
+  follow_ups: { auto: number; manual: number; lastAt: string | null; lastKind: "auto" | "manual" | null };
+  can_follow_up: boolean;
 }
 
 interface ReviewLocation {
@@ -105,6 +107,16 @@ function blockerText(row: ReviewRow): string {
   }
 }
 
+/** "2 follow-ups, last Dec 5 (by hand)", or nothing when there were none. */
+function followUpText(row: ReviewRow): string {
+  const f = row.follow_ups;
+  const total = f.auto + f.manual;
+  if (total === 0 || !f.lastAt) return "";
+  return `${total} follow-up${total === 1 ? "" : "s"}, last ${shortDateET(f.lastAt)}${
+    f.lastKind === "manual" ? " (by hand)" : ""
+  }`;
+}
+
 function StageBadge({ row }: { row: ReviewRow }) {
   switch (row.stage) {
     case "blocked":
@@ -173,6 +185,22 @@ export default function ReviewsPage() {
     [load]
   );
 
+  async function followUp(row: ReviewRow) {
+    if (!confirm(`Text ${row.agent_name ?? "the agent"} the 5-star question for ${name(row)} again now?`)) {
+      return;
+    }
+    setSaving(`follow-${row.id}`);
+    try {
+      const res = await fetch(`/api/internal/reviews/${row.id}/follow-up`, { method: "POST" });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Follow-up failed");
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Follow-up failed");
+    } finally {
+      setSaving(null);
+    }
+  }
+
   async function patch(url: string, body: unknown, key: string) {
     setSaving(key);
     try {
@@ -220,12 +248,16 @@ export default function ReviewsPage() {
   }, [requests, filter, today]);
 
   const byAgent = useMemo(() => {
-    const tally = new Map<string, { asked: number; yes: number; no: number; silent: number }>();
+    const tally = new Map<
+      string,
+      { asked: number; yes: number; no: number; silent: number; followUps: number }
+    >();
     for (const r of requests) {
       if (!r.asked_at) continue;
       const key = r.agent_name ?? "Unknown";
-      const t = tally.get(key) ?? { asked: 0, yes: 0, no: 0, silent: 0 };
+      const t = tally.get(key) ?? { asked: 0, yes: 0, no: 0, silent: 0, followUps: 0 };
       t.asked++;
+      t.followUps += r.follow_ups.auto + r.follow_ups.manual;
       if (r.answer === "yes") t.yes++;
       else if (r.answer === "no") t.no++;
       else if (r.closing_date < today) t.silent++;
@@ -269,7 +301,8 @@ export default function ReviewsPage() {
         <h2>Reviews</h2>
         <p>
           Three days before a closing, the agent is texted a Yes link and a No link asking whether the
-          client had a 5-star experience. On a yes, the client gets the review email, and the day after closing
+          client had a 5-star experience, and followed up with once a day (three times at most)
+          until they answer. On a yes, the client gets the review email, and the day after closing
           the agent is texted a message to copy and paste to them.
         </p>
       </div>
@@ -396,6 +429,7 @@ export default function ReviewsPage() {
                   <th>Agent</th>
                   <th>Location</th>
                   <th>5-star question</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -416,6 +450,22 @@ export default function ReviewsPage() {
                         <span className="text-muted text-sm" style={{ marginLeft: 8 }}>
                           answered {shortDateET(r.answered_at)}
                         </span>
+                      )}
+                      {followUpText(r) && (
+                        <div className="text-muted text-sm" style={{ marginTop: 4 }}>
+                          {followUpText(r)}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {r.can_follow_up && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          disabled={saving === `follow-${r.id}`}
+                          onClick={() => followUp(r)}
+                        >
+                          {saving === `follow-${r.id}` ? "Sending..." : "Follow up"}
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -440,6 +490,7 @@ export default function ReviewsPage() {
                   <th>Yes</th>
                   <th>No</th>
                   <th>Never answered</th>
+                  <th>Follow-ups sent</th>
                 </tr>
               </thead>
               <tbody>
@@ -450,6 +501,7 @@ export default function ReviewsPage() {
                     <td>{t.yes}</td>
                     <td>{t.no}</td>
                     <td>{t.silent}</td>
+                    <td>{t.followUps}</td>
                   </tr>
                 ))}
               </tbody>

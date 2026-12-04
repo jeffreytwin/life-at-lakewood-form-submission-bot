@@ -7,6 +7,10 @@ import {
   DEFAULT_INSTRUCTIONS_TEXT,
   DEFAULT_PHONE_TEXT,
   GIVE_UP_DAYS_AFTER_CLOSING,
+  NO_FOLLOW_UPS,
+  canFollowUp,
+  tallyFollowUps,
+  type FollowUps,
   askText,
   clientName,
   etDate,
@@ -98,6 +102,83 @@ async function sendText(to: string, body: string): Promise<void> {
   await getTwilioClient().messages.create({ to, from: getTwilioPhoneNumber(), body });
 }
 
+/** Every closing's follow-ups so far, by closing id. */
+export async function loadFollowUps(ids: string[]): Promise<Map<string, FollowUps>> {
+  const byRequest = new Map<string, { kind: "auto" | "manual"; sent_at: string }[]>();
+  // In batches, so a long list of ids never outgrows the request's address.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase
+      .from("review_followups")
+      .select("review_request_id, kind, sent_at")
+      .in("review_request_id", ids.slice(i, i + 100));
+    if (error) throw error;
+    for (const r of data ?? []) {
+      const list = byRequest.get(r.review_request_id as string) ?? [];
+      list.push({ kind: r.kind as "auto" | "manual", sent_at: r.sent_at as string });
+      byRequest.set(r.review_request_id as string, list);
+    }
+  }
+  return new Map([...byRequest].map(([id, list]) => [id, tallyFollowUps(list)]));
+}
+
+/**
+ * Records a follow-up before it is sent. Null when today's automatic one is
+ * already on record (another run got there first); otherwise the record's
+ * id, to take back if the text then fails.
+ */
+async function recordFollowUp(
+  requestId: string,
+  kind: "auto" | "manual",
+  now: Date
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("review_followups")
+    .insert({ review_request_id: requestId, kind, sent_on: etDate(now), sent_at: now.toISOString() })
+    .select("id")
+    .single();
+  if (error) {
+    if ((error as { code?: string }).code === "23505") return null;
+    throw error;
+  }
+  return data.id as string;
+}
+
+/**
+ * A follow-up sent by hand from the Reviews page, whatever the hour and
+ * however many have gone before. Throws with the reason when it can't be.
+ */
+export async function sendManualFollowUp(requestId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("review_requests")
+    .select("*")
+    .eq("id", requestId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("That closing is no longer here");
+  const row = data as ReviewRequestRow;
+  const { locations, agents } = await loadLocationsAndAgents();
+  const ctx = contextFor(row, locations, agents);
+  if (row.answer) throw new Error("The agent has already answered");
+  if (!canFollowUp(row, ctx) || !ctx.agent?.phone) {
+    throw new Error("This agent can't be followed up with yet");
+  }
+  const base = hubUrl();
+  if (!base) throw new Error("The Hub's address is not set (HUB_URL), so there is no link to send");
+
+  const now = new Date();
+  const recordId = await recordFollowUp(row.id, "manual", now);
+  try {
+    await sendText(
+      ctx.agent.phone,
+      reminderText(firstName(ctx.agent.name), row, `${base}/r/${row.token}`)
+    );
+  } catch (sendError) {
+    if (recordId) await supabase.from("review_followups").delete().eq("id", recordId);
+    throw sendError;
+  }
+  logger.info("Review follow-up sent by hand", { id: row.id, agent: ctx.agent.name });
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -159,7 +240,7 @@ export async function syncAnswerToSalesforce(
  * Marks a text as sent before sending it, so two overlapping runs can't
  * both send. False when another run got there first.
  */
-async function claim(id: string, column: "asked_at" | "reminded_at" | "request_sent_at"): Promise<boolean> {
+async function claim(id: string, column: "asked_at" | "request_sent_at"): Promise<boolean> {
   const { data, error } = await supabase
     .from("review_requests")
     .update({ [column]: new Date().toISOString(), last_error: null })
@@ -216,6 +297,7 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
   if (error) throw error;
   const rows = (data ?? []) as ReviewRequestRow[];
   const { locations, agents } = await loadLocationsAndAgents();
+  const followUps = await loadFollowUps(rows.filter((r) => r.asked_at && !r.answer).map((r) => r.id));
 
   for (const row of rows) {
     if (row.answer && !row.salesforce_synced_at) {
@@ -234,13 +316,13 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
   const base = hubUrl();
   for (const row of rows) {
     const ctx = contextFor(row, locations, agents);
-    const step = nextStep(row, today, ctx);
+    const step = nextStep(row, today, ctx, followUps.get(row.id) ?? NO_FOLLOW_UPS);
     if (!step || !ctx.agent?.phone || !ctx.reviewLink) continue;
     const phone = ctx.agent.phone;
     const agentFirst = firstName(ctx.agent.name);
 
-    const column =
-      step === "ask" ? "asked_at" : step === "remind" ? "reminded_at" : "request_sent_at";
+    const column = step === "ask" ? "asked_at" : "request_sent_at";
+    let followUpId: string | null = null;
     try {
       if (step !== "send_request" && !base) {
         throw new Error("The Hub's address is not set (HUB_URL), so there is no link to send");
@@ -261,7 +343,10 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
           continue;
         }
       }
-      if (!(await claim(row.id, column))) continue;
+      if (step === "remind") {
+        followUpId = await recordFollowUp(row.id, "auto", now);
+        if (!followUpId) continue;
+      } else if (!(await claim(row.id, column))) continue;
     } catch (claimError) {
       summary.failed++;
       await supabase
@@ -311,7 +396,15 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
     } catch (sendError) {
       summary.failed++;
       logger.error("Review text failed", { id: row.id, step, error: describeError(sendError) });
-      await unclaim(row.id, column, sendError);
+      if (followUpId) {
+        await supabase.from("review_followups").delete().eq("id", followUpId);
+        await supabase
+          .from("review_requests")
+          .update({ last_error: describeError(sendError) })
+          .eq("id", row.id);
+      } else {
+        await unclaim(row.id, column, sendError);
+      }
     }
   }
 
