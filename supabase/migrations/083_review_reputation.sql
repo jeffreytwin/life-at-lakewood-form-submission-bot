@@ -1,3 +1,4 @@
+-- (Applied to production 2026-12-04 via MCP.)
 -- 083: each location's standing on Google (Jeff, 2026-12-04).
 --
 -- The Reviews page shows, per location, its Google rating and how many
