@@ -10,10 +10,12 @@ import { etDate } from "./logic";
  * 2026-12-04).
  *
  * A location's Google profile is found from the review link the frontlines
- * team already keeps for it. The link carries the profile's number, and a
- * search for the location by name is only believed when Google's own link
- * for the result carries the same number, so one location can never be
- * shown another's reviews.
+ * team already keeps for it. Following the link leads to the profile's
+ * place on Google Maps, whose address carries the two numbers Google's
+ * place id is made of. A search by name is the fallback: it found Lakewood
+ * on the first live run but not Wellen Park or Parrish. Either way the
+ * profile is only believed when it carries the same number as the review
+ * link, so one location can never be shown another's reviews.
  */
 
 const PLACES = "https://places.googleapis.com/v1";
@@ -35,6 +37,43 @@ export function profileNumberFromReviewLink(link: string | null | undefined): st
 /** The profile number in a Google Maps link ("…?cid=154902…"), if it has one. */
 export function profileNumberFromMapsLink(link: string | null | undefined): string | null {
   return /[?&]cid=(\d+)/.exec(link ?? "")?.[1] ?? null;
+}
+
+/**
+ * Google's place id ("ChIJ…") from the two numbers in a Maps address such
+ * as …!1s0x88c339e6c40f496b:0xd6f892daf7d3f014!…. The id is those two
+ * numbers packed, each eight bytes lowest first, and written in base64.
+ * The second is the profile number. Null when the text has no such pair.
+ */
+export function placeIdFromMapsAddress(
+  address: string | null | undefined
+): { placeId: string; profileNumber: string } | null {
+  const pair = /1s(0x[0-9a-f]{1,16}):(0x[0-9a-f]{1,16})/i.exec(address ?? "");
+  if (!pair) return null;
+  const packed = Buffer.alloc(20);
+  packed[0] = 0x0a;
+  packed[1] = 0x12;
+  packed[2] = 0x09;
+  packed.writeBigUInt64LE(BigInt(pair[1]), 3);
+  packed[11] = 0x11;
+  packed.writeBigUInt64LE(BigInt(pair[2]), 12);
+  return { placeId: packed.toString("base64url"), profileNumber: BigInt(pair[2]).toString() };
+}
+
+/** Follows a review link to its place on Google Maps and reads the place id off the address. */
+async function placeIdBehind(reviewLink: string, profileNumber: string): Promise<string | null> {
+  try {
+    const response = await fetch(reviewLink, {
+      redirect: "follow",
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const found =
+      placeIdFromMapsAddress(response.url) ?? placeIdFromMapsAddress(await response.text());
+    return found && found.profileNumber === profileNumber ? found.placeId : null;
+  } catch {
+    return null;
+  }
 }
 
 interface FoundPlace {
@@ -117,6 +156,19 @@ export async function refreshReputation(now: Date = new Date()): Promise<Reputat
         if (profileNumberFromMapsLink(found.googleMapsUri) === profileNumber) place = found;
       }
       if (!place) {
+        const placeId = await placeIdBehind(loc.review_link as string, profileNumber);
+        if (placeId) {
+          const found = (await google(
+            `/places/${placeId}`,
+            "id,googleMapsUri,rating,userRatingCount"
+          ).catch(() => null)) as FoundPlace | null;
+          if (found && profileNumberFromMapsLink(found.googleMapsUri) === profileNumber) {
+            place = found;
+            await supabase.from("locations").update({ google_place_id: placeId }).eq("id", loc.id);
+          }
+        }
+      }
+      if (!place) {
         const search = await google(
           "/places:searchText",
           "places.id,places.googleMapsUri,places.rating,places.userRatingCount",
@@ -131,7 +183,7 @@ export async function refreshReputation(now: Date = new Date()): Promise<Reputat
         results.push({
           location: name,
           outcome: "not_found",
-          detail: "Google's search didn't return the profile behind this review link",
+          detail: "Couldn't find the Google profile behind this review link",
         });
         continue;
       }

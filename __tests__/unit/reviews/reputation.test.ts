@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   pickPlace,
+  placeIdFromMapsAddress,
   profileNumberFromMapsLink,
   profileNumberFromReviewLink,
 } from "@/lib/reviews/reputation";
@@ -34,5 +35,27 @@ describe("pickPlace", () => {
     expect(pickPlace(places, "15490292387499208724")?.id).toBe("ours");
     expect(pickPlace(places, "999")).toBeNull();
     expect(profileNumberFromMapsLink("https://maps.google.com/?hl=en&cid=42")).toBe("42");
+  });
+});
+
+describe("placeIdFromMapsAddress", () => {
+  it("builds Google's place id from the address a review link leads to", () => {
+    // Life At Lakewood: the id matches the one Google's own search gave.
+    expect(
+      placeIdFromMapsAddress(
+        "https://www.google.com/maps/place//data=!4m3!3m2!1s0x88c339e6c40f496b:0xd6f892daf7d3f014!12e1?source=g.page"
+      )
+    ).toEqual({ placeId: "ChIJa0kPxOY5w4gRFPDT99qS-NY", profileNumber: "15490292387499208724" });
+  });
+  it("gives the same profile number as the review link itself", () => {
+    const wellen = placeIdFromMapsAddress("!1s0x88c357d6671b3fbd:0xd95a7910e327c3ab!12e1");
+    expect(wellen?.profileNumber).toBe(
+      profileNumberFromReviewLink("https://g.page/r/CavDJ-MQeVrZEBM/review")
+    );
+    expect(wellen?.placeId).toBe("ChIJvT8bZ9ZXw4gRq8Mn4xB5Wtk");
+  });
+  it("makes nothing of an address without the pair", () => {
+    expect(placeIdFromMapsAddress("https://www.google.com/maps")).toBeNull();
+    expect(placeIdFromMapsAddress(null)).toBeNull();
   });
 });
