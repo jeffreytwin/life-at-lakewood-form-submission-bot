@@ -5,12 +5,14 @@ import {
   DEFAULT_CLIENT_TEXT,
   DEFAULT_INSTRUCTIONS_TEXT,
   DEFAULT_PHONE_TEXT,
+  NO_FOLLOW_UPS,
   blockerFor,
+  canFollowUp,
   etDate,
   stageOf,
   type ReviewRequestRow,
 } from "@/lib/reviews/logic";
-import { contextFor, getReviewSettings, loadLocationsAndAgents } from "@/lib/reviews/run";
+import { contextFor, getReviewSettings, loadFollowUps, loadLocationsAndAgents } from "@/lib/reviews/run";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +41,9 @@ export async function GET() {
     if (requests.error) throw requests.error;
 
     const today = etDate(new Date());
-    const rows = ((requests.data ?? []) as ReviewRequestRow[]).map((row) => {
+    const all = (requests.data ?? []) as ReviewRequestRow[];
+    const followUps = await loadFollowUps(all.filter((r) => r.asked_at).map((r) => r.id));
+    const rows = all.map((row) => {
       const ctx = contextFor(row, people.locations, people.agents);
       // The token is the agent's key to answer; the page has no use for it.
       const { token: _token, ...rest } = row;
@@ -50,6 +54,8 @@ export async function GET() {
         location_name: ctx.location?.name ?? null,
         stage: stageOf(row, today, ctx),
         blocker: blockerFor(row, ctx),
+        follow_ups: followUps.get(row.id) ?? NO_FOLLOW_UPS,
+        can_follow_up: canFollowUp(row, ctx),
       };
     });
 
