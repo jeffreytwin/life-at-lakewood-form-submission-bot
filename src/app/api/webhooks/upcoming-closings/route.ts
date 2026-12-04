@@ -129,10 +129,17 @@ export async function POST(request: NextRequest) {
 
       const [splitFirst, splitLast] = splitName(text(entry.client_name));
       const ownerId = text(entry.owner_id);
-      // Salesforce ids come 15 or 18 characters long; the first 15 identify the user.
-      const agent = ownerId
-        ? agents.find((a) => a.salesforce_user_id?.slice(0, 15) === ownerId.slice(0, 15))
-        : null;
+      const ownerName = text(entry.owner_name);
+      // Salesforce ids come 15 or 18 characters long; the first 15 identify
+      // the user. A report can name the owner without their id (its Account
+      // Owner column does), so the name is the fallback.
+      const agent =
+        (ownerId
+          ? agents.find((a) => a.salesforce_user_id?.slice(0, 15) === ownerId.slice(0, 15))
+          : null) ??
+        (ownerName
+          ? agents.find((a) => a.name.trim().toLowerCase() === ownerName.toLowerCase())
+          : null);
 
       if (parseBool(entry.already_asked) === true) askedInSalesforce.add(opportunityId);
       rows.set(opportunityId, {
@@ -146,7 +153,7 @@ export async function POST(request: NextRequest) {
         lead_source: leadSource,
         location_id: matchLocation(leadSource, locations)?.id ?? null,
         salesforce_owner_id: ownerId,
-        salesforce_owner_name: text(entry.owner_name),
+        salesforce_owner_name: ownerName,
         agent_id: agent?.id ?? null,
         last_seen_at: seenAt,
         updated_at: seenAt,

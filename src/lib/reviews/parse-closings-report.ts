@@ -76,7 +76,26 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
       raw = null;
     }
   }
-  const report = asRecord(raw);
+  // However the Zap came by the report, it may arrive inside an envelope
+  // (an API step's { data: ... } or { body: ... }): look one layer in.
+  let report = asRecord(raw);
+  if (report && !report.factMap && !report.reportMetadata) {
+    for (const key of ["data", "body", "response", "result", "report"]) {
+      let inner: unknown = report[key];
+      if (typeof inner === "string") {
+        try {
+          inner = JSON.parse(inner);
+        } catch {
+          inner = null;
+        }
+      }
+      const found = asRecord(inner);
+      if (found && (found.factMap || found.reportMetadata)) {
+        report = found;
+        break;
+      }
+    }
+  }
   const detailColumns = asRecord(report?.reportMetadata)?.detailColumns;
   const info = asRecord(asRecord(report?.reportExtendedMetadata)?.detailColumnInfo) ?? {};
   const factMap = asRecord(report?.factMap) ?? {};
@@ -145,7 +164,9 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
     personalNetwork: find("personal network"),
     alreadyAsked: find("asked about review", "asked user about review"),
     ownerId: find("opportunity owner id", "owner id"),
-    owner: find("opportunity owner", "owner"),
+    // Named in full before any heading that merely has "owner" in it:
+    // "Commission to Business Owner" is not who owns the deal.
+    owner: find("opportunity owner", "account owner", "owner name", "owner full name", "owner"),
   };
 
   const missing: string[] = [];
@@ -155,7 +176,7 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   if (col.leadSource === -1) missing.push("Lead Source");
   if (col.personalNetwork === -1) missing.push("Personal Network");
   if (col.alreadyAsked === -1) missing.push("Asked About Review");
-  if (col.ownerId === -1 && col.owner === -1) missing.push("Opportunity Owner");
+  if (col.ownerId === -1 && col.owner === -1) missing.push("Opportunity Owner (or Account Owner)");
   if (missing.length > 0 || detailLabels.length === 0) {
     return {
       closings: [],

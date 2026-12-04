@@ -108,6 +108,57 @@ describe("parseClosingsReport", () => {
     });
   });
 
+  it("reads the commission schedule as it really is: grouped by month, owner named in a column after a commission one", () => {
+    const headings = [
+      "Opportunity Name",
+      "Account Name",
+      "Stage",
+      "Closing Date",
+      "Commission to Business Owner",
+      "Account Owner",
+      "Asked About Review",
+      "Ask for Review?",
+      "Lead Source",
+      "Personal Network",
+    ];
+    const row: [string, unknown][] = [
+      ["Lee - 123 Main St", OPP],
+      ["Pat & Sam Lee", ACCT],
+      ["Escrow", "Escrow"],
+      ["12/18/2026", "2026-12-18"],
+      ["$12,000", { amount: 12000, currency: null }],
+      ["Sam Rivera", "Sam Rivera"],
+      ["false", false],
+      ["false", false],
+      ["Life At Lakewood", "Life At Lakewood"],
+      ["false", false],
+    ];
+    const real = {
+      ...report(headings, [row], "11!T"),
+      groupingsDown: { groupings: [{ key: "11", label: "December 2026", value: "2026-12-01", groupings: [] }] },
+    };
+    real.reportMetadata = {
+      ...real.reportMetadata,
+      groupingsDown: [{ name: "Opportunity.Estimated_Close_Date__c" }],
+    } as never;
+    real.reportExtendedMetadata = {
+      ...real.reportExtendedMetadata,
+      groupingColumnInfo: { "Opportunity.Estimated_Close_Date__c": { label: "Estimated Close Date" } },
+    } as never;
+
+    // Wrapped the way an API step hands it over.
+    const { closings, missing } = parseClosingsReport({ status: 200, data: real });
+    expect(missing).toEqual([]);
+    expect(closings[0]).toMatchObject({
+      opportunity_id: OPP,
+      account_id: ACCT,
+      closing_date: "2026-12-18",
+      owner_id: null,
+      owner_name: "Sam Rivera",
+      already_asked: "false",
+    });
+  });
+
   it("takes the report as a string of JSON", () => {
     expect(parseClosingsReport(JSON.stringify(report(HEADINGS, [ROW]))).closings).toHaveLength(1);
   });
@@ -117,7 +168,7 @@ describe("parseClosingsReport", () => {
       report(["Opportunity Name", "Account Name", "Close Date"], [ROW.slice(0, 3)])
     );
     expect(closings).toEqual([]);
-    expect(missing).toEqual(["Lead Source", "Personal Network", "Asked About Review", "Opportunity Owner"]);
+    expect(missing).toEqual(["Lead Source", "Personal Network", "Asked About Review", "Opportunity Owner (or Account Owner)"]);
     expect(columns).toEqual(["Opportunity Name", "Account Name", "Close Date"]);
   });
 
