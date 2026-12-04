@@ -10,6 +10,7 @@ import {
   NO_FOLLOW_UPS,
   canFollowUp,
   canGoManual,
+  formatPhone,
   tallyFollowUps,
   type FollowUps,
   askText,
@@ -401,7 +402,7 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
         const values = {
           client_first: firstName(row.client_first_name),
           client_name: clientName(row),
-          client_phone: row.client_phone ?? "",
+          client_phone: formatPhone(row.client_phone) ?? "",
           agent_first: agentFirst,
           location: ctx.location?.name ?? "",
           review_link: ctx.reviewLink,
