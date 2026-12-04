@@ -10,6 +10,11 @@
  * record (the opportunity, its account, its owner) the value is that
  * record's id, which is where the ids come from when the report has no id
  * column of its own.
+ *
+ * A report grouped by a field (the commission schedule is grouped by owner)
+ * no longer has that field as a column: it is the heading over each group
+ * of rows. Those headings are read as columns too, so the report can be
+ * used as it stands.
  */
 
 interface Cell {
@@ -76,12 +81,42 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   const info = asRecord(asRecord(report?.reportExtendedMetadata)?.detailColumnInfo) ?? {};
   const factMap = asRecord(report?.factMap) ?? {};
 
-  const labels: string[] = Array.isArray(detailColumns)
+  const detailLabels: string[] = Array.isArray(detailColumns)
     ? detailColumns.map((name) => {
         const label = asRecord(info[String(name)])?.label;
         return typeof label === "string" ? label : String(name);
       })
     : [];
+
+  // What the rows are grouped by, outermost first, as further columns.
+  const groupedBy = asRecord(report?.reportMetadata)?.groupingsDown;
+  const groupInfo = asRecord(asRecord(report?.reportExtendedMetadata)?.groupingColumnInfo) ?? {};
+  const groupLabels: string[] = Array.isArray(groupedBy)
+    ? groupedBy.map((g) => {
+        const name = String(asRecord(g)?.name ?? "");
+        const label = asRecord(groupInfo[name])?.label;
+        return typeof label === "string" ? label : name;
+      })
+    : [];
+  const topGroups = asRecord(report?.groupingsDown)?.groupings;
+
+  /** The headings over a group of rows, from its key in the fact map ("0_2!T" is the third group inside the first). */
+  const groupCells = (factKey: string): (Cell | undefined)[] => {
+    const cells: (Cell | undefined)[] = groupLabels.map(() => undefined);
+    const path = factKey.split("!")[0];
+    if (!/^\d+(_\d+)*$/.test(path)) return cells;
+    let level: unknown = topGroups;
+    path.split("_").forEach((index, depth) => {
+      const group = Array.isArray(level) ? asRecord(level[Number(index)]) : null;
+      if (group && depth < cells.length) {
+        cells[depth] = { label: String(group.label ?? ""), value: group.value };
+      }
+      level = group?.groupings;
+    });
+    return cells;
+  };
+
+  const labels = [...detailLabels, ...groupLabels];
   const normalized = labels.map(norm);
 
   /** The first column whose heading is one of these, else the first that contains one. */
@@ -121,10 +156,10 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   if (col.personalNetwork === -1) missing.push("Personal Network");
   if (col.alreadyAsked === -1) missing.push("Asked About Review");
   if (col.ownerId === -1 && col.owner === -1) missing.push("Opportunity Owner");
-  if (missing.length > 0 || labels.length === 0) {
+  if (missing.length > 0 || detailLabels.length === 0) {
     return {
       closings: [],
-      missing: labels.length === 0 ? ["the report's detail rows (run it with details)"] : missing,
+      missing: detailLabels.length === 0 ? ["the report's detail rows (run it with details)"] : missing,
       columns: labels,
     };
   }
@@ -132,13 +167,24 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   const closings: ReportClosing[] = [];
   // A report without groupings keeps its rows under "T!T"; a grouped one
   // spreads them over one entry per group. Either way, every entry's rows.
-  for (const entry of Object.values(factMap)) {
+  // Innermost groups last, so if a row is listed under an outer group as
+  // well, the reading with every heading over it is the one kept.
+  const entries = Object.entries(factMap).sort(
+    ([a], [b]) => a.split("_").length - b.split("_").length
+  );
+  for (const [factKey, entry] of entries) {
     const rows = asRecord(entry)?.rows;
     if (!Array.isArray(rows)) continue;
+    const headings = groupCells(factKey);
     for (const row of rows) {
-      const cells = asRecord(row)?.dataCells;
-      if (!Array.isArray(cells)) continue;
-      const at = (i: number): Cell | undefined => (i === -1 ? undefined : (cells[i] as Cell | undefined));
+      const dataCells = asRecord(row)?.dataCells;
+      if (!Array.isArray(dataCells)) continue;
+      // Padded to the columns' count, so the group headings line up after them.
+      const cells: (Cell | undefined)[] = [
+        ...detailLabels.map((_, i) => dataCells[i] as Cell | undefined),
+        ...headings,
+      ];
+      const at = (i: number): Cell | undefined => (i === -1 ? undefined : cells[i]);
       const closing = at(col.closing);
       const flag = (i: number): string | null => {
         const cell = at(i);
