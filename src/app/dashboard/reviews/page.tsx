@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { onLeadEvent } from "@/lib/lead-events";
 import { siteColors, type SiteColors } from "../listings/format";
 
@@ -153,13 +154,33 @@ function followUpText(row: ReviewRow): string {
   }`;
 }
 
-function StageBadge({ row }: { row: ReviewRow }) {
+/** "YYYY-MM-DD" three days before a closing: the day its agent is first asked. */
+function askDay(closing: string): string {
+  const [y, m, d] = closing.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 3)).toISOString().slice(0, 10);
+}
+
+/** Whether a closing nobody has been asked about yet is already inside its three days. */
+function askIsDue(row: ReviewRow, today: string): boolean {
+  return row.stage === "scheduled" && askDay(row.closing_date) <= today;
+}
+
+function StageBadge({ row, today, enabled }: { row: ReviewRow; today: string; enabled: boolean }) {
   switch (row.stage) {
     case "blocked":
       return <span className="badge badge-warning">Skipped</span>;
     case "dropped":
       return <span className="badge badge-muted">Off the Salesforce report</span>;
     case "scheduled":
+      // A closing first heard of inside its three days has an ask date that
+      // has already gone by; it is asked at the next run, not on that date.
+      if (askIsDue(row, today)) {
+        return enabled ? (
+          <span className="badge badge-info">Asking at the next hourly run</span>
+        ) : (
+          <span className="badge badge-warning">Ready to ask, texts are off</span>
+        );
+      }
       return <span className="badge badge-muted">Asking {askDate(row.closing_date)}</span>;
     case "waiting":
       return (
@@ -184,11 +205,6 @@ export default function ReviewsPage() {
   const [data, setData] = useState<ReviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKey>("upcoming");
-  const [links, setLinks] = useState<Record<string, string>>({});
-  const [instructions, setInstructions] = useState("");
-  const [clientText, setClientText] = useState("");
-  const [phoneText, setPhoneText] = useState("");
-  const [skipOwners, setSkipOwners] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -201,11 +217,6 @@ export default function ReviewsPage() {
         }
         setError(null);
         setData(d);
-        setLinks(Object.fromEntries(d.locations.map((l: ReviewLocation) => [l.id, l.review_link ?? ""])));
-        setInstructions(d.settings.review_instructions_text ?? d.defaults.instructions);
-        setClientText(d.settings.review_client_text ?? d.defaults.client);
-        setPhoneText(d.settings.review_phone_text ?? d.defaults.phone);
-        setSkipOwners((d.settings.review_skip_owners ?? []).join("\n"));
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -356,6 +367,15 @@ export default function ReviewsPage() {
   const enabled = data.settings.reviews_enabled;
   const asked = requests.filter((r) => r.asked_at);
   const count = (answer: "yes" | "no") => requests.filter((r) => r.answer === answer).length;
+  // Who the first hourly run would text if the switch went on now.
+  const dueNow = requests.filter((r) => askIsDue(r, today)).reverse();
+  const turnOnQuestion =
+    dueNow.length === 0
+      ? "Turn review texts on? No closing is within three days right now, so nobody is texted until one is."
+      : "Turn review texts on? At the next hourly run (9am to 7pm Eastern) these agents are texted the 5-star question:\n\n" +
+        dueNow
+          .map((r) => `${r.agent_name ?? "Unknown"}, about ${name(r)} (closing ${shortDate(r.closing_date)})`)
+          .join("\n");
 
   return (
     <>
@@ -365,7 +385,9 @@ export default function ReviewsPage() {
           Three days before a closing, the agent is texted a Yes link and a No link asking whether the
           client had a 5-star experience, and followed up with once a day (three times at most)
           until they answer. On a yes, the client gets the review email, and the day after closing
-          the agent is texted a message to copy and paste to them.
+          the agent is texted a message to copy and paste to them.{" "}
+          <Link href="/dashboard/settings/reviews">Review settings</Link> holds each location&apos;s
+          review link, the owners to skip and the wording of the texts.
         </p>
       </div>
 
@@ -386,10 +408,7 @@ export default function ReviewsPage() {
             className={`btn ${enabled ? "btn-secondary" : "btn-primary"}`}
             disabled={saving === "switch"}
             onClick={() => {
-              if (
-                enabled ||
-                confirm("Turn review texts on? Agents with a closing in the next three days will be texted at the next hourly run.")
-              ) {
+              if (enabled || confirm(turnOnQuestion)) {
                 patch("/api/internal/reviews", { reviews_enabled: !enabled }, "switch");
               }
             }}
@@ -538,6 +557,15 @@ export default function ReviewsPage() {
             ))}
           </select>
         </div>
+        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
+          {filter === "upcoming"
+            ? "Closings dated today or later, soonest first."
+            : filter === "all"
+              ? "Every closing from the last six months, newest first."
+              : "From the last six months, newest first."}{" "}
+          Only closings we would ask about are listed: a Life lead source, not personal network, an
+          official Closing Date, and a client who hasn&apos;t been asked before.
+        </p>
         {shown.length === 0 ? (
           <div className="empty-state">
             <h3>Nothing here</h3>
@@ -576,7 +604,7 @@ export default function ReviewsPage() {
                       {r.location_name ?? <span className="text-muted">{r.lead_source}</span>}
                     </td>
                     <td>
-                      <StageBadge row={r} />
+                      <StageBadge row={r} today={today} enabled={enabled} />
                       {r.stage === "blocked" && (
                         <div className="text-muted text-sm" style={{ marginTop: 4 }}>
                           {blockerText(r)}
@@ -646,151 +674,6 @@ export default function ReviewsPage() {
         </div>
       )}
 
-      <div className="card" style={{ marginBottom: 20 }}>
-        <div className="card-header">
-          <h3>Review link for each location</h3>
-        </div>
-        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
-          A location without a link is skipped: its agents aren&apos;t asked and its closings show
-          under Needs attention.
-        </p>
-        {data.locations.map((loc) => {
-          const changed = (links[loc.id] ?? "").trim() !== (loc.review_link ?? "");
-          return (
-            <div key={loc.id} className="form-group">
-              <label style={{ color: locationColors(loc.name)?.solid }}>{loc.name}</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  className="form-input"
-                  value={links[loc.id] ?? ""}
-                  placeholder="No review link yet"
-                  onChange={(e) => setLinks({ ...links, [loc.id]: e.target.value })}
-                />
-                <button
-                  className="btn btn-primary"
-                  disabled={!changed || saving === loc.id}
-                  onClick={() =>
-                    patch(
-                      "/api/internal/locations",
-                      { id: loc.id, review_link: (links[loc.id] ?? "").trim() || null },
-                      loc.id
-                    )
-                  }
-                >
-                  {saving === loc.id ? "Saving..." : "Save"}
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="card" style={{ marginBottom: 20 }}>
-        <div className="card-header">
-          <h3>Owners to skip</h3>
-        </div>
-        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
-          People who own closings in Salesforce but should never be texted about a review. One
-          name per line, written as Salesforce shows the Account Owner. Their closings are left
-          out from the next daily report on.
-        </p>
-        <div className="form-group">
-          <textarea
-            className="form-input"
-            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
-            rows={3}
-            value={skipOwners}
-            onChange={(e) => setSkipOwners(e.target.value)}
-          />
-        </div>
-        <button
-          className="btn btn-primary"
-          disabled={
-            saving === "skip" ||
-            skipOwners.trim() === (data.settings.review_skip_owners ?? []).join("\n")
-          }
-          onClick={() =>
-            patch("/api/internal/reviews", { review_skip_owners: skipOwners.split("\n") }, "skip")
-          }
-        >
-          {saving === "skip" ? "Saving..." : "Save"}
-        </button>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <h3>The three texts an agent gets the day after closing</h3>
-        </div>
-        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
-          These fill in on their own: {"{client_first}"}, {"{client_name}"}, {"{client_phone}"}, {"{agent_first}"},{" "}
-          {"{location}"}, {"{review_link}"}.
-        </p>
-        <div className="form-group">
-          <label>1. Instructions for the agent</label>
-          <textarea
-            className="form-input"
-            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
-            rows={4}
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-          />
-        </div>
-        <div className="form-group">
-          <label>2. The message they copy and paste to the client</label>
-          <textarea
-            className="form-input"
-            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
-            rows={7}
-            value={clientText}
-            onChange={(e) => setClientText(e.target.value)}
-          />
-          {!clientText.includes("{review_link}") && (
-            <p style={{ color: "var(--warning)", marginTop: 6 }} className="text-sm">
-              This message has no {"{review_link}"}, so the client won&apos;t get a link.
-            </p>
-          )}
-        </div>
-        <div className="form-group">
-          <label>3. The client&apos;s phone number (skipped when Salesforce has none)</label>
-          <textarea
-            className="form-input"
-            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
-            rows={3}
-            value={phoneText}
-            onChange={(e) => setPhoneText(e.target.value)}
-          />
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            className="btn btn-primary"
-            disabled={saving === "texts"}
-            onClick={() =>
-              patch(
-                "/api/internal/reviews",
-                {
-                  review_instructions_text:
-                    instructions === data.defaults.instructions ? null : instructions,
-                  review_client_text: clientText === data.defaults.client ? null : clientText,
-                  review_phone_text: phoneText === data.defaults.phone ? null : phoneText,
-                },
-                "texts"
-              )
-            }
-          >
-            {saving === "texts" ? "Saving..." : "Save texts"}
-          </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              setInstructions(data.defaults.instructions);
-              setClientText(data.defaults.client);
-              setPhoneText(data.defaults.phone);
-            }}
-          >
-            Reset to the standard wording
-          </button>
-        </div>
-      </div>
     </>
   );
 }

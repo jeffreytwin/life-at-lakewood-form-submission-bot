@@ -28,6 +28,12 @@ const settingsItems = [
     icon: "\u2691",
   },
   {
+    href: "/dashboard/settings/reviews",
+    label: "Reviews",
+    description: "Review link for each location, owners to skip, and the texts an agent gets",
+    icon: "\u2605",
+  },
+  {
     href: "/dashboard/settings/sites",
     label: "Sites",
     description: "Each site's Floor Plans V2 collection against the standard \u2014 add what a site lacks",
