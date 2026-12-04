@@ -5,6 +5,7 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { isEligible, matchLocation, parseBool, parseClosingDate } from "@/lib/reviews/logic";
 import { loadLocationsAndAgents } from "@/lib/reviews/run";
+import { parseClosingsReport } from "@/lib/reviews/parse-closings-report";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,9 @@ function splitName(full: string | null): [string | null, string | null] {
  * closing the Hub already holds is kept either way, since its own answer is
  * what checked that box.
  *
+ * Or, in place of `closings`, `report`: the Salesforce report exactly as
+ * its Analytics API returns it, run with details (parse-closings-report.ts).
+ *
  * `closings` may be a JSON string (a Zapier Code step), and a single
  * closing may be sent flat without the array. Closings that are not ours to
  * ask about (lead source without "Life", or personal network) are ignored.
@@ -56,6 +60,21 @@ export async function POST(request: NextRequest) {
     }
 
     let closings: unknown = body.closings;
+    if (body.report !== undefined) {
+      const parsed = parseClosingsReport(body.report);
+      if (parsed.missing.length > 0) {
+        logger.error("Upcoming closings report is missing columns", { missing: parsed.missing });
+        return NextResponse.json(
+          {
+            error: `The report is missing: ${parsed.missing.join(", ")}`,
+            missing_columns: parsed.missing,
+            columns_found: parsed.columns,
+          },
+          { status: 400 }
+        );
+      }
+      closings = parsed.closings;
+    }
     if (typeof closings === "string") {
       try {
         closings = JSON.parse(closings);

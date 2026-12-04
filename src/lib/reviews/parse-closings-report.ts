@@ -1,0 +1,177 @@
+/**
+ * Reads the upcoming-closings report as Salesforce's Analytics API returns
+ * it (run with details), so the Zap can hand the report over untouched, the
+ * way the close-rates Zap does, and the frontlines team shapes it in
+ * Salesforce's report builder rather than in Zapier (Jeff, 2026-12-04).
+ *
+ * Columns are found by their labels, in any order, so a column can be added
+ * or moved without breaking this. In a report cell, `label` is what the
+ * report shows and `value` is what is behind it: for a name that links to a
+ * record (the opportunity, its account, its owner) the value is that
+ * record's id, which is where the ids come from when the report has no id
+ * column of its own.
+ */
+
+interface Cell {
+  label: string;
+  value: unknown;
+}
+
+export interface ReportClosing {
+  opportunity_id: string | null;
+  account_id: string | null;
+  contact_id: string | null;
+  client_name: string | null;
+  client_first_name: string | null;
+  client_phone: string | null;
+  closing_date: string | null;
+  lead_source: string | null;
+  personal_network: string | null;
+  already_asked: string | null;
+  owner_id: string | null;
+  owner_name: string | null;
+}
+
+export interface ParsedClosingsReport {
+  closings: ReportClosing[];
+  /** What the report has to have and doesn't, in the words of a column heading. */
+  missing: string[];
+  /** The column headings the report does have, to help fix a missing one. */
+  columns: string[];
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** A Salesforce record id: 15 or 18 letters and digits, starting with the object's prefix. */
+function idWith(prefix: string, value: unknown): string | null {
+  return typeof value === "string" && /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(value) && value.startsWith(prefix)
+    ? value
+    : null;
+}
+
+const shown = (cell: Cell | undefined): string | null => {
+  if (!cell) return null;
+  const label = typeof cell.label === "string" ? cell.label.trim() : "";
+  // Salesforce shows an empty cell as "-".
+  return label === "" || label === "-" ? null : label;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+export function parseClosingsReport(input: unknown): ParsedClosingsReport {
+  let raw = input;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      raw = null;
+    }
+  }
+  const report = asRecord(raw);
+  const detailColumns = asRecord(report?.reportMetadata)?.detailColumns;
+  const info = asRecord(asRecord(report?.reportExtendedMetadata)?.detailColumnInfo) ?? {};
+  const factMap = asRecord(report?.factMap) ?? {};
+
+  const labels: string[] = Array.isArray(detailColumns)
+    ? detailColumns.map((name) => {
+        const label = asRecord(info[String(name)])?.label;
+        return typeof label === "string" ? label : String(name);
+      })
+    : [];
+  const normalized = labels.map(norm);
+
+  /** The first column whose heading is one of these, else the first that contains one. */
+  const find = (...wanted: string[]): number => {
+    for (const w of wanted) {
+      const exact = normalized.indexOf(w);
+      if (exact !== -1) return exact;
+    }
+    for (const w of wanted) {
+      const partial = normalized.findIndex((l) => l.includes(w));
+      if (partial !== -1) return partial;
+    }
+    return -1;
+  };
+
+  const col = {
+    opportunityId: find("opportunity id"),
+    opportunityName: find("opportunity name"),
+    accountId: find("account id"),
+    accountName: find("account name"),
+    contactId: find("contact id"),
+    firstName: find("first name"),
+    phone: find("mobile", "phone"),
+    closing: find("close date", "closing date"),
+    leadSource: find("account lead source", "lead source", "account source"),
+    personalNetwork: find("personal network"),
+    alreadyAsked: find("asked about review", "asked user about review"),
+    ownerId: find("opportunity owner id", "owner id"),
+    owner: find("opportunity owner", "owner"),
+  };
+
+  const missing: string[] = [];
+  if (col.opportunityId === -1 && col.opportunityName === -1) missing.push("Opportunity Name (or Opportunity ID)");
+  if (col.accountId === -1 && col.accountName === -1) missing.push("Account Name (or Account ID)");
+  if (col.closing === -1) missing.push("Close Date");
+  if (col.leadSource === -1) missing.push("Lead Source");
+  if (col.personalNetwork === -1) missing.push("Personal Network");
+  if (col.alreadyAsked === -1) missing.push("Asked About Review");
+  if (col.ownerId === -1 && col.owner === -1) missing.push("Opportunity Owner");
+  if (missing.length > 0 || labels.length === 0) {
+    return {
+      closings: [],
+      missing: labels.length === 0 ? ["the report's detail rows (run it with details)"] : missing,
+      columns: labels,
+    };
+  }
+
+  const closings: ReportClosing[] = [];
+  // A report without groupings keeps its rows under "T!T"; a grouped one
+  // spreads them over one entry per group. Either way, every entry's rows.
+  for (const entry of Object.values(factMap)) {
+    const rows = asRecord(entry)?.rows;
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      const cells = asRecord(row)?.dataCells;
+      if (!Array.isArray(cells)) continue;
+      const at = (i: number): Cell | undefined => (i === -1 ? undefined : (cells[i] as Cell | undefined));
+      const closing = at(col.closing);
+      const flag = (i: number): string | null => {
+        const cell = at(i);
+        if (!cell) return null;
+        return typeof cell.value === "boolean" ? String(cell.value) : shown(cell);
+      };
+
+      closings.push({
+        opportunity_id:
+          idWith("006", at(col.opportunityId)?.value) ??
+          idWith("006", shown(at(col.opportunityId))) ??
+          idWith("006", at(col.opportunityName)?.value),
+        account_id:
+          idWith("001", at(col.accountId)?.value) ??
+          idWith("001", shown(at(col.accountId))) ??
+          idWith("001", at(col.accountName)?.value),
+        contact_id: idWith("003", at(col.contactId)?.value) ?? idWith("003", shown(at(col.contactId))),
+        client_name: shown(at(col.accountName)),
+        client_first_name: shown(at(col.firstName)),
+        client_phone: shown(at(col.phone)),
+        // The value is the date itself ("2026-12-18"); the label is how the report shows it.
+        closing_date: typeof closing?.value === "string" && closing.value ? closing.value : shown(closing),
+        lead_source: shown(at(col.leadSource)),
+        personal_network: flag(col.personalNetwork),
+        already_asked: flag(col.alreadyAsked),
+        owner_id:
+          idWith("005", at(col.ownerId)?.value) ??
+          idWith("005", shown(at(col.ownerId))) ??
+          idWith("005", at(col.owner)?.value),
+        owner_name: col.owner !== -1 && col.owner !== col.ownerId ? shown(at(col.owner)) : null,
+      });
+    }
+  }
+
+  return { closings, missing: [], columns: labels };
+}
