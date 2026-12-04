@@ -1,0 +1,248 @@
+import { describe, it, expect } from "vitest";
+import {
+  blockerFor,
+  daysBetween,
+  etDate,
+  etHour,
+  askText,
+  isEligible,
+  looksAutomated,
+  matchLocation,
+  nextStep,
+  parseBool,
+  parseClosingDate,
+  renderTemplate,
+  stageOf,
+  stillReported,
+  type ReviewRequestRow,
+  type RowContext,
+} from "@/lib/reviews/logic";
+
+const ready: RowContext = { reviewLink: "https://g.page/r/x/review", hasAgent: true, hasPhone: true };
+
+/** Noon Eastern on a date, as an ISO instant. */
+const noon = (date: string) => `${date}T17:00:00.000Z`;
+
+function row(over: Partial<ReviewRequestRow> = {}): ReviewRequestRow {
+  return {
+    id: "r1",
+    salesforce_opportunity_id: "006A",
+    salesforce_contact_id: "003A",
+    client_first_name: "Pat",
+    client_last_name: "Lee",
+    client_phone: "(941) 555-0100",
+    closing_date: "2026-12-18",
+    lead_source: "Life At Lakewood",
+    location_id: "loc1",
+    salesforce_owner_id: "005A",
+    salesforce_owner_name: "Sam Agent",
+    agent_id: "a1",
+    token: "tok",
+    last_seen_at: noon("2026-12-15"),
+    asked_at: null,
+    reminded_at: null,
+    answer: null,
+    answered_at: null,
+    salesforce_synced_at: null,
+    salesforce_sync_error: null,
+    request_sent_at: null,
+    last_error: null,
+    created_at: noon("2026-12-01"),
+    ...over,
+  };
+}
+
+describe("dates", () => {
+  it("reads the Eastern date and hour, not UTC's", () => {
+    const lateEvening = new Date("2026-12-05T02:30:00Z"); // 9:30pm Dec 4 Eastern
+    expect(etDate(lateEvening)).toBe("2026-12-04");
+    expect(etHour(lateEvening)).toBe(21);
+  });
+
+  it("counts days across a month end", () => {
+    expect(daysBetween("2026-12-30", "2027-01-02")).toBe(3);
+    expect(daysBetween("2026-12-18", "2026-12-15")).toBe(-3);
+  });
+
+  it("parses the ways Salesforce writes a date", () => {
+    expect(parseClosingDate("2026-12-18")).toBe("2026-12-18");
+    expect(parseClosingDate("2026-12-18T00:00:00.000Z")).toBe("2026-12-18");
+    expect(parseClosingDate("12/8/2026")).toBe("2026-12-08");
+    expect(parseClosingDate("2026-02-30")).toBeNull();
+    expect(parseClosingDate("soon")).toBeNull();
+    expect(parseClosingDate(undefined)).toBeNull();
+  });
+});
+
+describe("isEligible", () => {
+  it("takes a Life lead source that is not personal network", () => {
+    expect(isEligible("Life in Wellen Park", false)).toBe(true);
+    expect(isEligible("Life At Lakewood", null)).toBe(true);
+  });
+  it("leaves out personal network and other sources", () => {
+    expect(isEligible("Life At Lakewood", true)).toBe(false);
+    expect(isEligible("Zillow", false)).toBe(false);
+    expect(isEligible("Lifestyle Magazine", false)).toBe(false);
+    expect(isEligible(null, false)).toBe(false);
+  });
+  it("reads Zapier's string booleans", () => {
+    expect(parseBool("True")).toBe(true);
+    expect(parseBool("false")).toBe(false);
+    expect(parseBool("")).toBe(false);
+    expect(parseBool("maybe")).toBeNull();
+  });
+});
+
+describe("matchLocation", () => {
+  const locations = [
+    { name: "Life At Lakewood" },
+    { name: "Life in Wellen Park" },
+    { name: "Life At Sarasota" },
+  ];
+  it("finds the location a lead source names, whatever the case", () => {
+    expect(matchLocation("life in wellen park", locations)?.name).toBe("Life in Wellen Park");
+    expect(matchLocation("Website - Life At Lakewood", locations)?.name).toBe("Life At Lakewood");
+  });
+  it("matches nothing rather than falling back to another location", () => {
+    expect(matchLocation("Life At Parrish", locations)).toBeNull();
+    expect(matchLocation(null, locations)).toBeNull();
+  });
+});
+
+describe("blockerFor", () => {
+  it("names what is missing, location first", () => {
+    expect(blockerFor(row({ location_id: null }), ready)).toBe("no_location");
+    expect(blockerFor(row(), { ...ready, reviewLink: null })).toBe("no_review_link");
+    expect(blockerFor(row(), { ...ready, hasAgent: false, hasPhone: false })).toBe("no_agent");
+    expect(blockerFor(row(), { ...ready, hasPhone: false })).toBe("no_phone");
+    expect(blockerFor(row(), ready)).toBeNull();
+  });
+});
+
+describe("stillReported", () => {
+  it("wants the report to have carried an upcoming closing yesterday or today", () => {
+    expect(stillReported(row({ last_seen_at: noon("2026-12-14") }), "2026-12-15")).toBe(true);
+    expect(stillReported(row({ last_seen_at: noon("2026-12-13") }), "2026-12-15")).toBe(false);
+  });
+  it("after closing, only wants it to have been there the day before closing", () => {
+    expect(stillReported(row({ last_seen_at: noon("2026-12-17") }), "2026-12-19")).toBe(true);
+    expect(stillReported(row({ last_seen_at: noon("2026-12-16") }), "2026-12-19")).toBe(false);
+  });
+});
+
+describe("nextStep", () => {
+  it("waits until three days before closing, then asks", () => {
+    expect(nextStep(row({ last_seen_at: noon("2026-12-14") }), "2026-12-14", ready)).toBeNull();
+    expect(nextStep(row(), "2026-12-15", ready)).toBe("ask");
+  });
+
+  it("still asks a closing first heard of after it happened", () => {
+    const late = row({ last_seen_at: noon("2026-12-19") });
+    expect(nextStep(late, "2026-12-19", ready)).toBe("ask");
+  });
+
+  it("asks no one when the location has no link or the agent can't be texted", () => {
+    expect(nextStep(row(), "2026-12-15", { ...ready, reviewLink: null })).toBeNull();
+    expect(nextStep(row(), "2026-12-15", { ...ready, hasPhone: false })).toBeNull();
+  });
+
+  it("leaves a closing that dropped off the report alone", () => {
+    expect(nextStep(row({ last_seen_at: noon("2026-12-12") }), "2026-12-15", ready)).toBeNull();
+  });
+
+  it("follows a closing date that moved", () => {
+    const moved = row({ closing_date: "2026-12-28", last_seen_at: noon("2026-12-15") });
+    expect(nextStep(moved, "2026-12-15", ready)).toBeNull();
+  });
+
+  it("reminds once, the day before closing, never on the day it asked", () => {
+    const asked = row({ asked_at: noon("2026-12-15"), last_seen_at: noon("2026-12-17") });
+    expect(nextStep(asked, "2026-12-16", ready)).toBeNull();
+    expect(nextStep(asked, "2026-12-17", ready)).toBe("remind");
+    expect(nextStep({ ...asked, reminded_at: noon("2026-12-17") }, "2026-12-18", ready)).toBeNull();
+    const askedLate = row({ asked_at: noon("2026-12-17"), last_seen_at: noon("2026-12-17") });
+    expect(nextStep(askedLate, "2026-12-17", ready)).toBeNull();
+  });
+
+  it("sends the copy-and-paste text the day after closing on a yes", () => {
+    const yes = row({
+      asked_at: noon("2026-12-15"),
+      answer: "yes",
+      last_seen_at: noon("2026-12-17"),
+    });
+    expect(nextStep(yes, "2026-12-18", ready)).toBeNull();
+    expect(nextStep(yes, "2026-12-19", ready)).toBe("send_request");
+    expect(nextStep({ ...yes, request_sent_at: noon("2026-12-19") }, "2026-12-20", ready)).toBeNull();
+  });
+
+  it("sends nothing after a no, or for a yes whose closing fell through", () => {
+    const no = row({ asked_at: noon("2026-12-15"), answer: "no", last_seen_at: noon("2026-12-18") });
+    expect(nextStep(no, "2026-12-19", ready)).toBeNull();
+    const fellThrough = row({ answer: "yes", last_seen_at: noon("2026-12-15") });
+    expect(nextStep(fellThrough, "2026-12-19", ready)).toBeNull();
+  });
+
+  it("gives up two weeks after closing", () => {
+    const old = row({ last_seen_at: noon("2026-12-18") });
+    expect(nextStep(old, "2027-01-02", ready)).toBeNull();
+  });
+});
+
+describe("stageOf", () => {
+  it("says where a closing stands", () => {
+    expect(stageOf(row({ last_seen_at: noon("2026-12-10") }), "2026-12-10", ready)).toBe("scheduled");
+    expect(stageOf(row({ asked_at: noon("2026-12-15") }), "2026-12-15", ready)).toBe("waiting");
+    expect(stageOf(row(), "2026-12-15", { ...ready, reviewLink: null })).toBe("blocked");
+    expect(stageOf(row({ last_seen_at: noon("2026-12-10") }), "2026-12-15", ready)).toBe("dropped");
+    expect(stageOf(row({ answer: "no" }), "2026-12-15", ready)).toBe("no");
+    expect(stageOf(row({ answer: "yes" }), "2026-12-16", ready)).toBe("yes_before_closing");
+    expect(stageOf(row({ answer: "yes" }), "2026-12-19", ready)).toBe("yes_text_due");
+    expect(
+      stageOf(row({ answer: "yes", request_sent_at: noon("2026-12-19") }), "2026-12-20", ready)
+    ).toBe("sent");
+    expect(stageOf(row({ asked_at: noon("2026-12-15") }), "2027-01-05", ready)).toBe("expired");
+  });
+});
+
+describe("renderTemplate", () => {
+  it("fills what it knows and leaves the rest as written", () => {
+    const values = {
+      client_first: "Pat",
+      client_name: "Pat Lee",
+      client_phone: "(941) 555-0100",
+      agent_first: "Sam",
+      location: "Life At Lakewood",
+      review_link: "https://g.page/r/x/review",
+    };
+    expect(renderTemplate("Hi {client_first}: {review_link} {unknown}", values)).toBe(
+      "Hi Pat: https://g.page/r/x/review {unknown}"
+    );
+  });
+});
+
+describe("the question text", () => {
+  it("carries a Yes link and a No link, and does not end on a link", () => {
+    const text = askText("Sam", row(), "https://hub.example/r/tok");
+    expect(text).toContain("Yes: https://hub.example/r/tok?a=yes");
+    expect(text).toContain("No: https://hub.example/r/tok?a=no");
+    expect(text.trimEnd().endsWith("The Life At Lakewood Team")).toBe(true);
+  });
+});
+
+describe("looksAutomated", () => {
+  it("knows a link preview from a phone's browser", () => {
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const android =
+      "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    expect(looksAutomated(iphone)).toBe(false);
+    expect(looksAutomated(android)).toBe(false);
+    expect(
+      looksAutomated(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0"
+      )
+    ).toBe(true);
+    expect(looksAutomated("Googlebot/2.1")).toBe(true);
+    expect(looksAutomated(null)).toBe(true);
+  });
+});

@@ -71,6 +71,10 @@ function getMessage(event: LeadEvent): string {
       return "Colonel! That was the last floor plan. The queue is clear — mission complete!";
     case "war_room_task_done":
       return `Objective secured, Colonel! "${event.leadName}" is done. On to the next one.`;
+    case "review_yes":
+      return `Colonel! ${event.agentName ?? "An agent"} says ${event.leadName} had a 5-star experience. The review request is a go!`;
+    case "review_no":
+      return `Colonel, ${event.agentName ?? "An agent"} reported in on ${event.leadName}: no review request this time. Good intel either way.`;
   }
 }
 

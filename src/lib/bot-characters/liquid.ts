@@ -71,6 +71,10 @@ function getMessage(event: LeadEvent): string {
       return "The floor plan queue is empty, Colonel. The strong finish what they start.";
     case "war_room_task_done":
       return `"${event.leadName}" is finished, Colonel. The strong finish what they start.`;
+    case "review_yes":
+      return `${event.agentName ?? "An agent"} answered, Colonel: 5 stars for ${event.leadName}. The review request goes out.`;
+    case "review_no":
+      return `${event.agentName ?? "An agent"} answered on ${event.leadName}, Colonel: no review this time. An answer is an answer.`;
   }
 }
 

@@ -10,6 +10,7 @@ import ListingsAlertMonitor from "@/components/ListingsAlertMonitor";
 import CampaignAlertMonitor from "@/components/CampaignAlertMonitor";
 import BuilderAlertMonitor from "@/components/BuilderAlertMonitor";
 import CommunityAlertMonitor from "@/components/CommunityAlertMonitor";
+import ReviewAnswerMonitor from "@/components/ReviewAnswerMonitor";
 import ApprovalWritesNote from "@/components/ApprovalWritesNote";
 
 export default function DashboardLayout({
@@ -46,6 +47,7 @@ export default function DashboardLayout({
       <CampaignAlertMonitor />
       <BuilderAlertMonitor />
       <CommunityAlertMonitor />
+      <ReviewAnswerMonitor />
       <ApprovalWritesNote />
     </div>
   );
