@@ -12,7 +12,7 @@ import {
   parseBool,
   parseClosingDate,
 } from "@/lib/reviews/logic";
-import { loadLocationsAndAgents } from "@/lib/reviews/run";
+import { getReviewSettings, loadLocationsAndAgents } from "@/lib/reviews/run";
 import { parseClosingsReport } from "@/lib/reviews/parse-closings-report";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +56,10 @@ function splitName(full: string | null): [string | null, string | null] {
  * The report may reach back as far as it likes (the commission schedule
  * covers the fiscal year): a closing new to the Hub that is already too old
  * to ask about is left out, not listed as one nobody answered.
+ *
+ * Closings owned by someone on the Reviews page's skip list (people in the
+ * report who are not agents to be texted) are left out, and one already
+ * held but not yet asked about is dropped.
  *
  * `closings` may be a JSON string (a Zapier Code step), and a single
  * closing may be sent flat without the array. Closings that are not ours to
@@ -105,6 +109,10 @@ export async function POST(request: NextRequest) {
     }
 
     const { locations, agents } = await loadLocationsAndAgents();
+    const skipOwners = new Set(
+      (await getReviewSettings()).review_skip_owners.map((n) => n.trim().toLowerCase())
+    );
+    const skippedOwnerIds: string[] = [];
     const seenAt = new Date().toISOString();
     const rows = new Map<string, Record<string, unknown>>();
     const skipped: { opportunity_id: string | null; reason: string }[] = [];
@@ -130,6 +138,10 @@ export async function POST(request: NextRequest) {
       const [splitFirst, splitLast] = splitName(text(entry.client_name));
       const ownerId = text(entry.owner_id);
       const ownerName = text(entry.owner_name);
+      if (ownerName && skipOwners.has(ownerName.toLowerCase())) {
+        skippedOwnerIds.push(opportunityId);
+        continue;
+      }
       // Salesforce ids come 15 or 18 characters long; the first 15 identify
       // the user. A report can name the owner without their id (its Account
       // Owner column does), so the name is the fallback.
@@ -158,6 +170,15 @@ export async function POST(request: NextRequest) {
         last_seen_at: seenAt,
         updated_at: seenAt,
       });
+    }
+
+    if (skippedOwnerIds.length > 0) {
+      const { error } = await supabase
+        .from("review_requests")
+        .delete()
+        .in("salesforce_opportunity_id", skippedOwnerIds)
+        .is("asked_at", null);
+      if (error) throw error;
     }
 
     const ids = [...rows.keys()];
@@ -222,9 +243,19 @@ export async function POST(request: NextRequest) {
       ignored,
       repeatClients,
       tooOld,
+      skippedOwners: skippedOwnerIds.length,
       skipped: skipped.length,
     });
-    return NextResponse.json({ success: true, added, updated, ignored, repeat_clients: repeatClients, too_old: tooOld, skipped });
+    return NextResponse.json({
+      success: true,
+      added,
+      updated,
+      ignored,
+      repeat_clients: repeatClients,
+      too_old: tooOld,
+      skipped_owners: skippedOwnerIds.length,
+      skipped,
+    });
   } catch (error) {
     logger.error("Upcoming closings webhook failed", { error: describeError(error) });
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

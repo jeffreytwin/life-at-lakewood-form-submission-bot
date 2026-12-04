@@ -50,6 +50,7 @@ interface ReviewData {
     review_instructions_text: string | null;
     review_client_text: string | null;
     review_phone_text: string | null;
+    review_skip_owners: string[];
   };
   defaults: { instructions: string; client: string; phone: string };
   locations: ReviewLocation[];
@@ -152,6 +153,7 @@ export default function ReviewsPage() {
   const [instructions, setInstructions] = useState("");
   const [clientText, setClientText] = useState("");
   const [phoneText, setPhoneText] = useState("");
+  const [skipOwners, setSkipOwners] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -168,6 +170,7 @@ export default function ReviewsPage() {
         setInstructions(d.settings.review_instructions_text ?? d.defaults.instructions);
         setClientText(d.settings.review_client_text ?? d.defaults.client);
         setPhoneText(d.settings.review_phone_text ?? d.defaults.phone);
+        setSkipOwners((d.settings.review_skip_owners ?? []).join("\n"));
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -547,6 +550,38 @@ export default function ReviewsPage() {
             </div>
           );
         })}
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card-header">
+          <h3>Owners to skip</h3>
+        </div>
+        <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
+          People who own closings in Salesforce but should never be texted about a review. One
+          name per line, written as Salesforce shows the Account Owner. Their closings are left
+          out from the next daily report on.
+        </p>
+        <div className="form-group">
+          <textarea
+            className="form-input"
+            style={{ fontFamily: "inherit", lineHeight: 1.5 }}
+            rows={3}
+            value={skipOwners}
+            onChange={(e) => setSkipOwners(e.target.value)}
+          />
+        </div>
+        <button
+          className="btn btn-primary"
+          disabled={
+            saving === "skip" ||
+            skipOwners.trim() === (data.settings.review_skip_owners ?? []).join("\n")
+          }
+          onClick={() =>
+            patch("/api/internal/reviews", { review_skip_owners: skipOwners.split("\n") }, "skip")
+          }
+        >
+          {saving === "skip" ? "Saving..." : "Save"}
+        </button>
       </div>
 
       <div className="card">

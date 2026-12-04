@@ -32,16 +32,20 @@ export interface ReviewSettings {
   review_instructions_text: string | null;
   review_client_text: string | null;
   review_phone_text: string | null;
+  /** Owners, by name, whose closings are left out without a flag. */
+  review_skip_owners: string[];
 }
 
 export async function getReviewSettings(): Promise<ReviewSettings> {
   const { data, error } = await supabase
     .from("system_settings")
-    .select("reviews_enabled, review_instructions_text, review_client_text, review_phone_text")
+    .select(
+      "reviews_enabled, review_instructions_text, review_client_text, review_phone_text, review_skip_owners"
+    )
     .eq("id", 1)
     .single();
   if (error) throw error;
-  return data as ReviewSettings;
+  return { ...data, review_skip_owners: data.review_skip_owners ?? [] } as ReviewSettings;
 }
 
 export interface ReviewLocation {

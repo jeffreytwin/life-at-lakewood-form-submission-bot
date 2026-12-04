@@ -75,7 +75,7 @@ export async function GET() {
   }
 }
 
-/** PATCH /api/internal/reviews — the switch and the three texts. */
+/** PATCH /api/internal/reviews — the switch, the three texts and the owners to skip. */
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
@@ -84,6 +84,16 @@ export async function PATCH(request: NextRequest) {
     for (const key of ["review_instructions_text", "review_client_text", "review_phone_text"] as const) {
       if (typeof body[key] === "string") update[key] = body[key].trim() ? body[key] : null;
       else if (body[key] === null) update[key] = null;
+    }
+    if (Array.isArray(body.review_skip_owners)) {
+      update.review_skip_owners = [
+        ...new Set(
+          (body.review_skip_owners as unknown[])
+            .filter((n): n is string => typeof n === "string")
+            .map((n) => n.trim())
+            .filter(Boolean)
+        ),
+      ];
     }
     if (Object.keys(update).length === 0) {
       return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
