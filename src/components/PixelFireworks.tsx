@@ -218,7 +218,7 @@ export default function PixelFireworks() {
 
   useEffect(() => {
     return onLeadEvent((event) => {
-      if (event.type !== "accepted" && event.type !== "owned_by_other" && event.type !== "done" && event.type !== "email_sent" && event.type !== "floorplans_cleared" && event.type !== "community_sold_out_done" && event.type !== "community_new_neighborhood_done" && event.type !== "community_schools_done" && event.type !== "community_fee_check_done" && event.type !== "war_room_task_done") return;
+      if (event.type !== "accepted" && event.type !== "owned_by_other" && event.type !== "done" && event.type !== "email_sent" && event.type !== "floorplans_cleared" && event.type !== "community_sold_out_done" && event.type !== "community_new_neighborhood_done" && event.type !== "community_schools_done" && event.type !== "community_fee_check_done" && event.type !== "war_room_task_done" && event.type !== "review_yes" && event.type !== "review_no") return;
       // Read when the event arrives, so the hat that is on now decides.
       const holiday = currentHoliday();
       const fall = holiday ? HOLIDAY_FALLS[holiday] : undefined;

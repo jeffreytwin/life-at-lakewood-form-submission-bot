@@ -74,6 +74,10 @@ function getMessage(event: LeadEvent): string {
       return "That's every floor plan squared away, Colonel. Mission complete.";
     case "war_room_task_done":
       return `"${event.leadName}" — objective complete, Colonel. One step closer.`;
+    case "review_yes":
+      return `${event.agentName ?? "An agent"} checked in, Colonel. 5 stars for ${event.leadName}. Review request is on its way.`;
+    case "review_no":
+      return `${event.agentName ?? "An agent"} checked in on ${event.leadName}, Colonel. No review this time. Good to know.`;
   }
 }
 
