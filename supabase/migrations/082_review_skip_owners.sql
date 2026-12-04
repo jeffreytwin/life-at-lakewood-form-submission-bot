@@ -1,3 +1,4 @@
+-- (Applied to production 2026-12-04 via MCP.)
 -- 082: owners whose closings are never asked about (Jeff, 2026-12-04).
 --
 -- The commission schedule carries everyone's closings, including Jeff's own
