@@ -1,3 +1,4 @@
+-- (Applied to production 2026-12-04 via MCP.)
 -- 081: follow-ups on an unanswered 5-star question (Jeff, 2026-12-04).
 --
 -- An agent who hasn't answered is texted again, once a day and up to three
