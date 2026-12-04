@@ -1,5 +1,11 @@
 import { supabase } from "@/lib/supabase/client";
-import { clientName, friendlyDate, type ReviewRequestRow } from "@/lib/reviews/logic";
+import {
+  canChangeAnswer,
+  clientName,
+  etDate,
+  friendlyDate,
+  type ReviewRequestRow,
+} from "@/lib/reviews/logic";
 import AnswerButtons from "./AnswerButtons";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +32,12 @@ export default async function ReviewQuestionPage({
   const { a } = await searchParams;
   const { data } = await supabase
     .from("review_requests")
-    .select("client_first_name, client_last_name, closing_date, answer")
+    .select("client_first_name, client_last_name, closing_date, answer, request_sent_at")
     .eq("token", token)
     .maybeSingle();
   const row = data as Pick<
     ReviewRequestRow,
-    "client_first_name" | "client_last_name" | "closing_date" | "answer"
+    "client_first_name" | "client_last_name" | "closing_date" | "answer" | "request_sent_at"
   > | null;
 
   return (
@@ -51,6 +57,7 @@ export default async function ReviewQuestionPage({
             client={clientName(row)}
             closing={friendlyDate(row.closing_date)}
             initialAnswer={row.answer}
+            initialLocked={!!row.answer && !canChangeAnswer(row, etDate(new Date()))}
             tapped={a === "yes" || a === "no" ? a : null}
           />
         ) : (

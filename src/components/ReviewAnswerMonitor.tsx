@@ -16,8 +16,8 @@ const ANSWER_SOUND = "/sounds/metal-gear-victory.mp3";
 /**
  * Watches for an agent answering the 5-star question and has the character
  * celebrate it, yes or no alike: an answer is what was asked for, and a no
- * is nobody's fault (Jeff, 2026-12-04). A no later changed to a yes is
- * celebrated again.
+ * is nobody's fault (Jeff, 2026-12-04). An answer later changed to the other
+ * is celebrated again.
  */
 export default function ReviewAnswerMonitor() {
   const known = useRef<Map<string, string> | null>(null);
