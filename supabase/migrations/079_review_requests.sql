@@ -1,3 +1,4 @@
+-- (Applied to production 2026-12-04 via MCP.)
 -- 079: review requests move into the Hub (Jeff, 2026-12-04).
 --
 -- Asking a client for a Google review used to be spread over a Salesforce
