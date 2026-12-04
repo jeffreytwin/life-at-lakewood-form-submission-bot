@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { onLeadEvent } from "@/lib/lead-events";
+import { siteColors, type SiteColors } from "../listings/format";
 
 type Stage =
   | "blocked"
@@ -43,6 +44,38 @@ interface ReviewLocation {
   review_link: string | null;
 }
 
+interface Reputation {
+  location_id: string;
+  rating: number | null;
+  review_count: number;
+  checked_on: string;
+  gained_30d: number | null;
+}
+
+/**
+ * A location's colour, the one its site carries everywhere else in the Hub
+ * ("Life At Lakewood" is lifeatlakewood.com's purple).
+ */
+function locationColors(name: string | null | undefined): SiteColors | null {
+  return name ? siteColors(`${name.toLowerCase().replace(/[^a-z]/g, "")}.com`) : null;
+}
+
+/** Five stars, filled to the rating. */
+function Stars({ rating, color }: { rating: number; color: string }) {
+  const width = `${Math.max(0, Math.min(5, rating)) * 20}%`;
+  return (
+    <span
+      aria-label={`${rating} out of 5`}
+      style={{ position: "relative", display: "inline-block", fontSize: 18, lineHeight: 1, letterSpacing: 2 }}
+    >
+      <span style={{ color: "var(--border)" }}>★★★★★</span>
+      <span style={{ position: "absolute", left: 0, top: 0, width, overflow: "hidden", whiteSpace: "nowrap", color }}>
+        ★★★★★
+      </span>
+    </span>
+  );
+}
+
 interface ReviewData {
   today: string;
   settings: {
@@ -54,6 +87,8 @@ interface ReviewData {
   };
   defaults: { instructions: string; client: string; phone: string };
   locations: ReviewLocation[];
+  reputation: Reputation[];
+  google_connected: boolean;
   requests: ReviewRow[];
 }
 
@@ -187,6 +222,30 @@ export default function ReviewsPage() {
       }),
     [load]
   );
+
+  async function checkGoogle() {
+    setSaving("google");
+    try {
+      const res = await fetch("/api/internal/reviews/reputation", { method: "POST" });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error ?? "Google check failed");
+      const problems = (out.results ?? []).filter(
+        (r: { outcome: string }) => r.outcome === "failed" || r.outcome === "not_found"
+      );
+      if (problems.length > 0) {
+        alert(
+          problems
+            .map((r: { location: string; detail?: string }) => `${r.location}: ${r.detail ?? "not found"}`)
+            .join("\n")
+        );
+      }
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Google check failed");
+    } finally {
+      setSaving(null);
+    }
+  }
 
   async function followUp(row: ReviewRow) {
     if (!confirm(`Text ${row.agent_name ?? "the agent"} the 5-star question for ${name(row)} again now?`)) {
@@ -340,6 +399,72 @@ export default function ReviewsPage() {
         </div>
       </div>
 
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card-header">
+          <h3>Online reputation</h3>
+          {data.google_connected && (
+            <button className="btn btn-secondary btn-sm" disabled={saving === "google"} onClick={checkGoogle}>
+              {saving === "google" ? "Checking..." : "Check Google now"}
+            </button>
+          )}
+        </div>
+        {!data.google_connected && (
+          <p className="text-muted text-sm" style={{ marginBottom: 14 }}>
+            Google isn&apos;t connected yet, so there are no ratings to show. It needs a Google
+            Places API key saved in Vercel as GOOGLE_PLACES_API_KEY.
+          </p>
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+          {data.locations.map((loc) => {
+            const colors = locationColors(loc.name);
+            const rep = data.reputation.find((r) => r.location_id === loc.id);
+            return (
+              <div
+                key={loc.id}
+                style={{
+                  background: colors?.tint ?? "var(--bg-input)",
+                  border: "1px solid var(--border)",
+                  borderLeft: `3px solid ${colors?.accent ?? "var(--border)"}`,
+                  borderRadius: "var(--radius)",
+                  padding: 14,
+                }}
+              >
+                <div style={{ fontWeight: 600, color: colors?.solid ?? "var(--text-heading)", marginBottom: 2 }}>
+                  {loc.name}
+                </div>
+                <div className="text-muted text-sm" style={{ marginBottom: 10 }}>
+                  Google
+                </div>
+                {!loc.review_link ? (
+                  <div className="text-muted text-sm">No Google profile yet</div>
+                ) : !rep ? (
+                  <div className="text-muted text-sm">
+                    {data.google_connected ? "Not checked yet" : "Waiting on Google"}
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                      <span style={{ fontSize: 28, fontWeight: 700, color: "var(--text-heading)" }}>
+                        {rep.rating === null ? "–" : rep.rating.toFixed(1)}
+                      </span>
+                      {rep.rating !== null && <Stars rating={rep.rating} color={colors?.solid ?? "var(--warning)"} />}
+                    </div>
+                    <div style={{ marginTop: 6 }}>
+                      {rep.review_count.toLocaleString()} review{rep.review_count === 1 ? "" : "s"}
+                    </div>
+                    <div className="text-muted text-sm" style={{ marginTop: 4 }}>
+                      {rep.gained_30d === null
+                        ? "Tracking since " + shortDate(rep.checked_on)
+                        : `${rep.gained_30d >= 0 ? "+" : ""}${rep.gained_30d} in the last 30 days`}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-label">Upcoming closings</div>
@@ -437,11 +562,19 @@ export default function ReviewsPage() {
               </thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={r.id}>
+                  <tr
+                    key={r.id}
+                    style={{
+                      background: locationColors(r.location_name)?.tint,
+                      boxShadow: `inset 3px 0 0 ${locationColors(r.location_name)?.accent ?? "transparent"}`,
+                    }}
+                  >
                     <td>{shortDate(r.closing_date)}</td>
                     <td style={{ fontWeight: 600 }}>{name(r)}</td>
                     <td>{r.agent_name ?? "Unknown"}</td>
-                    <td>{r.location_name ?? <span className="text-muted">{r.lead_source}</span>}</td>
+                    <td style={{ color: locationColors(r.location_name)?.solid }}>
+                      {r.location_name ?? <span className="text-muted">{r.lead_source}</span>}
+                    </td>
                     <td>
                       <StageBadge row={r} />
                       {r.stage === "blocked" && (
@@ -525,7 +658,7 @@ export default function ReviewsPage() {
           const changed = (links[loc.id] ?? "").trim() !== (loc.review_link ?? "");
           return (
             <div key={loc.id} className="form-group">
-              <label>{loc.name}</label>
+              <label style={{ color: locationColors(loc.name)?.solid }}>{loc.name}</label>
               <div style={{ display: "flex", gap: 8 }}>
                 <input
                   className="form-input"
