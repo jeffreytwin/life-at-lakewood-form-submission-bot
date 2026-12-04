@@ -146,8 +146,14 @@ describe("parseClosingsReport", () => {
       groupingColumnInfo: { "Opportunity.Estimated_Close_Date__c": { label: "Estimated Close Date" } },
     } as never;
 
-    // Wrapped the way an API step hands it over.
-    const { closings, missing } = parseClosingsReport({ status: 200, data: real });
+    // Wrapped the way Zapier's Salesforce API step hands it over.
+    const envelope = {
+      "\u{1F50D}_full_response_data_\u{1F50E}": "https://zapier.example/hydrate",
+      request: { method: "GET", url: "https://example.my.salesforce.com/x", body: "", data: null },
+      response: { status: 200, headers: {}, body: JSON.stringify(real), data: real },
+    };
+    expect(parseClosingsReport({ response: { status: 200, body: JSON.stringify(real) } }).closings).toHaveLength(1);
+    const { closings, missing } = parseClosingsReport(JSON.stringify(envelope));
     expect(missing).toEqual([]);
     expect(closings[0]).toMatchObject({
       opportunity_id: OPP,
