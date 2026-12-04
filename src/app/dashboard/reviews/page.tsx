@@ -10,6 +10,7 @@ type Stage =
   | "dropped"
   | "scheduled"
   | "waiting"
+  | "manual"
   | "no"
   | "yes_before_closing"
   | "yes_text_due"
@@ -37,6 +38,8 @@ interface ReviewRow {
   blocker: Blocker;
   follow_ups: { auto: number; manual: number; lastAt: string | null; lastKind: "auto" | "manual" | null };
   can_follow_up: boolean;
+  can_go_manual: boolean;
+  went_manual_at: string | null;
 }
 
 interface ReviewLocation {
@@ -188,6 +191,12 @@ function StageBadge({ row, today, enabled }: { row: ReviewRow; today: string; en
           Asked {row.asked_at ? shortDateET(row.asked_at) : ""}, no answer yet
         </span>
       );
+    case "manual":
+      return (
+        <span className="badge badge-muted">
+          Went manual{row.went_manual_at ? ` ${shortDateET(row.went_manual_at)}` : ""}, follow-ups off
+        </span>
+      );
     case "no":
       return <span className="badge badge-muted">No</span>;
     case "yes_before_closing":
@@ -274,6 +283,25 @@ export default function ReviewsPage() {
     }
   }
 
+  async function setManual(row: ReviewRow, manual: boolean) {
+    const agent = row.agent_name ?? "the agent";
+    const question = manual
+      ? `Go manual on ${name(row)}? ${agent} won't be texted any more follow-ups about this closing. ` +
+        "Their Yes and No links still work if they use them."
+      : `Resume follow-ups with ${agent} about ${name(row)}?`;
+    if (!confirm(question)) return;
+    setSaving(`manual-${row.id}`);
+    try {
+      const res = await fetch(`/api/internal/reviews/${row.id}/manual`, { method: manual ? "POST" : "DELETE" });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Couldn't save that");
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Couldn't save that");
+    } finally {
+      setSaving(null);
+    }
+  }
+
   async function patch(url: string, body: unknown, key: string) {
     setSaving(key);
     try {
@@ -333,7 +361,7 @@ export default function ReviewsPage() {
       t.followUps += r.follow_ups.auto + r.follow_ups.manual;
       if (r.answer === "yes") t.yes++;
       else if (r.answer === "no") t.no++;
-      else if (r.closing_date < today) t.silent++;
+      else if (r.closing_date < today && !r.went_manual_at) t.silent++;
       tally.set(key, t);
     }
     return [...tally.entries()].sort((a, b) => b[1].asked - a[1].asked);
@@ -384,7 +412,8 @@ export default function ReviewsPage() {
         <p>
           Three days before a closing, the agent is texted a Yes link and a No link asking whether the
           client had a 5-star experience, and followed up with once a day (three times at most)
-          until they answer. On a yes, the client gets the review email, and the day after closing
+          until they answer. Go manual stops the follow-ups for an agent who is handling it
+          themselves. On a yes, the client gets the review email, and the day after closing
           the agent is texted a message to copy and paste to them.{" "}
           <Link href="/dashboard/settings/reviews">Review settings</Link> holds each location&apos;s
           review link, the owners to skip and the wording of the texts.
@@ -621,7 +650,7 @@ export default function ReviewsPage() {
                         </div>
                       )}
                     </td>
-                    <td style={{ textAlign: "right" }}>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       {r.can_follow_up && (
                         <button
                           className="btn btn-secondary btn-sm"
@@ -629,6 +658,25 @@ export default function ReviewsPage() {
                           onClick={() => followUp(r)}
                         >
                           {saving === `follow-${r.id}` ? "Sending..." : "Follow up"}
+                        </button>
+                      )}
+                      {r.can_go_manual && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ marginLeft: 8 }}
+                          disabled={saving === `manual-${r.id}`}
+                          onClick={() => setManual(r, true)}
+                        >
+                          {saving === `manual-${r.id}` ? "Saving..." : "Go manual"}
+                        </button>
+                      )}
+                      {r.stage === "manual" && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          disabled={saving === `manual-${r.id}`}
+                          onClick={() => setManual(r, false)}
+                        >
+                          {saving === `manual-${r.id}` ? "Saving..." : "Resume follow-ups"}
                         </button>
                       )}
                     </td>

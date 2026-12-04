@@ -42,10 +42,20 @@ export function tallyFollowUps(rows: { kind: "auto" | "manual"; sent_at: string 
 
 /**
  * Whether the frontlines team can send a follow-up by hand: the agent was
- * asked, hasn't answered, and can still be texted a working link.
+ * asked, hasn't answered, hasn't been taken manual, and can still be texted
+ * a working link.
  */
 export function canFollowUp(row: ReviewRequestRow, ctx: RowContext): boolean {
-  return !!row.asked_at && !row.answer && !blockerFor(row, ctx);
+  return !!row.asked_at && !row.answer && !row.went_manual_at && !blockerFor(row, ctx);
+}
+
+/**
+ * Whether the frontlines team can take a closing manual: the agent was asked
+ * and hasn't answered, so there are follow-ups to call off. (Whether the
+ * agent can be texted doesn't matter for stopping.)
+ */
+export function canGoManual(row: ReviewRequestRow): boolean {
+  return !!row.asked_at && !row.answer && !row.went_manual_at;
 }
 
 export interface ReviewRequestRow {
@@ -66,6 +76,11 @@ export interface ReviewRequestRow {
   last_seen_at: string;
   asked_at: string | null;
   reminded_at: string | null;
+  /**
+   * When the frontlines team took this closing manual: the agent is handling
+   * the review outside the texts, so no more follow-ups go out.
+   */
+  went_manual_at: string | null;
   answer: "yes" | "no" | null;
   answered_at: string | null;
   salesforce_synced_at: string | null;
@@ -223,7 +238,8 @@ export type Step = "ask" | "remind" | "send_request" | null;
  * The next text this closing is due, as of `today` (Eastern "YYYY-MM-DD").
  *  - ask: within three days of closing and never asked.
  *  - remind: asked on an earlier day and still unanswered. One a day (a
- *    follow-up sent by hand counts as that day's), three in all.
+ *    follow-up sent by hand counts as that day's), three in all, and none
+ *    once the closing has been taken manual.
  *  - send_request: answered yes and the closing was yesterday or earlier.
  */
 export function nextStep(
@@ -243,6 +259,7 @@ export function nextStep(
 
   if (daysToClosing > ASK_DAYS_BEFORE_CLOSING) return null;
   if (!row.asked_at) return "ask";
+  if (row.went_manual_at) return null;
   if (etDate(row.asked_at) >= today) return null;
   if (followUps.auto >= MAX_AUTO_FOLLOW_UPS) return null;
   if (followUps.lastAt && etDate(followUps.lastAt) >= today) return null;
@@ -272,6 +289,7 @@ export type Stage =
   | "dropped"
   | "scheduled"
   | "waiting"
+  | "manual"
   | "no"
   | "yes_before_closing"
   | "yes_text_due"
@@ -287,6 +305,7 @@ export function stageOf(row: ReviewRequestRow, today: string, ctx: RowContext): 
     if (blockerFor(row, ctx)) return "blocked";
     return daysToClosing <= -1 ? "yes_text_due" : "yes_before_closing";
   }
+  if (row.asked_at && row.went_manual_at) return "manual";
   if (daysToClosing < -GIVE_UP_DAYS_AFTER_CLOSING) return "expired";
   if (!stillReported(row, today)) return "dropped";
   if (blockerFor(row, ctx)) return "blocked";

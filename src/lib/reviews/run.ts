@@ -9,6 +9,7 @@ import {
   GIVE_UP_DAYS_AFTER_CLOSING,
   NO_FOLLOW_UPS,
   canFollowUp,
+  canGoManual,
   tallyFollowUps,
   type FollowUps,
   askText,
@@ -163,6 +164,7 @@ export async function sendManualFollowUp(requestId: string): Promise<void> {
   const { locations, agents } = await loadLocationsAndAgents();
   const ctx = contextFor(row, locations, agents);
   if (row.answer) throw new Error("The agent has already answered");
+  if (row.went_manual_at) throw new Error("This one has gone manual, so follow-ups are off");
   if (!canFollowUp(row, ctx) || !ctx.agent?.phone) {
     throw new Error("This agent can't be followed up with yet");
   }
@@ -181,6 +183,34 @@ export async function sendManualFollowUp(requestId: string): Promise<void> {
     throw sendError;
   }
   logger.info("Review follow-up sent by hand", { id: row.id, agent: ctx.agent.name });
+}
+
+/**
+ * "Go manual" from the Reviews page: the agent is handling this client's
+ * review outside the texts, so the follow-ups stop. `manual: false` takes
+ * it back and the routine picks up where it left off. Throws with the
+ * reason when it can't be.
+ */
+export async function setWentManual(requestId: string, manual: boolean): Promise<void> {
+  const { data, error } = await supabase
+    .from("review_requests")
+    .select("*")
+    .eq("id", requestId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("That closing is no longer here");
+  const row = data as ReviewRequestRow;
+  if (row.answer) throw new Error("The agent has already answered");
+  if (manual && !canGoManual(row)) {
+    throw new Error(row.went_manual_at ? "This one has already gone manual" : "The agent hasn't been asked yet");
+  }
+  const { error: updateError } = await supabase
+    .from("review_requests")
+    .update({ went_manual_at: manual ? new Date().toISOString() : null })
+    .eq("id", row.id)
+    .is("answer", null);
+  if (updateError) throw updateError;
+  logger.info(manual ? "Review went manual" : "Review follow-ups resumed", { id: row.id });
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -7,6 +7,7 @@ import {
   etHour,
   askText,
   canFollowUp,
+  canGoManual,
   tallyFollowUps,
   isEligible,
   looksAutomated,
@@ -45,6 +46,7 @@ function row(over: Partial<ReviewRequestRow> = {}): ReviewRequestRow {
     last_seen_at: noon("2026-12-15"),
     asked_at: null,
     reminded_at: null,
+    went_manual_at: null,
     answer: null,
     answered_at: null,
     salesforce_synced_at: null,
@@ -213,6 +215,37 @@ describe("nextStep", () => {
   it("gives up two weeks after closing", () => {
     const old = row({ last_seen_at: noon("2026-12-18") });
     expect(nextStep(old, "2027-01-02", ready)).toBeNull();
+  });
+});
+
+describe("going manual", () => {
+  const asked = { asked_at: noon("2026-12-15") };
+  const manual = { ...asked, went_manual_at: noon("2026-12-16") };
+
+  it("can be done once the agent was asked and hasn't answered", () => {
+    expect(canGoManual(row(asked))).toBe(true);
+    expect(canGoManual(row())).toBe(false);
+    expect(canGoManual(row({ ...asked, answer: "no" }))).toBe(false);
+    expect(canGoManual(row(manual))).toBe(false);
+  });
+
+  it("stops the follow-ups, automatic and by hand", () => {
+    const seen = { last_seen_at: noon("2026-12-17") };
+    expect(nextStep(row({ ...asked, ...seen }), "2026-12-17", ready)).toBe("remind");
+    expect(nextStep(row({ ...manual, ...seen }), "2026-12-17", ready)).toBe(null);
+    expect(canFollowUp(row(manual), ready)).toBe(false);
+  });
+
+  it("still sends the day-after text if the agent then answers yes", () => {
+    expect(
+      nextStep(row({ ...manual, answer: "yes", last_seen_at: noon("2026-12-18") }), "2026-12-19", ready)
+    ).toBe("send_request");
+  });
+
+  it("shows as manual, even long after the closing", () => {
+    expect(stageOf(row(manual), "2026-12-17", ready)).toBe("manual");
+    expect(stageOf(row(manual), "2027-01-05", ready)).toBe("manual");
+    expect(stageOf(row({ ...manual, answer: "yes" }), "2026-12-17", ready)).toBe("yes_before_closing");
   });
 });
 

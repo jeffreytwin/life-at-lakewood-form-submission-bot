@@ -8,6 +8,7 @@ import {
   NO_FOLLOW_UPS,
   blockerFor,
   canFollowUp,
+  canGoManual,
   etDate,
   stageOf,
   type ReviewRequestRow,
@@ -58,6 +59,7 @@ export async function GET() {
         blocker: blockerFor(row, ctx),
         follow_ups: followUps.get(row.id) ?? NO_FOLLOW_UPS,
         can_follow_up: canFollowUp(row, ctx),
+        can_go_manual: canGoManual(row),
       };
     });
 
