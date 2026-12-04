@@ -123,7 +123,7 @@ export const HOLIDAY_LINES: Record<CharacterId, Record<HolidayId, HolidayLines>>
         "Colonel! Merry Christmas. Don't mention the hat.",
         "Snake here. Infiltrating by chimney this time, Colonel.",
         "Colonel, I asked Santa for a bigger cardboard box.",
-        "Kept you waiting, huh? Happy holidays, Colonel.",
+        "Kept you waiting, huh? Merry Christmas, Colonel.",
       ],
       events: {
         new: () => "Colonel! New form submission. An early present. On it!",
@@ -527,7 +527,7 @@ export const HOLIDAY_LINES: Record<CharacterId, Record<HolidayId, HolidayLines>>
       welcome: [
         "Colonel. Snake here. Merry Christmas.",
         "Reading you, Colonel. Reindeer tracks on the roof.",
-        "Standing by, Colonel. Happy holidays.",
+        "Standing by, Colonel. Merry Christmas.",
         "Colonel — the hat keeps my ears warm. No further comment.",
       ],
       events: {
