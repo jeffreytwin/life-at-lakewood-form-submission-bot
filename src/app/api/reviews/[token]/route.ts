@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { looksAutomated, type ReviewRequestRow } from "@/lib/reviews/logic";
+import { canChangeAnswer, etDate, looksAutomated, type ReviewRequestRow } from "@/lib/reviews/logic";
 import { contextFor, loadLocationsAndAgents, syncAnswerToSalesforce } from "@/lib/reviews/run";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +11,9 @@ export const dynamic = "force-dynamic";
  * POST /api/reviews/[token]  { answer: "yes" | "no" }
  *
  * The agent's answer to the 5-star question, from the tap link in their
- * text. The token in the link is the only credential. A no can be changed
- * to a yes; a yes stands, because Salesforce has already been told.
+ * text. The token in the link is the only credential. Either answer can be
+ * changed to the other while canChangeAnswer allows it, and Salesforce is
+ * told again each time; after that the answer stands and `locked` says so.
  *
  * `auto` marks an answer the page sent on its own because the agent opened
  * the Yes or No link. Link previews open links too, so one from a browser
@@ -42,8 +43,9 @@ export async function POST(
     if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const row = found as ReviewRequestRow;
 
-    if (row.answer === "yes" || row.answer === answer) {
-      return NextResponse.json({ answer: row.answer });
+    if (row.answer === answer) return NextResponse.json({ answer: row.answer });
+    if (row.answer && !canChangeAnswer(row, etDate(new Date()))) {
+      return NextResponse.json({ answer: row.answer, locked: true });
     }
 
     const answeredAt = new Date().toISOString();
@@ -53,7 +55,7 @@ export async function POST(
         answer,
         answered_at: answeredAt,
         updated_at: answeredAt,
-        // A no changed to a yes has to be told to Salesforce again.
+        // A changed answer has to be told to Salesforce again.
         salesforce_synced_at: null,
         salesforce_sync_error: null,
       })

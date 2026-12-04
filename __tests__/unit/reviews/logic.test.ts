@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  canChangeAnswer,
   blockerFor,
   daysBetween,
   etDate,
@@ -271,5 +272,28 @@ describe("looksAutomated", () => {
     ).toBe(true);
     expect(looksAutomated("Googlebot/2.1")).toBe(true);
     expect(looksAutomated(null)).toBe(true);
+  });
+});
+
+describe("canChangeAnswer", () => {
+  const closing = "2026-12-18";
+  it("has nothing to change before an answer", () => {
+    expect(canChangeAnswer(row({ closing_date: closing }), "2026-12-16")).toBe(false);
+  });
+  it("lets a yes be taken back through the closing day", () => {
+    const yes = row({ closing_date: closing, answer: "yes" });
+    expect(canChangeAnswer(yes, "2026-12-16")).toBe(true);
+    expect(canChangeAnswer(yes, "2026-12-18")).toBe(true);
+    expect(canChangeAnswer(yes, "2026-12-19")).toBe(false);
+  });
+  it("lets a no become a yes for as long as we would still ask", () => {
+    const no = row({ closing_date: closing, answer: "no" });
+    expect(canChangeAnswer(no, "2026-12-19")).toBe(true);
+    expect(canChangeAnswer(no, "2027-01-01")).toBe(true);
+    expect(canChangeAnswer(no, "2027-01-02")).toBe(false);
+  });
+  it("locks once the review request has gone to the agent", () => {
+    const sent = row({ closing_date: closing, answer: "yes", request_sent_at: "2026-12-19T15:00:00Z" });
+    expect(canChangeAnswer(sent, "2026-12-18")).toBe(false);
   });
 });

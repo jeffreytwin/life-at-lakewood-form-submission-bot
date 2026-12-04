@@ -249,6 +249,24 @@ export function nextStep(
   return "remind";
 }
 
+/**
+ * Whether an answer already given can still be changed to the other one.
+ * Agents can change their minds (Jeff, 2026-12-04), until changing it could
+ * no longer be honoured: a yes can be taken back through the closing day,
+ * because the next morning the client is emailed and the agent is texted
+ * the review request. A no can become a yes for as long as we would still
+ * have asked.
+ */
+export function canChangeAnswer(
+  row: Pick<ReviewRequestRow, "answer" | "closing_date" | "request_sent_at">,
+  today: string
+): boolean {
+  if (!row.answer || row.request_sent_at) return false;
+  const daysToClosing = daysBetween(today, row.closing_date);
+  if (row.answer === "yes") return daysToClosing >= 0;
+  return daysToClosing >= -GIVE_UP_DAYS_AFTER_CLOSING;
+}
+
 export type Stage =
   | "blocked"
   | "dropped"

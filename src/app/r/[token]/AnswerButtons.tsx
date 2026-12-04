@@ -26,17 +26,21 @@ export default function AnswerButtons({
   client,
   closing,
   initialAnswer,
+  initialLocked,
   tapped,
 }: {
   token: string;
   client: string;
   closing: string;
   initialAnswer: Answer;
+  /** An answer was given and it is too late to change it. */
+  initialLocked: boolean;
   tapped: "yes" | "no" | null;
 }) {
-  // A yes stands, and the same answer twice changes nothing.
-  const willSend =
-    !!tapped && initialAnswer !== "yes" && initialAnswer !== tapped;
+  // The same answer twice changes nothing, and neither does one that came
+  // too late to change.
+  const willSend = !!tapped && !initialLocked && initialAnswer !== tapped;
+  const [locked, setLocked] = useState(initialLocked);
   const [answer, setAnswer] = useState<Answer>(initialAnswer);
   const [sending, setSending] = useState<Answer>(willSend ? tapped : null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +60,8 @@ export default function AnswerButtons({
         if (res.status === 409 && data.confirm) return;
         if (!res.ok) throw new Error(data.error ?? "Something went wrong");
         setAnswer(data.answer);
+        setLocked(data.locked === true);
+        if (data.locked) return;
         // The dashboard's celebration (fireworks, or the holiday's own), with
         // no character ("done" is the plain celebrate-this event): a thank-you for answering, whichever way (Jeff, 2026-12-04).
         emitLeadEvent({ type: "done", leadName: client });
@@ -105,10 +111,26 @@ export default function AnswerButtons({
             The day after {client} closes, we&apos;ll text you a review request
             you can copy and paste to them.
           </p>
-          {tapped === "no" && (
-            <p className="text-muted" style={{ marginTop: 12 }}>
-              You answered Yes earlier, so that still stands. If that&apos;s
-              wrong, let the frontlines team know.
+          {locked ? (
+            tapped === "no" && (
+              <p className="text-muted" style={{ marginTop: 12 }}>
+                You answered Yes earlier and it&apos;s too late to change it
+                here. If that&apos;s wrong, let the frontlines team know.
+              </p>
+            )
+          ) : (
+            <button
+              className="btn btn-secondary"
+              style={{ justifyContent: "center", width: "100%", marginTop: 18 }}
+              disabled={!!sending}
+              onClick={() => send("no", false)}
+            >
+              {sending === "no" ? "..." : "Changed your mind? Change to No"}
+            </button>
+          )}
+          {error && (
+            <p style={{ color: "var(--danger)", marginTop: 14 }}>
+              {error}. Please try again.
             </p>
           )}
         </>
@@ -130,14 +152,22 @@ export default function AnswerButtons({
           <p className="text-muted" style={{ marginBottom: 18 }}>
             We won&apos;t ask {client} for a review.
           </p>
-          <button
-            className="btn btn-secondary"
-            style={{ justifyContent: "center", width: "100%" }}
-            disabled={!!sending}
-            onClick={() => send("yes", false)}
-          >
-            {sending === "yes" ? "..." : "Tapped the wrong one? Change to Yes"}
-          </button>
+          {locked && tapped === "yes" && (
+            <p className="text-muted">
+              You answered No earlier and it&apos;s too late to change it
+              here. If that&apos;s wrong, let the frontlines team know.
+            </p>
+          )}
+          {!locked && (
+            <button
+              className="btn btn-secondary"
+              style={{ justifyContent: "center", width: "100%" }}
+              disabled={!!sending}
+              onClick={() => send("yes", false)}
+            >
+              {sending === "yes" ? "..." : "Changed your mind? Change to Yes"}
+            </button>
+          )}
           {error && (
             <p style={{ color: "var(--danger)", marginTop: 14 }}>
               {error}. Please try again.
