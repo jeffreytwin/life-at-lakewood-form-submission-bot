@@ -162,6 +162,24 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
     return -1;
   };
 
+  /**
+   * The official Closing Date, never the estimate. Salesforce keeps an
+   * Estimated Close Date to ballpark a closing, and the agent fills in the
+   * real Closing Date nearer the day: only a closing with that date is
+   * asked about (Jeff, 2026-12-04). So a heading with "estimated" in it is
+   * never taken for the closing date, even if it is the only date there.
+   */
+  function officialClosing(): number {
+    const official = (i: number) => !/\b(estimated|est|expected|projected)\b/.test(normalized[i]);
+    for (const wanted of ["closing date", "close date"]) {
+      const exact = normalized.findIndex((l, i) => l === wanted && official(i));
+      if (exact !== -1) return exact;
+    }
+    return normalized.findIndex(
+      (l, i) => (l.includes("closing date") || l.includes("close date")) && official(i)
+    );
+  }
+
   const col = {
     opportunityId: find("opportunity id"),
     opportunityName: find("opportunity name"),
@@ -170,7 +188,7 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
     contactId: find("contact id"),
     firstName: find("first name"),
     phone: find("mobile", "phone"),
-    closing: find("close date", "closing date"),
+    closing: officialClosing(),
     leadSource: find("account lead source", "lead source", "account source"),
     personalNetwork: find("personal network"),
     alreadyAsked: find("asked about review", "asked user about review"),
@@ -183,7 +201,7 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   const missing: string[] = [];
   if (col.opportunityId === -1 && col.opportunityName === -1) missing.push("Opportunity Name (or Opportunity ID)");
   if (col.accountId === -1 && col.accountName === -1) missing.push("Account Name (or Account ID)");
-  if (col.closing === -1) missing.push("Close Date");
+  if (col.closing === -1) missing.push("Closing Date");
   if (col.leadSource === -1) missing.push("Lead Source");
   if (col.personalNetwork === -1) missing.push("Personal Network");
   if (col.alreadyAsked === -1) missing.push("Asked About Review");

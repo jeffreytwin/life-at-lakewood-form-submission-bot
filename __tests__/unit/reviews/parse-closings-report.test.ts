@@ -165,6 +165,26 @@ describe("parseClosingsReport", () => {
     });
   });
 
+  it("never takes an estimated close date for the closing date", () => {
+    const headings = HEADINGS.map((h) => (h === "Close Date" ? "Estimated Close Date" : h));
+    const { closings, missing } = parseClosingsReport(report(headings, [ROW]));
+    expect(closings).toEqual([]);
+    expect(missing).toEqual(["Closing Date"]);
+
+    // With both, the official one is read, wherever the estimate sits.
+    const both = parseClosingsReport(
+      report(["Estimated Close Date", ...HEADINGS.map((h) => (h === "Close Date" ? "Closing Date" : h))], [
+        [["11/30/2026", "2026-11-30"], ...ROW],
+      ])
+    );
+    expect(both.closings[0].closing_date).toBe("2026-12-18");
+  });
+
+  it("leaves a closing with no official date for the intake to skip", () => {
+    const row = ROW.map((c, i) => (i === 2 ? ["-", null] : c)) as [string, unknown][];
+    expect(parseClosingsReport(report(HEADINGS, [row])).closings[0].closing_date).toBeNull();
+  });
+
   it("takes the report as a string of JSON", () => {
     expect(parseClosingsReport(JSON.stringify(report(HEADINGS, [ROW]))).closings).toHaveLength(1);
   });
