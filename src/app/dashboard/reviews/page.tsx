@@ -198,7 +198,7 @@ export default function ReviewsPage() {
       requests.filter(
         (r) =>
           (r.stage === "blocked" && r.closing_date >= today) ||
-          (r.answer === "yes" && !r.salesforce_synced_at) ||
+          (r.answer && !r.salesforce_synced_at) ||
           (r.last_error && !r.request_sent_at && r.closing_date >= today)
       ),
     [requests, today]
@@ -349,8 +349,8 @@ export default function ReviewsPage() {
                     <td>
                       {r.stage === "blocked"
                         ? `${blockerText(r)}, so no one was asked.`
-                        : r.answer === "yes" && !r.salesforce_synced_at
-                          ? `The yes hasn't reached Salesforce, so the review email won't send (${r.salesforce_sync_error ?? "still trying"}).`
+                        : r.answer && !r.salesforce_synced_at
+                          ? `The ${r.answer} hasn't reached Salesforce${r.answer === "yes" ? ", so the review email won't send" : ""} (${r.salesforce_sync_error ?? "still trying"}).`
                           : `A text failed to send: ${r.last_error}`}
                     </td>
                   </tr>

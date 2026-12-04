@@ -15,6 +15,7 @@ export const GIVE_UP_DAYS_AFTER_CLOSING = 14;
 export interface ReviewRequestRow {
   id: string;
   salesforce_opportunity_id: string;
+  salesforce_account_id: string | null;
   salesforce_contact_id: string | null;
   client_first_name: string | null;
   client_last_name: string | null;

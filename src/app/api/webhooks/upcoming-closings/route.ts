@@ -29,7 +29,7 @@ function splitName(full: string | null): [string | null, string | null] {
  * corrected here, and one that stops being reported is left alone by the
  * review texts (reviews/logic.ts, stillReported).
  *
- * { webhook_secret, closings: [{ opportunity_id, contact_id,
+ * { webhook_secret, closings: [{ opportunity_id, account_id, contact_id,
  *   client_first_name, client_last_name (or client_name), client_phone,
  *   closing_date,
  *   lead_source, personal_network, owner_id, owner_name }] }
@@ -97,6 +97,7 @@ export async function POST(request: NextRequest) {
 
       rows.set(opportunityId, {
         salesforce_opportunity_id: opportunityId,
+        salesforce_account_id: text(entry.account_id),
         salesforce_contact_id: text(entry.contact_id),
         client_first_name: text(entry.client_first_name) ?? splitFirst,
         client_last_name: text(entry.client_last_name) ?? splitLast,

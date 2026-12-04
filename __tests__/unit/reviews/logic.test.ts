@@ -27,6 +27,7 @@ function row(over: Partial<ReviewRequestRow> = {}): ReviewRequestRow {
   return {
     id: "r1",
     salesforce_opportunity_id: "006A",
+    salesforce_account_id: "001A",
     salesforce_contact_id: "003A",
     client_first_name: "Pat",
     client_last_name: "Lee",
