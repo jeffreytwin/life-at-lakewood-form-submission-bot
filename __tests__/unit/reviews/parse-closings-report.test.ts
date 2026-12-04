@@ -81,6 +81,33 @@ describe("parseClosingsReport", () => {
     expect(closings[0].client_phone).toBeNull();
   });
 
+  it("reads the owner from the heading of a report grouped by owner", () => {
+    const keep = [0, 1, 2, 3, 4, 5, 7, 8];
+    const grouped = {
+      ...report(keep.map((i) => HEADINGS[i]), [keep.map((i) => ROW[i])], "1!T"),
+      groupingsDown: {
+        groupings: [
+          { key: "0", label: "Jo Park", value: "005Hs000009ZzZzIAF" },
+          { key: "1", label: "Sam Rivera", value: OWNER },
+        ],
+      },
+    };
+    grouped.reportMetadata = { ...grouped.reportMetadata, groupingsDown: [{ name: "OWNER" }] } as never;
+    grouped.reportExtendedMetadata = {
+      ...grouped.reportExtendedMetadata,
+      groupingColumnInfo: { OWNER: { label: "Opportunity Owner" } },
+    } as never;
+    const { closings, missing } = parseClosingsReport(grouped);
+    expect(missing).toEqual([]);
+    expect(closings).toHaveLength(1);
+    expect(closings[0]).toMatchObject({
+      opportunity_id: OPP,
+      owner_id: OWNER,
+      owner_name: "Sam Rivera",
+      client_first_name: "Pat",
+    });
+  });
+
   it("takes the report as a string of JSON", () => {
     expect(parseClosingsReport(JSON.stringify(report(HEADINGS, [ROW]))).closings).toHaveLength(1);
   });

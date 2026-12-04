@@ -3,7 +3,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { isEligible, matchLocation, parseBool, parseClosingDate } from "@/lib/reviews/logic";
+import {
+  GIVE_UP_DAYS_AFTER_CLOSING,
+  daysBetween,
+  etDate,
+  isEligible,
+  matchLocation,
+  parseBool,
+  parseClosingDate,
+} from "@/lib/reviews/logic";
 import { loadLocationsAndAgents } from "@/lib/reviews/run";
 import { parseClosingsReport } from "@/lib/reviews/parse-closings-report";
 
@@ -44,6 +52,10 @@ function splitName(full: string | null): [string | null, string | null] {
  *
  * Or, in place of `closings`, `report`: the Salesforce report exactly as
  * its Analytics API returns it, run with details (parse-closings-report.ts).
+ *
+ * The report may reach back as far as it likes (the commission schedule
+ * covers the fiscal year): a closing new to the Hub that is already too old
+ * to ask about is left out, not listed as one nobody answered.
  *
  * `closings` may be a JSON string (a Zapier Code step), and a single
  * closing may be sent flat without the array. Closings that are not ours to
@@ -171,6 +183,8 @@ export async function POST(request: NextRequest) {
     let added = 0;
     let updated = 0;
     let repeatClients = 0;
+    let tooOld = 0;
+    const today = etDate(new Date());
     for (const [id, row] of rows) {
       if (known.has(id)) {
         const { error } = await supabase
@@ -184,6 +198,8 @@ export async function POST(request: NextRequest) {
         askedAccounts.has(row.salesforce_account_id as string)
       ) {
         repeatClients++;
+      } else if (daysBetween(row.closing_date as string, today) > GIVE_UP_DAYS_AFTER_CLOSING) {
+        tooOld++;
       } else {
         const { error } = await supabase
           .from("review_requests")
@@ -198,9 +214,10 @@ export async function POST(request: NextRequest) {
       updated,
       ignored,
       repeatClients,
+      tooOld,
       skipped: skipped.length,
     });
-    return NextResponse.json({ success: true, added, updated, ignored, repeat_clients: repeatClients, skipped });
+    return NextResponse.json({ success: true, added, updated, ignored, repeat_clients: repeatClients, too_old: tooOld, skipped });
   } catch (error) {
     logger.error("Upcoming closings webhook failed", { error: describeError(error) });
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
