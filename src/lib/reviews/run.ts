@@ -245,6 +245,22 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
       if (step !== "send_request" && !base) {
         throw new Error("The Hub's address is not set (HUB_URL), so there is no link to send");
       }
+      // Two closings for one client at once: only the first is asked about,
+      // and the other is dropped (the intake won't take it back).
+      if (step === "ask" && row.salesforce_account_id) {
+        const { data: before, error: beforeError } = await supabase
+          .from("review_requests")
+          .select("id")
+          .eq("salesforce_account_id", row.salesforce_account_id)
+          .not("asked_at", "is", null)
+          .neq("id", row.id)
+          .limit(1);
+        if (beforeError) throw beforeError;
+        if (before && before.length > 0) {
+          await supabase.from("review_requests").delete().eq("id", row.id);
+          continue;
+        }
+      }
       if (!(await claim(row.id, column))) continue;
     } catch (claimError) {
       summary.failed++;
