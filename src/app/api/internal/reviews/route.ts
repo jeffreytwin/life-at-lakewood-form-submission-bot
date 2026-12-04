@@ -12,6 +12,7 @@ import {
   stageOf,
   type ReviewRequestRow,
 } from "@/lib/reviews/logic";
+import { googleConnected, loadReputation } from "@/lib/reviews/reputation";
 import { contextFor, getReviewSettings, loadFollowUps, loadLocationsAndAgents } from "@/lib/reviews/run";
 
 export const dynamic = "force-dynamic";
@@ -29,9 +30,10 @@ const HISTORY_DAYS = 180;
 export async function GET() {
   try {
     const since = etDate(new Date(Date.now() - HISTORY_DAYS * 86_400_000));
-    const [settings, people, requests] = await Promise.all([
+    const [settings, people, reputation, requests] = await Promise.all([
       getReviewSettings(),
       loadLocationsAndAgents(),
+      loadReputation(),
       supabase
         .from("review_requests")
         .select("*")
@@ -68,6 +70,8 @@ export async function GET() {
         phone: DEFAULT_PHONE_TEXT,
       },
       locations: people.locations,
+      reputation,
+      google_connected: googleConnected(),
       requests: rows,
     });
   } catch (error) {
