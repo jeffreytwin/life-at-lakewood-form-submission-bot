@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { onLeadEvent } from "@/lib/lead-events";
 
 type Stage =
   | "blocked"
@@ -162,6 +163,15 @@ export default function ReviewsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // An answer the character just celebrated shows up in the tables too.
+  useEffect(
+    () =>
+      onLeadEvent((event) => {
+        if (event.type === "review_yes" || event.type === "review_no") load();
+      }),
+    [load]
+  );
 
   async function patch(url: string, body: unknown, key: string) {
     setSaving(key);
