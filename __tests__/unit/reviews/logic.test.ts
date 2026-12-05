@@ -11,6 +11,7 @@ import {
   canGoManual,
   tallyFollowUps,
   isEligible,
+  inLocationOrder,
   looksAutomated,
   matchLocation,
   nextStep,
@@ -116,6 +117,30 @@ describe("matchLocation", () => {
   it("matches nothing rather than falling back to another location", () => {
     expect(matchLocation("Life At Parrish", locations)).toBeNull();
     expect(matchLocation(null, locations)).toBeNull();
+  });
+});
+
+describe("inLocationOrder", () => {
+  const names = (list: { name: string }[]) => list.map((l) => l.name);
+  it("puts the locations in the order the Reviews pages show them", () => {
+    const byName = [
+      { name: "Life At Lakewood" },
+      { name: "Life At Parrish" },
+      { name: "Life At Sarasota" },
+      { name: "Life in Longboat Key" },
+      { name: "Life in Wellen Park" },
+    ];
+    expect(names(inLocationOrder(byName))).toEqual([
+      "Life At Lakewood",
+      "Life in Wellen Park",
+      "Life At Parrish",
+      "Life in Longboat Key",
+      "Life At Sarasota",
+    ]);
+  });
+  it("puts a location it doesn't know after the rest, by name", () => {
+    const list = [{ name: "Life in Venice" }, { name: "Life At Sarasota" }, { name: "Life At Bradenton" }];
+    expect(names(inLocationOrder(list))).toEqual(["Life At Sarasota", "Life At Bradenton", "Life in Venice"]);
   });
 });
 

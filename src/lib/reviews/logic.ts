@@ -187,6 +187,27 @@ export function matchLocation<T extends { name: string }>(
   return hits[0] ?? null;
 }
 
+/**
+ * The order the locations are shown in on the Reviews pages (Jeff,
+ * 2026-12-05). One not named here follows them, by name.
+ */
+export const LOCATION_ORDER = [
+  "Life At Lakewood",
+  "Life in Wellen Park",
+  "Life At Parrish",
+  "Life in Longboat Key",
+  "Life At Sarasota",
+];
+
+export function inLocationOrder<T extends { name: string }>(locations: T[]): T[] {
+  const places = LOCATION_ORDER.map(squash);
+  const place = (l: T) => {
+    const at = places.indexOf(squash(l.name));
+    return at === -1 ? places.length : at;
+  };
+  return [...locations].sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name));
+}
+
 export function clientName(row: Pick<ReviewRequestRow, "client_first_name" | "client_last_name">): string {
   return `${row.client_first_name ?? ""} ${row.client_last_name ?? ""}`.trim() || "your client";
 }
