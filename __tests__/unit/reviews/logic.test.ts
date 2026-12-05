@@ -11,9 +11,13 @@ import {
   canGoManual,
   tallyFollowUps,
   isEligible,
+  inLocationOrder,
   looksAutomated,
   matchLocation,
   nextStep,
+  pastGivingUp,
+  reminderText,
+  shouldStartOver,
   parseBool,
   parseClosingDate,
   renderTemplate,
@@ -113,6 +117,30 @@ describe("matchLocation", () => {
   it("matches nothing rather than falling back to another location", () => {
     expect(matchLocation("Life At Parrish", locations)).toBeNull();
     expect(matchLocation(null, locations)).toBeNull();
+  });
+});
+
+describe("inLocationOrder", () => {
+  const names = (list: { name: string }[]) => list.map((l) => l.name);
+  it("puts the locations in the order the Reviews pages show them", () => {
+    const byName = [
+      { name: "Life At Lakewood" },
+      { name: "Life At Parrish" },
+      { name: "Life At Sarasota" },
+      { name: "Life in Longboat Key" },
+      { name: "Life in Wellen Park" },
+    ];
+    expect(names(inLocationOrder(byName))).toEqual([
+      "Life At Lakewood",
+      "Life in Wellen Park",
+      "Life At Parrish",
+      "Life in Longboat Key",
+      "Life At Sarasota",
+    ]);
+  });
+  it("puts a location it doesn't know after the rest, by name", () => {
+    const list = [{ name: "Life in Venice" }, { name: "Life At Sarasota" }, { name: "Life At Bradenton" }];
+    expect(names(inLocationOrder(list))).toEqual(["Life At Sarasota", "Life At Bradenton", "Life in Venice"]);
   });
 });
 
@@ -217,6 +245,64 @@ describe("nextStep", () => {
     const old = row({ last_seen_at: noon("2026-12-18") });
     expect(nextStep(old, "2027-01-02", ready)).toBeNull();
   });
+
+  it("still sends a yes its texts when the closing date is corrected to weeks back", () => {
+    // Said yes on the 16th, then the date was corrected to November 20.
+    const corrected = row({
+      closing_date: "2026-11-20",
+      asked_at: noon("2026-12-15"),
+      answer: "yes",
+      answered_at: noon("2026-12-16"),
+      last_seen_at: noon("2026-12-17"),
+    });
+    expect(pastGivingUp(corrected, "2026-12-17")).toBe(false);
+    expect(nextStep(corrected, "2026-12-17", ready)).toBe("send_request");
+    expect(stageOf(corrected, "2026-12-17", ready)).toBe("yes_text_due");
+    // Two weeks after the yes, it has had its chance.
+    expect(nextStep(corrected, "2026-12-30", ready)).toBe("send_request");
+    expect(nextStep(corrected, "2026-12-31", ready)).toBeNull();
+    expect(stageOf(corrected, "2026-12-31", ready)).toBe("yes_expired");
+  });
+
+  it("does not stretch the two weeks for a closing nobody answered", () => {
+    const silent = row({ closing_date: "2026-11-20", asked_at: noon("2026-12-15") });
+    expect(pastGivingUp(silent, "2026-12-17")).toBe(true);
+    expect(stageOf(silent, "2026-12-17", ready)).toBe("expired");
+  });
+});
+
+describe("shouldStartOver", () => {
+  const asked = { asked_at: noon("2026-12-15") };
+
+  it("forgets an unanswered ask once the closing moves back out of its three days", () => {
+    expect(shouldStartOver(row(asked), "2026-12-28", "2026-12-16")).toBe(true);
+    expect(shouldStartOver(row(asked), "2026-12-20", "2026-12-16")).toBe(true);
+  });
+
+  it("keeps the ask when the date didn't move, moved a little, or moved into the past", () => {
+    expect(shouldStartOver(row(asked), "2026-12-18", "2026-12-16")).toBe(false);
+    expect(shouldStartOver(row(asked), "2026-12-19", "2026-12-16")).toBe(false);
+    expect(shouldStartOver(row(asked), "2026-12-10", "2026-12-16")).toBe(false);
+  });
+
+  it("leaves alone a closing never asked about, answered, or taken manual", () => {
+    expect(shouldStartOver(row(), "2026-12-28", "2026-12-16")).toBe(false);
+    expect(shouldStartOver(row({ ...asked, answer: "yes" }), "2026-12-28", "2026-12-16")).toBe(false);
+    expect(shouldStartOver(row({ ...asked, answer: "no" }), "2026-12-28", "2026-12-16")).toBe(false);
+    expect(
+      shouldStartOver(row({ ...asked, went_manual_at: noon("2026-12-16") }), "2026-12-28", "2026-12-16")
+    ).toBe(false);
+  });
+
+  it("is asked afresh, with all its follow-ups, when the new date nears", () => {
+    // What the intake leaves behind: the new date and no ask on record.
+    const startedOver = row({ closing_date: "2026-12-28", last_seen_at: noon("2026-12-25") });
+    expect(stageOf({ ...startedOver, last_seen_at: noon("2026-12-20") }, "2026-12-20", ready)).toBe(
+      "scheduled"
+    );
+    expect(nextStep({ ...startedOver, last_seen_at: noon("2026-12-24") }, "2026-12-24", ready)).toBeNull();
+    expect(nextStep(startedOver, "2026-12-25", ready)).toBe("ask");
+  });
 });
 
 describe("going manual", () => {
@@ -287,6 +373,13 @@ describe("the question text", () => {
     const text = askText("Sam", row(), "https://hub.example/r/tok");
     expect(text).toContain("Yes: https://hub.example/r/tok?a=yes");
     expect(text).toContain("No: https://hub.example/r/tok?a=no");
+    expect(text.trimEnd().endsWith("The Life At Lakewood Team")).toBe(true);
+  });
+
+  it("names the closing date in the follow-up too, as the Hub now has it", () => {
+    const text = reminderText("Sam", row({ closing_date: "2026-12-21" }), "https://hub.example/r/tok");
+    expect(text).toContain("Did Pat Lee (closing Monday, December 21) have a 5-star experience?");
+    expect(text).toContain("Yes: https://hub.example/r/tok?a=yes");
     expect(text.trimEnd().endsWith("The Life At Lakewood Team")).toBe(true);
   });
 });

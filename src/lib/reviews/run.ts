@@ -323,12 +323,14 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
   summary.enabled = true;
 
   const today = etDate(now);
-  const oldest = new Date(now.getTime() - (GIVE_UP_DAYS_AFTER_CLOSING + 2) * 86_400_000);
+  // Closings recent enough to act on, and any yes given recently enough: a
+  // yes outlasts a closing date corrected to weeks back (pastGivingUp).
+  const oldest = etDate(new Date(now.getTime() - (GIVE_UP_DAYS_AFTER_CLOSING + 2) * 86_400_000));
   const { data, error } = await supabase
     .from("review_requests")
     .select("*")
     .is("request_sent_at", null)
-    .gte("closing_date", etDate(oldest));
+    .or(`closing_date.gte.${oldest},and(answer.eq.yes,answered_at.gte.${oldest})`);
   if (error) throw error;
   const rows = (data ?? []) as ReviewRequestRow[];
   const { locations, agents } = await loadLocationsAndAgents();
@@ -382,6 +384,16 @@ export async function runReviewRequests(now: Date = new Date()): Promise<RunSumm
         followUpId = await recordFollowUp(row.id, "auto", now);
         if (!followUpId) continue;
       } else if (!(await claim(row.id, column))) continue;
+      // A first ask has no follow-ups behind it. One started over after its
+      // closing date moved had its old ones cleared then; this catches any
+      // that slipped in since, so it gets all three again.
+      if (step === "ask") {
+        const { error: staleError } = await supabase
+          .from("review_followups")
+          .delete()
+          .eq("review_request_id", row.id);
+        if (staleError) logger.error("Old review follow-ups not cleared", { id: row.id });
+      }
     } catch (claimError) {
       summary.failed++;
       await supabase

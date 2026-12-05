@@ -14,6 +14,7 @@ type Stage =
   | "no"
   | "yes_before_closing"
   | "yes_text_due"
+  | "yes_expired"
   | "sent"
   | "expired";
 
@@ -208,6 +209,9 @@ function StageBadge({ row, today, enabled }: { row: ReviewRow; today: string; en
       if (row.request_held) return <span className="badge badge-warning">Yes, review texts held</span>;
       if (row.last_error) return <span className="badge badge-warning">Yes, review texts failed</span>;
       return <span className="badge badge-success">Yes, review texts going out</span>;
+    case "yes_expired":
+      // More than two weeks past both the closing and the yes: the run has given up.
+      return <span className="badge badge-muted">Yes, review texts never sent</span>;
     case "sent":
       return (
         <span className="badge badge-success">

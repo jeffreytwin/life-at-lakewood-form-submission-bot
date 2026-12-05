@@ -12,6 +12,8 @@ import {
   matchLocation,
   parseBool,
   parseClosingDate,
+  shouldStartOver,
+  type ReviewRequestRow,
 } from "@/lib/reviews/logic";
 import { getReviewSettings, loadLocationsAndAgents } from "@/lib/reviews/run";
 import { parseClosingsReport } from "@/lib/reviews/parse-closings-report";
@@ -23,6 +25,12 @@ const text = (value: unknown): string | null => {
   const trimmed = String(value).trim();
   return trimmed === "" ? null : trimmed;
 };
+
+/** What the Hub needs to know about a closing it already holds. */
+type HeldClosing = Pick<
+  ReviewRequestRow,
+  "id" | "salesforce_opportunity_id" | "asked_at" | "answer" | "went_manual_at"
+>;
 
 /** "Pat Lee" → ["Pat", "Lee"], for a report that only has the full name. */
 function splitName(full: string | null): [string | null, string | null] {
@@ -38,6 +46,12 @@ function splitName(full: string | null): [string | null, string | null] {
  * a day. Every send is the whole picture: a closing whose date moved is
  * corrected here, and one that stops being reported is left alone by the
  * review texts (reviews/logic.ts, stillReported).
+ *
+ * Agents correct a wrong closing date when the first text shows it to them
+ * (Jeff, 2026-12-05). If the agent hasn't answered and the new date is more
+ * than three days out, the ask and its follow-ups are forgotten, so they
+ * are asked afresh with the right date when the real closing nears
+ * (shouldStartOver). An answer already given stands and follows the date.
  *
  * { webhook_secret, closings: [{ opportunity_id, account_id, contact_id,
  *   client_first_name, client_last_name (or client_name), client_phone,
@@ -183,14 +197,14 @@ export async function POST(request: NextRequest) {
     }
 
     const ids = [...rows.keys()];
-    const known = new Set<string>();
+    const known = new Map<string, HeldClosing>();
     if (ids.length > 0) {
       const { data, error } = await supabase
         .from("review_requests")
-        .select("salesforce_opportunity_id")
+        .select("id, salesforce_opportunity_id, asked_at, answer, went_manual_at")
         .in("salesforce_opportunity_id", ids);
       if (error) throw error;
-      for (const r of data ?? []) known.add(r.salesforce_opportunity_id as string);
+      for (const r of (data ?? []) as HeldClosing[]) known.set(r.salesforce_opportunity_id, r);
     }
 
     // Accounts the Hub has already asked about, through another closing.
@@ -213,14 +227,41 @@ export async function POST(request: NextRequest) {
     let updated = 0;
     let repeatClients = 0;
     let tooOld = 0;
+    let startedOver = 0;
     const today = etDate(new Date());
     for (const [id, row] of rows) {
-      if (known.has(id)) {
-        const { error } = await supabase
-          .from("review_requests")
-          .update(row)
-          .eq("salesforce_opportunity_id", id);
-        if (error) throw error;
+      const held = known.get(id);
+      if (held) {
+        // An unanswered ask whose closing moved back out of its three days
+        // is forgotten, follow-ups and all, so the agent is asked afresh
+        // with the right date. The follow-ups go first: if the rest fails,
+        // the next report starts it over again.
+        let startOver = shouldStartOver(held, row.closing_date as string, today);
+        if (startOver) {
+          const { error: followUpError } = await supabase
+            .from("review_followups")
+            .delete()
+            .eq("review_request_id", held.id);
+          if (followUpError) throw followUpError;
+          const { data: reset, error } = await supabase
+            .from("review_requests")
+            .update({ ...row, asked_at: null, last_error: null })
+            .eq("id", held.id)
+            .is("answer", null)
+            .is("went_manual_at", null)
+            .select("id");
+          if (error) throw error;
+          // Answered or taken manual in the meantime: it keeps its ask.
+          startOver = (reset ?? []).length > 0;
+          if (startOver) startedOver++;
+        }
+        if (!startOver) {
+          const { error } = await supabase
+            .from("review_requests")
+            .update(row)
+            .eq("salesforce_opportunity_id", id);
+          if (error) throw error;
+        }
         updated++;
       } else if (
         askedInSalesforce.has(id) ||
@@ -241,6 +282,7 @@ export async function POST(request: NextRequest) {
     logger.info("Upcoming closings synced", {
       added,
       updated,
+      startedOver,
       ignored,
       repeatClients,
       tooOld,
@@ -251,6 +293,7 @@ export async function POST(request: NextRequest) {
       success: true,
       added,
       updated,
+      started_over: startedOver,
       ignored,
       repeat_clients: repeatClients,
       too_old: tooOld,
