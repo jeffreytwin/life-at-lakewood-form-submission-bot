@@ -39,6 +39,8 @@ interface ReviewRow {
   follow_ups: { auto: number; manual: number; lastAt: string | null; lastKind: "auto" | "manual" | null };
   can_follow_up: boolean;
   can_go_manual: boolean;
+  /** A yes whose day-after texts are held: Salesforce stopped listing the closing before it closed. */
+  request_held: boolean;
   went_manual_at: string | null;
 }
 
@@ -202,9 +204,16 @@ function StageBadge({ row, today, enabled }: { row: ReviewRow; today: string; en
     case "yes_before_closing":
       return <span className="badge badge-success">Yes</span>;
     case "yes_text_due":
-      return <span className="badge badge-success">Yes, text going out</span>;
+      // Due is not sent: a held or failed one says so, and Needs attention says why.
+      if (row.request_held) return <span className="badge badge-warning">Yes, review texts held</span>;
+      if (row.last_error) return <span className="badge badge-warning">Yes, review texts failed</span>;
+      return <span className="badge badge-success">Yes, review texts going out</span>;
     case "sent":
-      return <span className="badge badge-success">Yes, review text sent</span>;
+      return (
+        <span className="badge badge-success">
+          Yes, review texts sent{row.request_sent_at ? ` ${shortDateET(row.request_sent_at)}` : ""}
+        </span>
+      );
     case "expired":
       return <span className="badge badge-muted">Never answered</span>;
   }
@@ -326,9 +335,11 @@ export default function ReviewsPage() {
     () =>
       requests.filter(
         (r) =>
-          (r.stage === "blocked" && r.closing_date >= today) ||
+          // A closing gone by only still matters when a yes is owed its texts.
+          (r.stage === "blocked" && (r.closing_date >= today || r.answer === "yes")) ||
           (r.answer && !r.salesforce_synced_at) ||
-          (r.last_error && !r.request_sent_at && r.closing_date >= today)
+          r.request_held ||
+          (r.last_error && !r.request_sent_at && (r.closing_date >= today || r.answer === "yes"))
       ),
     [requests, today]
   );
@@ -557,8 +568,12 @@ export default function ReviewsPage() {
                     <td>{r.agent_name ?? "Unknown"}</td>
                     <td>
                       {r.stage === "blocked"
-                        ? `${blockerText(r)}, so no one was asked.`
-                        : r.answer && !r.salesforce_synced_at
+                        ? r.answer === "yes"
+                          ? `${blockerText(r)}, so the review texts can't go to the agent.`
+                          : `${blockerText(r)}, so no one was asked.`
+                        : r.request_held
+                          ? "The agent said yes, but this closing dropped off the Salesforce report before it closed, so the review texts are held."
+                          : r.answer && !r.salesforce_synced_at
                           ? `The ${r.answer} hasn't reached Salesforce${r.answer === "yes" ? ", so the review email won't send" : ""} (${r.salesforce_sync_error ?? "still trying"}).`
                           : `A text failed to send: ${r.last_error}`}
                     </td>

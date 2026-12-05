@@ -11,6 +11,7 @@ import {
   canGoManual,
   etDate,
   stageOf,
+  stillReported,
   type ReviewRequestRow,
 } from "@/lib/reviews/logic";
 import { googleConnected, loadReputation } from "@/lib/reviews/reputation";
@@ -48,6 +49,7 @@ export async function GET() {
     const followUps = await loadFollowUps(all.filter((r) => r.asked_at).map((r) => r.id));
     const rows = all.map((row) => {
       const ctx = contextFor(row, people.locations, people.agents);
+      const stage = stageOf(row, today, ctx);
       // The token is the agent's key to answer; the page has no use for it.
       const { token: _token, ...rest } = row;
       void _token;
@@ -55,7 +57,10 @@ export async function GET() {
         ...rest,
         agent_name: ctx.agent?.name ?? row.salesforce_owner_name,
         location_name: ctx.location?.name ?? null,
-        stage: stageOf(row, today, ctx),
+        stage,
+        // The run won't text a yes whose closing Salesforce stopped listing
+        // before it closed; the page has to say so rather than "going out".
+        request_held: stage === "yes_text_due" && !stillReported(row, today),
         blocker: blockerFor(row, ctx),
         follow_ups: followUps.get(row.id) ?? NO_FOLLOW_UPS,
         can_follow_up: canFollowUp(row, ctx),
