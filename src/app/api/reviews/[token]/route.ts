@@ -58,6 +58,9 @@ export async function POST(
         // A changed answer has to be told to Salesforce again.
         salesforce_synced_at: null,
         salesforce_sync_error: null,
+        // An answer from a text sent before the closing date moved and the
+        // ask was started over: the agent was asked, and isn't asked again.
+        ...(row.asked_at ? {} : { asked_at: answeredAt }),
       })
       .eq("id", row.id);
     update = row.answer === null ? update.is("answer", null) : update.eq("answer", row.answer);

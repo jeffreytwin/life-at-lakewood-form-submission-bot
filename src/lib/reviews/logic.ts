@@ -9,7 +9,10 @@
  */
 
 export const ASK_DAYS_BEFORE_CLOSING = 3;
-/** A closing first heard of this long after it happened is too old to ask about. */
+/**
+ * A closing first heard of this long after it happened is too old to ask
+ * about, and one this long gone gets no more texts (pastGivingUp).
+ */
 export const GIVE_UP_DAYS_AFTER_CLOSING = 14;
 /** How many times an unanswered question is followed up on its own, one a day. */
 export const MAX_AUTO_FOLLOW_UPS = 3;
@@ -232,6 +235,41 @@ export function stillReported(row: Pick<ReviewRequestRow, "closing_date" | "last
   return daysBetween(seen, mustBeSeenBy) <= 1;
 }
 
+/**
+ * Whether an ask already sent should be forgotten, given the closing date
+ * the report now carries: the agent hasn't answered and the closing is more
+ * than three days out again, which only a moved date does. Agents correct a
+ * wrong closing date when the first text shows it to them (Jeff, 2026-12-05);
+ * starting over gets them a fresh question naming the right date, and all
+ * its follow-ups, when the real closing nears. An answer already given
+ * stands, and a closing the frontlines team took manual stays with them.
+ */
+export function shouldStartOver(
+  row: Pick<ReviewRequestRow, "asked_at" | "answer" | "went_manual_at">,
+  closingDate: string,
+  today: string
+): boolean {
+  if (!row.asked_at || row.answer || row.went_manual_at) return false;
+  return daysBetween(today, closingDate) > ASK_DAYS_BEFORE_CLOSING;
+}
+
+/**
+ * Whether a closing is too long gone to text anyone about. A yes counts
+ * from the day it was given when that is the later of the two: an agent who
+ * says yes and then corrects the closing date to weeks back is still owed
+ * the review texts.
+ */
+export function pastGivingUp(
+  row: Pick<ReviewRequestRow, "closing_date" | "answer" | "answered_at">,
+  today: string
+): boolean {
+  let from = row.closing_date;
+  if (row.answer === "yes" && row.answered_at && etDate(row.answered_at) > from) {
+    from = etDate(row.answered_at);
+  }
+  return daysBetween(from, today) > GIVE_UP_DAYS_AFTER_CLOSING;
+}
+
 export type Step = "ask" | "remind" | "send_request" | null;
 
 /**
@@ -241,6 +279,7 @@ export type Step = "ask" | "remind" | "send_request" | null;
  *    follow-up sent by hand counts as that day's), three in all, and none
  *    once the closing has been taken manual.
  *  - send_request: answered yes and the closing was yesterday or earlier.
+ * Nothing is due once the closing is too long gone (pastGivingUp).
  */
 export function nextStep(
   row: ReviewRequestRow,
@@ -253,7 +292,7 @@ export function nextStep(
   if (!stillReported(row, today)) return null;
 
   const daysToClosing = daysBetween(today, row.closing_date);
-  if (daysToClosing < -GIVE_UP_DAYS_AFTER_CLOSING) return null;
+  if (pastGivingUp(row, today)) return null;
 
   if (row.answer === "yes") return daysToClosing <= -1 ? "send_request" : null;
 
@@ -293,6 +332,7 @@ export type Stage =
   | "no"
   | "yes_before_closing"
   | "yes_text_due"
+  | "yes_expired"
   | "sent"
   | "expired";
 
@@ -302,6 +342,8 @@ export function stageOf(row: ReviewRequestRow, today: string, ctx: RowContext): 
   if (row.answer === "no") return "no";
   const daysToClosing = daysBetween(today, row.closing_date);
   if (row.answer === "yes") {
+    // The run has given up on it, so the page can't say the texts are coming.
+    if (pastGivingUp(row, today)) return "yes_expired";
     if (blockerFor(row, ctx)) return "blocked";
     return daysToClosing <= -1 ? "yes_text_due" : "yes_before_closing";
   }
@@ -367,10 +409,15 @@ export function askText(agentFirst: string, row: ReviewRequestRow, link: string)
   );
 }
 
+/**
+ * The follow-up names the closing date too, so an agent who corrected it by
+ * a day or two sees the Hub has the new one.
+ */
 export function reminderText(agentFirst: string, row: ReviewRequestRow, link: string): string {
   return (
     `Hey ${agentFirst}, quick reminder!\n\n` +
-    `Did ${clientName(row)} have a 5-star experience? Just tap one:\n\n${answerLinks(link)}`
+    `Did ${clientName(row)} (closing ${friendlyDate(row.closing_date)}) have a 5-star experience? ` +
+    `Just tap one:\n\n${answerLinks(link)}`
   );
 }
 
