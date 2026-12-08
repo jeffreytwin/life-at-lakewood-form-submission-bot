@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { homesOfPlan, standInPlan, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
+import { homesOfPlan, keptForTheirHomes, standInPlan, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
 import { linkQuickMoveIns } from "@/lib/floorplans/quick-move-ins";
 import type { NormalizedPlan } from "@/lib/floorplans/types";
 
@@ -147,5 +147,98 @@ describe("a stand-in's description is the home it was made from, whichever home 
     expect(standInPlan(rule, [own, source])!.description).toBe(source.description);
     // The source home has none: the richest home's.
     expect(standInPlan(rule, [{ ...source, description: null }, own])!.description).toBe(own.description);
+  });
+});
+
+describe("a plan the builder stopped listing, kept for its homes (Windward's White Star, Jeff 2026-12-08)", () => {
+  const whiteStar: Partial<NormalizedPlan> = {
+    planKey: "white-star",
+    name: "White Star",
+    price: 600_000,
+    priceDisplay: "$600,000",
+    beds: "3",
+    baths: "2",
+    sqft: 2064,
+    quickMoveIn: false,
+    sourceUrl: "https://nealcommunities.com/new-homes/windward/white-star-8/",
+    galleryImages: ["https://img/ws-1.jpg", "https://img/ws-2.jpg"],
+    blueprintImages: ["https://img/ws-plan.jpg"],
+    description: "The White Star.",
+    userEditedFields: ["description"],
+  };
+  const anthirium = home({
+    planKey: "8035-anthirium-loop",
+    name: "8035 Anthirium Loop",
+    price: 657_990,
+    priceDisplay: "$657,990",
+    relatedPlanName: "White Star",
+    galleryImages: ["https://img/home.jpg"],
+  });
+  const dearer = home({ planKey: "8039-anthirium-loop", name: "8039 Anthirium Loop", price: 699_000, priceDisplay: "$699,000", relatedPlanName: "White Star" });
+  const summit = plan({ planKey: "summit", name: "Summit" });
+  const known = new Map<string, Partial<NormalizedPlan> | null>([
+    ["white-star", whiteStar],
+    ["summit", summit],
+    ["8035-anthirium-loop", anthirium],
+  ]);
+
+  it("keeps the plan as the site has it, at its cheapest home's price", () => {
+    const kept = keptForTheirHomes(linkQuickMoveIns([summit, dearer, anthirium]), known);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({
+      planKey: "white-star",
+      name: "White Star",
+      quickMoveIn: false,
+      price: 657_990,
+      priceDisplay: "$657,990",
+      galleryImages: ["https://img/ws-1.jpg", "https://img/ws-2.jpg"],
+      blueprintImages: ["https://img/ws-plan.jpg"],
+      description: "The White Star.",
+      userEditedFields: ["description"],
+      hasQuickMoveIns: true,
+    });
+  });
+
+  it("has its homes tied to it once it is among the run's plans", () => {
+    const run = linkQuickMoveIns([summit, anthirium]);
+    const linked = linkQuickMoveIns([...run, ...keptForTheirHomes(run, known)]);
+    expect(linked.find((p) => p.planKey === "8035-anthirium-loop")).toMatchObject({ relatedPlanKey: "white-star", relatedPlanName: "White Star" });
+    expect(linked.find((p) => p.planKey === "white-star")?.hasQuickMoveIns).toBe(true);
+  });
+
+  it("keeps nothing once the last home is gone, so the plan comes up for removal", () => {
+    expect(keptForTheirHomes(linkQuickMoveIns([summit]), known)).toEqual([]);
+  });
+
+  it("keeps nothing of a plan the builder lists", () => {
+    const run = linkQuickMoveIns([summit, plan({ planKey: "white-star", name: "White Star" }), anthirium]);
+    expect(keptForTheirHomes(run, known)).toEqual([]);
+  });
+
+  it("lets a home follow a plan the builder renamed (Bright Star is Bright Star 2)", () => {
+    const records = new Map<string, Partial<NormalizedPlan> | null>([["bright-star", { planKey: "bright-star", name: "Bright Star", quickMoveIn: false }]]);
+    const run = linkQuickMoveIns([
+      plan({ planKey: "bright-star-2", name: "Bright Star 2" }),
+      home({ planKey: "8361-anthirium-loop", name: "8361 Anthirium Loop", relatedPlanName: "Bright Star" }),
+    ]);
+    expect(run[1].relatedPlanKey).toBe("bright-star-2");
+    expect(keptForTheirHomes(run, records)).toEqual([]);
+  });
+
+  it("finds the plan a home names without its \"Plan\" (Adams' 1970)", () => {
+    const records = new Map<string, Partial<NormalizedPlan> | null>([["plan-1970", { planKey: "plan-1970", name: "Plan 1970", quickMoveIn: false }]]);
+    const run = linkQuickMoveIns([summit, home({ planKey: "7009-166th-place-e", name: "7009 166TH Place E", relatedPlanName: "1970", sqft: 1970 })]);
+    expect(keptForTheirHomes(run, records).map((p) => p.planKey)).toEqual(["plan-1970"]);
+  });
+
+  it("leaves a plan a person asked to build from its homes to its rule", () => {
+    const run = linkQuickMoveIns([summit, anthirium]);
+    expect(keptForTheirHomes(run, known, [{ planKey: "white-star", planName: "White Star", sourcePlanKey: "8035-anthirium-loop" }])).toEqual([]);
+  });
+
+  it("makes no plan of one the site never had, nor of a home's own record", () => {
+    const run = linkQuickMoveIns([summit, home({ planKey: "1-elm", name: "1 Elm St", relatedPlanName: "Aria" }), home({ planKey: "2-elm", name: "2 Elm St", relatedPlanName: "8035 Anthirium Loop" })]);
+    expect(keptForTheirHomes(run, known)).toEqual([]);
+    expect(keptForTheirHomes(run, undefined)).toEqual([]);
   });
 });

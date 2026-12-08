@@ -10,7 +10,7 @@
 // stand-in route call these.
 
 import { normKey, type NormalizedPlan } from "@/lib/floorplans/types";
-import { codeAndName } from "@/lib/floorplans/quick-move-ins";
+import { bareKey, codeAndName } from "@/lib/floorplans/quick-move-ins";
 
 export interface StandInRule {
   /** The floor plan's key: what a real plan of the same name would carry. */
@@ -124,4 +124,83 @@ export function withStandIns(plans: NormalizedPlan[], rules: StandInRule[]): { p
     named.has(p.planKey) ? { ...p, relatedPlanName: named.get(p.planKey), raw: { ...(p.raw ?? {}), relatedPlan: named.get(p.planKey) } } : p
   );
   return { plans: [...withNames, ...standIns], standIns };
+}
+
+/**
+ * A floor plan the site has and the builder has stopped listing stays for
+ * as long as a home built from it is on offer (Jeff, 2026-12-08): quick
+ * move-ins only show under their floor plan, so removing the plan hid its
+ * homes. Neal dropped the White Star and the Meadow Brook from Windward
+ * with a home of each still for sale, Richmond American the Tourmaline,
+ * the Palm and the Fraser from Estates at Rivers Edge with four, and each
+ * removal went through the queue with nothing to say so; eleven homes on
+ * the sites were listed under no plan at all.
+ *
+ * The plan is kept as the site has it, pictures and words and all, at the
+ * lowest of its homes' prices: nobody asked for it to be built again from
+ * a home, only for it not to leave. It needs no rule (a rule's plan is
+ * `rules`' business, above) and nothing remembered: the run that finds
+ * the last home gone reads no home naming it, and the plan comes up for
+ * removal as before. Only a home the run tied to no plan keeps one: a
+ * home whose plan the builder renamed, and that linkQuickMoveIns found
+ * under the new name, follows it there.
+ *
+ * `known` is the connection's records by plan key (preparePlans). Returns
+ * the kept plans, to be added to the run's and linked. Pure.
+ */
+export function keptForTheirHomes(
+  plans: NormalizedPlan[],
+  known: Map<string, Partial<NormalizedPlan> | null> | undefined,
+  rules: StandInRule[] = []
+): NormalizedPlan[] {
+  if (!known?.size) return [];
+  const listed = new Set(plans.filter((p) => !p.quickMoveIn).map((p) => p.planKey));
+  const ruled = new Set(rules.flatMap((r) => [r.planKey, r.sourcePlanKey]));
+  // A plan's record by its name without "The" or "Plan" as well: Adams' homes say "1970" of "Plan 1970".
+  const byBare = new Map<string, string | null>();
+  for (const [key, rec] of known) {
+    if (!rec || rec.quickMoveIn) continue;
+    const bare = bareKey(text(rec.name));
+    if (bare) byBare.set(bare, byBare.has(bare) && byBare.get(bare) !== key ? null : key);
+  }
+  const homesOf = new Map<string, NormalizedPlan[]>();
+  for (const home of plans) {
+    if (!home.quickMoveIn || home.relatedPlanKey || ruled.has(home.planKey)) continue;
+    const named = relatedNameOf(home);
+    if (!named) continue;
+    const names = [named, codeAndName(named)?.name ?? ""].filter(Boolean);
+    const key =
+      names.map((n) => normKey(n)).find((k) => known.get(k) && !known.get(k)?.quickMoveIn) ??
+      names.map((n) => byBare.get(bareKey(n))).find(Boolean);
+    if (!key || listed.has(key) || ruled.has(key)) continue;
+    homesOf.set(key, [...(homesOf.get(key) ?? []), home]);
+  }
+  const kept: NormalizedPlan[] = [];
+  for (const [key, homes] of homesOf) {
+    const record = known.get(key);
+    if (!record || !text(record.name)) continue;
+    const cheapest = homes.filter((h) => priceOf(h) !== null).sort((a, b) => priceOf(a)! - priceOf(b)!)[0] ?? null;
+    kept.push({
+      ...(record as NormalizedPlan),
+      planKey: key,
+      name: text(record.name),
+      // The site's price for it until now, where no home of it is priced.
+      price: cheapest ? priceOf(cheapest) : (record.price ?? null),
+      priceDisplay: cheapest ? (cheapest.priceDisplay ?? null) : (record.priceDisplay ?? null),
+      beds: record.beds ?? "",
+      baths: record.baths ?? "",
+      sqft: record.sqft ?? null,
+      garages: record.garages ?? null,
+      homeType: record.homeType ?? null,
+      quickMoveIn: false,
+      comingSoon: false,
+      sourceUrl: record.sourceUrl ?? null,
+      galleryImages: record.galleryImages ?? [],
+      blueprintImages: record.blueprintImages ?? [],
+      hasQuickMoveIns: true,
+      relatedPlanKey: null,
+      relatedPlanName: null,
+    });
+  }
+  return kept;
 }

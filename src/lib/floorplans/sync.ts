@@ -51,7 +51,7 @@ import { builderDefaults, standardizePlan, withFiledPlanKeys, withPlanNamePrefix
 import { NAMED_PICTURE_BUILDERS, withoutBadges, withoutBanners, withoutOtherPlansPictures } from "@/lib/floorplans/stray-pictures";
 import { withoutSoldHomes } from "@/lib/floorplans/sold-homes";
 import { SERIES_BUILDERS, withSeriesLabels } from "@/lib/floorplans/series-labels";
-import { homesOfPlan, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
+import { homesOfPlan, keptForTheirHomes, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
 import { fetchOrRender, planPageCandidates, withPlanPageDescription } from "@/lib/floorplans/stand-in-pages";
 import { heldUntilPriced, rejectionStillApplies } from "@/lib/floorplans/approval";
 import { neutralizeDescriptions, withDescriptions } from "@/lib/floorplans/description";
@@ -709,6 +709,14 @@ export async function preparePlans(
     );
     const standInKeys = new Set(filled.map((p) => p.planKey));
     plans = link(withLinksAsRead([...standIns.plans.filter((p) => !standInKeys.has(p.planKey)), ...filled], asRead));
+  }
+  // And a plan the site has, that the builder has stopped listing with a
+  // home of it still on offer, stays as it is at that home's price: its
+  // homes show nowhere without it (stand-ins.ts, keptForTheirHomes).
+  const kept = keptForTheirHomes(plans, opts.known, rules);
+  if (kept.length) {
+    logger.info("Plans the builder no longer lists kept for their homes", { builder: builder.name, community: community.name, keys: kept.map((p) => p.planKey) });
+    plans = link(withLinksAsRead([...plans, ...kept], asRead));
   }
   // Every plan named the builder's way, its homes' base plans with it
   // (standardize.ts, withPlanNamePrefix): Adams' "1970" is "Plan 1970".
