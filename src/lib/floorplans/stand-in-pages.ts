@@ -3,7 +3,9 @@
 // current Adams Homes model home…", though the builder keeps a page for
 // the plan itself with the plan's own words (Adams' 2200, Jeff 2026-09-28).
 // Where that page can be found, its description is the plan's; where it
-// cannot, or the page has none, the home's stands.
+// cannot, or the page has none, the home's stands. And where the page
+// shows more pictures of the plan than the home does, they are the plan's
+// (withPlanPagePictures).
 //
 // The page is found two ways, and a guess is only taken once it reads:
 //   - the way the builder files the plans it does list: Adams keeps its
@@ -128,7 +130,28 @@ export function fetchOrRender(deadline: number): PageReader {
 }
 
 /** The builder's text for a plan from its own page: null where the page gives none, or only a spec line. */
-type PageText = { url: string; description: string | null };
+type PageText = { url: string; description: string | null; page: NormalizedPlan };
+
+/**
+ * A stand-in plan with what its own page shows of it beyond the words:
+ * the page's pictures where it has more of them than the home the plan
+ * was built from, and its drawings and tour where the home gave none.
+ * Richmond American's Fraser at Estates at Rivers Edge came back to the
+ * queue with the one rendering its home's page shows, though the plan's
+ * own page has thirteen interiors and a video (Jeff, 2026-12-08). A page
+ * with no more than the home has leaves the plan as it was: its Palm's
+ * page shows the same single rendering. Pure; exported for tests.
+ */
+export function withPlanPagePictures(standIn: NormalizedPlan, page: NormalizedPlan): NormalizedPlan {
+  const more = page.galleryImages.length > standIn.galleryImages.length;
+  return {
+    ...standIn,
+    ...(more ? { galleryImages: page.galleryImages, galleryMeta: page.galleryMeta } : {}),
+    blueprintImages: standIn.blueprintImages.length ? standIn.blueprintImages : page.blueprintImages,
+    virtualTourUrl: standIn.virtualTourUrl ?? page.virtualTourUrl ?? null,
+    virtualTourImage: standIn.virtualTourUrl ? standIn.virtualTourImage : (standIn.virtualTourImage ?? page.virtualTourImage ?? null),
+  };
+}
 
 /**
  * A stand-in plan with its own page's description, where one of the
@@ -146,13 +169,14 @@ export async function withPlanPageDescription(
   let text: PageText | null = null;
   let missing = 0;
   for (const url of candidates) {
-    const asked: NormalizedPlan = { ...standIn, sourceUrl: url, description: null };
+    // Asked bare, so that what comes back is the page's own: a reading adds to the pictures it is handed.
+    const asked: NormalizedPlan = { ...standIn, sourceUrl: url, description: null, galleryImages: [], galleryMeta: {}, blueprintImages: [], virtualTourUrl: null, virtualTourImage: null };
     try {
       const page = await readPlanPageWithClaude(asked, onlyThatPage(read));
       // A page too thin to read gives the plan back as it was asked.
       if (page === asked) continue;
       const said = page.description?.trim() || null;
-      text = { url, description: said && !looksLikeSpecList(said) ? said : null };
+      text = { url, description: said && !looksLikeSpecList(said) ? said : null, page };
       break;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -165,9 +189,11 @@ export async function withPlanPageDescription(
     if (missing === candidates.length) return standIn;
     return { ...standIn, pageUnread: true };
   }
-  if (!text.description) return { ...standIn, raw: { ...(standIn.raw ?? {}), planPageUrl: text.url, descriptionFrom: "home" } };
+  // The page's pictures with its words, where it shows more of the plan than the home does.
+  const pictured = withPlanPagePictures(standIn, text.page);
+  if (!text.description) return { ...pictured, raw: { ...(standIn.raw ?? {}), planPageUrl: text.url, descriptionFrom: "home" } };
   // The home's wording before it was reworded is the home's, not the plan's (diff.ts, builderText).
   const { descriptionOriginal: _original, descriptionGenerated: _generated, ...raw } = standIn.raw ?? {};
   void _original; void _generated;
-  return { ...standIn, description: text.description, raw: { ...raw, planPageUrl: text.url, descriptionFrom: "plan-page" } };
+  return { ...pictured, description: text.description, raw: { ...raw, planPageUrl: text.url, descriptionFrom: "plan-page" } };
 }
