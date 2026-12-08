@@ -345,6 +345,68 @@ table tbody tr:last-child td {
 .badge-muted { background: rgba(139, 143, 163, 0.15); color: var(--text-muted); }
 .badge-purple { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
 
+/* On/off switch (Locations: testing mode). Amber when on, since on is the
+   unusual state someone should notice. */
+.switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.switch:disabled { opacity: 0.6; cursor: default; }
+.switch .switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.switch.on { background: rgba(251, 191, 36, 0.25); border-color: var(--warning); }
+.switch.on .switch-knob { transform: translateX(16px); background: var(--warning); }
+
+/* Shown on every dashboard page while any location is in testing mode. */
+.testing-mode-notice {
+  position: fixed;
+  /* Top centre: the bottom right corner belongs to the routing toggle. */
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: min(520px, calc(100vw - 40px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--warning);
+  background: var(--bg-card);
+  color: var(--text-heading);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+/* Below the phone header rather than over it. */
+@media (max-width: 768px) {
+  .testing-mode-notice { top: 68px; width: max-content; }
+}
+.testing-mode-notice .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex-shrink: 0;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;

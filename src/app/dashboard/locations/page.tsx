@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { Location } from "@/lib/supabase/types";
 import { formatDateET } from "@/lib/shared/format-date";
+import { announceTestingModeChange } from "@/components/TestingModeNotice";
 
 export default function LocationsPage() {
   const [locations, setLocations] = useState<Location[]>([]);
@@ -13,6 +14,7 @@ export default function LocationsPage() {
   const [form, setForm] = useState({ name: "", slug: "", is_active: true });
   const [saving, setSaving] = useState(false);
   const [uploadingPhotoId, setUploadingPhotoId] = useState<string | null>(null);
+  const [testingBusyId, setTestingBusyId] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const photoTargetId = useRef<string | null>(null);
 
@@ -70,6 +72,44 @@ export default function LocationsPage() {
       alert(e instanceof Error ? e.message : "Save failed");
     } finally {
       setSaving(false);
+    }
+  }
+
+  /**
+   * Flip a location's testing mode. Turning it on asks first, because real
+   * form submissions from that site stop reaching agents until it is off.
+   */
+  async function toggleTestingMode(loc: Location) {
+    const turnOn = !loc.testing_mode;
+    if (
+      turnOn &&
+      !confirm(
+        `Turn on testing mode for ${loc.name}?
+
+Form submissions from ${loc.name} will be saved as "Test" and NOT routed. No agent, existing owner or frontlines text is sent until you turn it off.`
+      )
+    ) {
+      return;
+    }
+    setTestingBusyId(loc.id);
+    try {
+      const res = await fetch("/api/internal/locations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: loc.id, testing_mode: turnOn }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setLocations((prev) =>
+        prev.map((l) =>
+          l.id === loc.id ? { ...l, testing_mode: data.testing_mode === true } : l
+        )
+      );
+      announceTestingModeChange();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not change testing mode");
+    } finally {
+      setTestingBusyId(null);
     }
   }
 
@@ -169,6 +209,14 @@ export default function LocationsPage() {
                     <th style={{ width: 80 }}>Photo</th>
                     <th>Status</th>
                     <th>Name</th>
+                    <th>
+                      <span
+                        title="While on, form submissions from this location are saved as Test and not routed. Nobody is texted."
+                        style={{ cursor: "help" }}
+                      >
+                        Testing mode
+                      </span>
+                    </th>
                     <th>Created</th>
                   </tr>
                 </thead>
@@ -212,6 +260,32 @@ export default function LocationsPage() {
                         {loc.is_active ? "Active" : "Inactive"}
                       </td>
                       <td style={{ fontWeight: 600 }}>{loc.name}</td>
+                      <td>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={loc.testing_mode === true}
+                          aria-label={`Testing mode for ${loc.name}`}
+                          className={`switch${loc.testing_mode ? " on" : ""}`}
+                          disabled={testingBusyId === loc.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleTestingMode(loc);
+                          }}
+                        >
+                          <span className="switch-knob" />
+                        </button>
+                        <span
+                          className="text-sm"
+                          style={{
+                            marginLeft: 8,
+                            color: loc.testing_mode ? "var(--warning)" : "var(--text-muted)",
+                            fontWeight: loc.testing_mode ? 600 : 400,
+                          }}
+                        >
+                          {loc.testing_mode ? "On: not routing" : "Off"}
+                        </span>
+                      </td>
                       <td className="text-muted text-sm font-mono">
                         {formatDateET(loc.created_at)}
                       </td>

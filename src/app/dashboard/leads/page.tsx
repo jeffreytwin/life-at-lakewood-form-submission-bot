@@ -66,6 +66,7 @@ const statusBadge: Record<string, string> = {
   failed: "badge-danger",
   manual: "badge-danger",
   bad_data: "badge-purple",
+  test: "badge-muted",
 };
 
 const attemptStatusBadge: Record<string, string> = {
@@ -466,6 +467,7 @@ export default function LeadsPage() {
               <option value="manual">Take Over</option>
               <option value="failed">Failed</option>
               <option value="bad_data">Bad Data</option>
+              <option value="test">Test</option>
             </select>
             <select
               className="form-input"

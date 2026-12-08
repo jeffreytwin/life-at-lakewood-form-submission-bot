@@ -24,7 +24,12 @@ export async function GET(request: NextRequest) {
     const cutoff = days > 0 ? easternDayStart(days) : null;
 
     const results = await Promise.all([
-      supabase.from("leads").select("*", { count: "exact", head: true }),
+      // Test submissions (a location in testing mode) are not form submissions
+      // anyone made for real, so they stay out of the total.
+      supabase
+        .from("leads")
+        .select("*", { count: "exact", head: true })
+        .neq("routing_status", "test"),
       supabase.from("agents").select("*", { count: "exact", head: true }),
       supabase
         .from("agents")

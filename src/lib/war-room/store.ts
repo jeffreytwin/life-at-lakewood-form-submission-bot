@@ -126,13 +126,16 @@ export function easternMidnight(date: string): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) - hours * 3_600_000).toISOString();
 }
 
-/** Form submissions since midnight Eastern, not counting ones marked bad data. */
+/**
+ * Form submissions since midnight Eastern, not counting ones marked bad data
+ * or ones saved as tests while their location was in testing mode.
+ */
 export async function countLeadsToday(today: string): Promise<number> {
   const { count, error } = await supabase
     .from("leads")
     .select("id", { count: "exact", head: true })
     .gte("created_at", easternMidnight(today))
-    .neq("routing_status", "bad_data");
+    .not("routing_status", "in", "(bad_data,test)");
   if (error) throw error;
   return count ?? 0;
 }
