@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { homesOfPlan, keptForTheirHomes, standInPlan, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
+import { homesOfPlan, keptForTheirHomes, standInPlan, withFormerPictures, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
 import { linkQuickMoveIns } from "@/lib/floorplans/quick-move-ins";
 import type { NormalizedPlan } from "@/lib/floorplans/types";
 
@@ -240,5 +240,56 @@ describe("a plan the builder stopped listing, kept for its homes (Windward's Whi
     const run = linkQuickMoveIns([summit, home({ planKey: "1-elm", name: "1 Elm St", relatedPlanName: "Aria" }), home({ planKey: "2-elm", name: "2 Elm St", relatedPlanName: "8035 Anthirium Loop" })]);
     expect(keptForTheirHomes(run, known)).toEqual([]);
     expect(keptForTheirHomes(run, undefined)).toEqual([]);
+  });
+});
+
+describe("a stand-in coming back to the site comes back with what the site last showed of it (Richmond's Fraser, Jeff 2026-12-08)", () => {
+  const ra = (n: number) => `https://www.richmondamerican.com/content/plans/media-${n}.webp`;
+  const rendering = "https://www.richmondamerican.com/content/plans/media-61019.jpg";
+  const fraser = plan({ planKey: "fraser", name: "Fraser", price: 339999, priceDisplay: "$339,999", galleryImages: [rendering], blueprintImages: [], virtualTourUrl: null });
+  const removed: Partial<NormalizedPlan> = {
+    name: "Fraser",
+    price: 310000,
+    description: "The words the site had in October.",
+    galleryImages: [rendering, ra(133098), ra(133099), ra(133101)],
+    galleryMeta: { [ra(133098)]: { kind: "photo", room: "kitchen", caption: "Kitchen of the Fraser floor plan" } },
+    blueprintImages: [],
+    virtualTourUrl: "https://www.youtube.com/watch?v=8R3T-tDhhII",
+  };
+
+  it("takes the removed record's pictures, what was known of them, and its tour", () => {
+    const back = withFormerPictures(fraser, removed);
+    expect(back.galleryImages).toEqual(removed.galleryImages);
+    expect(back.galleryMeta).toEqual(removed.galleryMeta);
+    expect(back.virtualTourUrl).toBe("https://www.youtube.com/watch?v=8R3T-tDhhII");
+  });
+
+  it("keeps the run's price, name and words", () => {
+    const back = withFormerPictures(fraser, removed);
+    expect(back.price).toBe(339999);
+    expect(back.priceDisplay).toBe("$339,999");
+    expect(back.description).toBe(fraser.description);
+  });
+
+  it("leaves a plan the run found as much of as it was: Palm's one rendering", () => {
+    const palm = plan({ planKey: "palm", name: "Palm", galleryImages: [ra(1)], virtualTourUrl: null });
+    expect(withFormerPictures(palm, { galleryImages: [ra(2)], blueprintImages: [], virtualTourUrl: null })).toEqual({ ...palm, blueprintImages: [] });
+  });
+
+  it("keeps the run's pictures and tour where it found more than the site had", () => {
+    const read = { ...fraser, galleryImages: [rendering, ra(1), ra(2), ra(3), ra(4)], virtualTourUrl: "https://www.youtube.com/watch?v=new" };
+    const back = withFormerPictures(read, removed);
+    expect(back.galleryImages).toEqual(read.galleryImages);
+    expect(back.virtualTourUrl).toBe("https://www.youtube.com/watch?v=new");
+  });
+
+  it("takes the site's drawings only where the run has none", () => {
+    const print = "https://www.richmondamerican.com/content/plans/print.png";
+    expect(withFormerPictures(fraser, { ...removed, blueprintImages: [print] }).blueprintImages).toEqual([print]);
+    expect(withFormerPictures({ ...fraser, blueprintImages: ["https://x.example/own.png"] }, { ...removed, blueprintImages: [print] }).blueprintImages).toEqual(["https://x.example/own.png"]);
+  });
+
+  it("is the plan as read where the site never had it", () => {
+    expect(withFormerPictures(fraser, undefined)).toBe(fraser);
   });
 });

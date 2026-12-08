@@ -127,6 +127,36 @@ export function withStandIns(plans: NormalizedPlan[], rules: StandInRule[]): { p
 }
 
 /**
+ * A stand-in plan coming back to the site with what the site last showed
+ * of it, where that is more than the run found: the record the plan had
+ * when it was removed. Richmond American's Fraser at Estates at Rivers
+ * Edge left the site with fourteen pictures and a video, and came back
+ * through the queue, twice, with the one rendering its home's page shows:
+ * a stand-in's own page is read after every other page of the run, and
+ * Richmond's pages, drawn in a browser with a tab to press for each
+ * gallery, had seconds left (Jeff, 2026-12-08: "should have way more
+ * interior pictures"). The pictures are the plan's own, as the builder's
+ * page gave them or a person left them; the price, the specs and the
+ * words stay the run's. Only for a plan the site does not have now: one
+ * it has is compared with its record like any other (diff.ts). Pure.
+ */
+export function withFormerPictures(standIn: NormalizedPlan, former: Partial<NormalizedPlan> | null | undefined): NormalizedPlan {
+  if (!former) return standIn;
+  const pictures = (former.galleryImages ?? []).filter((u) => typeof u === "string" && u);
+  const drawings = (former.blueprintImages ?? []).filter((u) => typeof u === "string" && u);
+  const more = pictures.length > standIn.galleryImages.length;
+  const tour = text(former.virtualTourUrl);
+  return {
+    ...standIn,
+    ...(more ? { galleryImages: pictures, galleryMeta: former.galleryMeta ?? {} } : {}),
+    blueprintImages: standIn.blueprintImages.length ? standIn.blueprintImages : drawings,
+    ...(!standIn.virtualTourUrl && tour
+      ? { virtualTourUrl: tour, virtualTourImage: former.virtualTourImage ?? standIn.virtualTourImage ?? null, tourStated: former.tourStated ?? standIn.tourStated }
+      : {}),
+  };
+}
+
+/**
  * A floor plan the site has and the builder has stopped listing stays for
  * as long as a home built from it is on offer (Jeff, 2026-12-08): quick
  * move-ins only show under their floor plan, so removing the plan hid its
