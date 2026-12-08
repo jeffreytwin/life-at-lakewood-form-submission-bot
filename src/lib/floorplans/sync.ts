@@ -51,7 +51,7 @@ import { builderDefaults, standardizePlan, withFiledPlanKeys, withPlanNamePrefix
 import { NAMED_PICTURE_BUILDERS, withoutBadges, withoutBanners, withoutOtherPlansPictures } from "@/lib/floorplans/stray-pictures";
 import { withoutSoldHomes } from "@/lib/floorplans/sold-homes";
 import { SERIES_BUILDERS, withSeriesLabels } from "@/lib/floorplans/series-labels";
-import { homesOfPlan, keptForTheirHomes, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
+import { homesOfPlan, keptForTheirHomes, withFormerPictures, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
 import { fetchOrRender, planPageCandidates, withPlanPageDescription } from "@/lib/floorplans/stand-in-pages";
 import { heldUntilPriced, rejectionStillApplies } from "@/lib/floorplans/approval";
 import { neutralizeDescriptions, withDescriptions } from "@/lib/floorplans/description";
@@ -615,6 +615,32 @@ export async function loadStandInRules(scope: PlanScopeIds): Promise<StandInRule
 }
 
 /**
+ * The records of plans the site had and has no longer, by plan key: the
+ * latest removed of each (fp_floor_plans keeps a removed plan's row). Not
+ * a home's record. Records that cannot be read cost the pictures, never
+ * the run.
+ */
+export async function loadFormerRecords(scope: PlanScopeIds, planKeys: string[]): Promise<Map<string, Partial<NormalizedPlan>>> {
+  const former = new Map<string, Partial<NormalizedPlan>>();
+  if (!planKeys.length) return former;
+  const { data, error } = await supabase
+    .from("fp_floor_plans")
+    .select("plan_key, record, removed_at")
+    .match(scope)
+    .in("plan_key", planKeys)
+    .order("removed_at", { ascending: false });
+  if (error) {
+    logger.warn("Removed plans' records could not be read", { scope, error: error.message });
+    return former;
+  }
+  for (const row of (data ?? []) as { plan_key: string; record: Partial<NormalizedPlan> | null; removed_at: string | null }[]) {
+    if (!row.removed_at || !row.record || row.record.quickMoveIn || former.has(row.plan_key)) continue;
+    former.set(row.plan_key, row.record);
+  }
+  return former;
+}
+
+/**
  * The most lead pictures one run looks at itself (preparePlans): three
  * requests side by side, fifteen pictures apiece (photo-rooms.ts). A
  * community turned on with more homes than that has the rest looked at by
@@ -707,8 +733,13 @@ export async function preparePlans(
         }
       })
     );
-    const standInKeys = new Set(filled.map((p) => p.planKey));
-    plans = link(withLinksAsRead([...standIns.plans.filter((p) => !standInKeys.has(p.planKey)), ...filled], asRead));
+    // One the site does not have now comes back with what it last showed
+    // of the plan, where the run found less (stand-ins.ts, withFormerPictures).
+    const back = filled.filter((p) => !opts.known?.get(p.planKey)).map((p) => p.planKey);
+    const former = back.length ? await loadFormerRecords({ site_id: site.id, community_id: community.id, builder_id: builder.id }, back) : new Map();
+    const pictured = filled.map((p) => withFormerPictures(p, former.get(p.planKey)));
+    const standInKeys = new Set(pictured.map((p) => p.planKey));
+    plans = link(withLinksAsRead([...standIns.plans.filter((p) => !standInKeys.has(p.planKey)), ...pictured], asRead));
   }
   // And a plan the site has, that the builder has stopped listing with a
   // home of it still on offer, stays as it is at that home's price: its
