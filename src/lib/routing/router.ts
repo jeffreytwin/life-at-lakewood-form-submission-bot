@@ -49,6 +49,12 @@ export async function routeLead(payload: ZapierPayload): Promise<{
     .eq("name", payload.location)
     .single();
 
+  // Testing mode: the location's submissions are recorded and go no further.
+  // Decided here, before anything that texts anyone, the ownership notices
+  // included. "test" is not an active status, so repeat submissions for the
+  // same person never collide with each other or with a real lead.
+  const testingMode = location?.testing_mode === true;
+
   // Stamp whether this lead arrived during quiet hours (immutable snapshot)
   const quietHours = await getQuietHoursSettings();
   const effectiveEnd = getEffectiveQuietHoursEnd(quietHours);
@@ -85,7 +91,7 @@ export async function routeLead(payload: ZapierPayload): Promise<{
       previous_agent_offboarded: payload.previous_agent_offboarded ?? null,
       raw_payload: payload as unknown as Record<string, unknown>,
       arrived_during_quiet_hours: arrivedDuringQuietHours,
-      routing_status: "pending",
+      routing_status: testingMode ? "test" : "pending",
       final_agent_id: null,
     });
   } catch (error) {
@@ -104,10 +110,24 @@ export async function routeLead(payload: ZapierPayload): Promise<{
       location: payload.location,
       form_name: payload.form_name,
       contact_name: `${payload.first_name} ${payload.last_name}`,
+      ...(testingMode
+        ? {
+            routing_decision: "testing_mode",
+            note: "Location is in testing mode: saved, not routed, nobody texted",
+          }
+        : {}),
     },
   });
 
   const locationName = location?.name ?? payload.location;
+
+  if (testingMode) {
+    logger.info("Location is in testing mode — lead saved, not routed", {
+      leadId: lead.id,
+      location: locationName,
+    });
+    return { status: "test", leadId: lead.id };
+  }
 
   // If the checkbox is unchecked, the lead is owned by a non-frontlines agent
   if (!payload.is_master_agent_owned) {

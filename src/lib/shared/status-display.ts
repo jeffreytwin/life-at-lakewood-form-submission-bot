@@ -6,6 +6,7 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "Failed",
   manual: "Manual",
   bad_data: "Bad Data",
+  test: "Test",
 };
 
 export function formatStatus(status: string): string {

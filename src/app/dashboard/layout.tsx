@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import RoutingToggle from "@/components/RoutingToggle";
+import TestingModeNotice from "@/components/TestingModeNotice";
 import StatusSoundMonitor from "@/components/StatusSoundMonitor";
 import PixelFireworks from "@/components/PixelFireworks";
 import EmailDraftSoundMonitor from "@/components/EmailDraftSoundMonitor";
@@ -40,6 +41,7 @@ export default function DashboardLayout({
       <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       <main className="main-content">{children}</main>
       <RoutingToggle />
+      <TestingModeNotice />
       <StatusSoundMonitor />
       <PixelFireworks />
       <EmailDraftSoundMonitor />

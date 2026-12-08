@@ -89,6 +89,11 @@ export interface Location {
   photo_thumb_url: string | null;
   /** The Google review link clients are sent; null until the location has one. */
   review_link?: string | null;
+  /**
+   * While true, this location's form submissions are saved with the status
+   * "test" and go no further: nothing is routed and nobody is texted.
+   */
+  testing_mode?: boolean;
   created_at: string;
 }
 
@@ -210,7 +215,8 @@ export type RoutingStatus =
   | "owned_by_other"
   | "failed"
   | "manual"
-  | "bad_data";
+  | "bad_data"
+  | "test";
 
 export interface RoutingAttempt {
   id: string;
