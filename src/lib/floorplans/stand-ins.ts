@@ -150,7 +150,8 @@ export function withFormerPictures(standIn: NormalizedPlan, former: Partial<Norm
     ...standIn,
     ...(more ? { galleryImages: pictures, galleryMeta: former.galleryMeta ?? {} } : {}),
     blueprintImages: standIn.blueprintImages.length ? standIn.blueprintImages : drawings,
-    ...(!standIn.virtualTourUrl && tour
+    // Not where the plan's page said it has no tour (Richmond's videos, richmond.ts).
+    ...(!standIn.virtualTourUrl && tour && standIn.tourStated !== true
       ? { virtualTourUrl: tour, virtualTourImage: former.virtualTourImage ?? standIn.virtualTourImage ?? null, tourStated: former.tourStated ?? standIn.tourStated }
       : {}),
   };

@@ -293,3 +293,12 @@ describe("a stand-in coming back to the site comes back with what the site last 
     expect(withFormerPictures(fraser, undefined)).toBe(fraser);
   });
 });
+
+describe("a tour the plan's page said it does not have is not brought back with the pictures (Richmond's videos, Jeff 2026-12-08)", () => {
+  it("leaves the tour off", () => {
+    const read = plan({ planKey: "fraser", name: "Fraser", galleryImages: [], virtualTourUrl: null, tourStated: true });
+    const back = withFormerPictures(read, { galleryImages: ["https://x.example/a.jpg"], blueprintImages: [], virtualTourUrl: "https://www.youtube.com/watch?v=8R3T-tDhhII" });
+    expect(back.virtualTourUrl).toBeNull();
+    expect(back.galleryImages).toEqual(["https://x.example/a.jpg"]);
+  });
+});
