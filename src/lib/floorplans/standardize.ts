@@ -333,9 +333,11 @@ const LENNAR_TOUR = /^https?:\/\/hd\.lennar\.com\//i;
  * as its tour (Jeff, 2026-09-25). And 149.photos, which David Weekley links
  * under "Virtual Tour", plays a slideshow of photographs: The Truman at
  * North River Ranch was offered one of a house at Waterset (Jeff,
- * 2026-12-08).
+ * 2026-12-08). displays.obeo.com is the same thing, the gallery played as
+ * a slideshow: The Kimblewick and The Kingsbridge at Vistera of Venice were
+ * each offered one (Jeff, 2026-12-08).
  */
-const NOT_A_TOUR = /(?:^|\/\/|\.)(?:kb-vu\.com|149\.photos)(?:[/:?#]|$)|\.(?:jpe?g|png|webp|avif|gif|svg|pdf)(?:[?#]|$)/i;
+const NOT_A_TOUR = /(?:^|\/\/|\.)(?:kb-vu\.com|149\.photos|displays\.obeo\.com)(?:[/:?#]|$)|\.(?:jpe?g|png|webp|avif|gif|svg|pdf)(?:[?#]|$)/i;
 
 /** The address if it is a tour at all, and nothing if it only says it is. Exported for tests. */
 export function asTour(url: string | null | undefined): string | null {
