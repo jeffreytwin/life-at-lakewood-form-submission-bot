@@ -3,6 +3,8 @@ import type { NormalizedPlan } from "@/lib/floorplans/types";
 
 // Claude's reading of a plan's page, by address: what the page says, or a failure.
 const pages = new Map<string, string | null | Error>();
+// What a page shows of the plan beyond its words, by address.
+const shown = new Map<string, Partial<NormalizedPlan>>();
 const asked: string[] = [];
 
 vi.mock("@/lib/floorplans/extractors/claude-extract", async (importOriginal) => {
@@ -15,12 +17,12 @@ vi.mock("@/lib/floorplans/extractors/claude-extract", async (importOriginal) => 
       const page = pages.get(plan.sourceUrl!);
       if (page instanceof Error) throw page;
       if (page === undefined) return plan;
-      return { ...plan, description: plan.description ?? page };
+      return { ...plan, description: plan.description ?? page, ...(shown.get(plan.sourceUrl!) ?? {}) };
     }),
   };
 });
 
-import { onlyThatPage, planPageCandidates, withPlanPageDescription } from "@/lib/floorplans/stand-in-pages";
+import { onlyThatPage, planPageCandidates, withPlanPageDescription, withPlanPagePictures } from "@/lib/floorplans/stand-in-pages";
 
 const plan = (over: Partial<NormalizedPlan>): NormalizedPlan => ({
   planKey: "2200",
@@ -100,6 +102,7 @@ describe("withPlanPageDescription", () => {
 
   beforeEach(() => {
     pages.clear();
+    shown.clear();
     served.clear();
     asked.length = 0;
   });
@@ -129,6 +132,30 @@ describe("withPlanPageDescription", () => {
     expect(got.description).toBe(homeText);
     expect(got.pageUnread).toBeUndefined();
     expect(asked).toEqual([url, other]);
+  });
+
+  it("takes the page's pictures, drawings and tour where it shows more than the home (Richmond's Fraser, Jeff 2026-12-08)", async () => {
+    const fraser = "https://www.richmondamerican.com/florida/tampa-new-homes/parrish/estates-at-rivers-edge/fraser/";
+    const interiors = ["https://img/fraser-front.jpg", "https://img/fraser-kitchen.webp", "https://img/fraser-suite.webp"];
+    served.set(fraser, fraser);
+    pages.set(fraser, planText);
+    shown.set(fraser, { galleryImages: interiors, blueprintImages: ["https://img/fraser-plan.png"], virtualTourUrl: "https://www.youtube.com/watch?v=8R3T-tDhhII" });
+    const fromHome = plan({ name: "Fraser", description: homeText, galleryImages: ["https://img/fraser-front.jpg"], raw: { standInFor: ["2326 Anders Drive"] } });
+    const got = await withPlanPageDescription(fromHome, [fraser], read);
+    expect(got.galleryImages).toEqual(interiors);
+    expect(got.blueprintImages).toEqual(["https://img/fraser-plan.png"]);
+    expect(got.virtualTourUrl).toBe("https://www.youtube.com/watch?v=8R3T-tDhhII");
+    expect(got.description).toBe(planText);
+  });
+
+  it("keeps the home's pictures where the page shows no more of the plan (Richmond's Palm)", () => {
+    const fromHome = plan({ galleryImages: ["https://img/palm-home.jpg"], blueprintImages: ["https://img/home-plan.png"], virtualTourUrl: "https://my.matterport.com/show/?m=home" });
+    const page = plan({ galleryImages: ["https://img/palm-plan.jpg"], blueprintImages: ["https://img/page-plan.png"], virtualTourUrl: "https://my.matterport.com/show/?m=page" });
+    expect(withPlanPagePictures(fromHome, page)).toMatchObject({
+      galleryImages: ["https://img/palm-home.jpg"],
+      blueprintImages: ["https://img/home-plan.png"],
+      virtualTourUrl: "https://my.matterport.com/show/?m=home",
+    });
   });
 
   it("marks the plan unread where its page could not be read, so no run proposes the home's text back", async () => {
