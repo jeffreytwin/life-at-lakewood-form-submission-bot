@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/client", () => {
   return { supabase: { from: () => chain } };
 });
 // Claude, asked for the pictures, lists the five the page pre-loads.
-const claudeSaw = vi.hoisted(() => ({ photos: [] as string[] }));
+const claudeSaw = vi.hoisted(() => ({ photos: [] as string[], tour: undefined as string | undefined }));
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
     messages = {
@@ -20,7 +20,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
             type: "tool_use",
             id: "t1",
             name: "report_plan_page",
-            input: { description: "A one-story home with a study and a retreat.", photoImages: claudeSaw.photos },
+            input: { description: "A one-story home with a study and a retreat.", photoImages: claudeSaw.photos, virtualTourUrl: claudeSaw.tour },
           },
         ],
         usage: { input_tokens: 1, output_tokens: 1 },
@@ -32,11 +32,14 @@ vi.mock("@anthropic-ai/sdk", () => ({
 
 import {
   isWeekleyPage,
+  weekleyCards,
   weekleyCommunityPage,
   weekleyDrawings,
   weekleyDrawingsFor,
+  weekleyFacts,
   weekleyPageData,
   weekleyPictures,
+  weekleyTour,
 } from "@/lib/floorplans/extractors/weekley";
 import { readPlanPageWithClaude } from "@/lib/floorplans/extractors/claude-extract";
 import { onePerPicture, pictureKey } from "@/lib/floorplans/extractors/plan-page";
@@ -152,6 +155,7 @@ const homePage = page(homeData, homeData.imageUrls.map((u) => [u, ""]), { drawin
 
 afterEach(() => {
   claudeSaw.photos = [];
+  claudeSaw.tour = undefined;
 });
 
 describe("David Weekley's pages (the Radke at Lakeview Crossing, Jeff 2026-12-01)", () => {
@@ -289,5 +293,227 @@ describe("David Weekley's pages (the Radke at Lakeview Crossing, Jeff 2026-12-01
     expect(out.galleryImages.map(pictureKey).sort()).toEqual(homeData.imageUrls.map(pictureKey).sort());
     expect(out.blueprintImages).toEqual([asset("nTAwDr")]);
     expect(asked).toEqual([homeUrl]);
+  });
+});
+
+// The pages as Weekley drew them anew on 2026-12-08, pruned: the data is a
+// `data-configuration` on the page's own block, and under it the page
+// draws a card for each of the community's other plans and homes, each
+// number after its label and each with its own "Virtual Tour" link.
+const slideshow = "https://149.photos/tours/david-weekley-tampa/9db6cd8a-db96-11f0-abb8-42010a40001f";
+const peppermillTour = "https://my.matterport.com/show/?m=KHeB2nH1HdG";
+const townhomes = `${site}/new-homes/fl/tampa/parrish/north-river-ranch-townhomes`;
+const trumanUrl = `${site}/homes-ready-soon/fl/tampa/parrish/north-river-ranch-townhomes/39550020`;
+const peppermillUrl = `${townhomes}/peppermill`;
+const attribute = (data: object) => JSON.stringify(data).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const range = (n: number) => ({ Minimum: n, Maximum: n });
+const photo = (Url: string, Caption: string, more: object = {}) => ({ Url, SchemelessUrl: Url, Caption, IsFeaturedVideo: false, VimeoVideoNumber: null, SortOrder: 0, ...more });
+const homeCard = (job: string, plan: string, address: string, beds: number, full: number, half: number) => ({
+  Id: `showcases/${job}`,
+  Token: `/homes-ready-soon/fl/tampa/parrish/north-river-ranch-townhomes/${job}`,
+  PlanMasterName: plan,
+  Bedrooms: beds,
+  FullBaths: full,
+  HalfBaths: half,
+  Garages: 2.0,
+  Stories: 2.0,
+  VirtualTour: null,
+  AlternateVirtualTour: null,
+  FullAddress: `${address}, Parrish, FL 34219`,
+});
+const planCard = (name: string, tour: string | null) => ({
+  Id: `FloorPlans/${name}`,
+  Token: `/new-homes/fl/tampa/parrish/north-river-ranch-townhomes/${name.toLowerCase()}`,
+  PlanMasterName: name,
+  Stories: range(2),
+  Bedrooms: range(3),
+  FullBaths: range(2),
+  HalfBaths: range(1),
+  Garages: range(2),
+  VirtualTour: tour,
+});
+const bingleyHome = homeCard("39550021", "Bingley II", "10736 Oak Bend Drive", 4, 3, 0);
+const trumanHome = homeCard("39550020", "Truman", "10732 Oak Bend Drive", 3, 2, 1);
+const cards = (others: { Token: string; PlanMasterName: string; VirtualTour: string | null }[]) =>
+  others
+    .map(
+      (c) => `<div class="card"><a href="${c.Token}">The ${c.PlanMasterName}</a>
+    <div class="spec-col"><span class="spec-label">Stories</span><span class="spec-value">2</span></div>
+    <div class="spec-col"><span class="spec-label">Bedrooms</span><span class="spec-value">3</span></div>
+    <div class="spec-col"><span class="spec-label">Full Baths</span><span class="spec-value">2</span></div>
+    <div class="spec-col"><span class="spec-label">Half Bath</span><span class="spec-value">1</span></div>
+    <div class="spec-col"><span class="spec-label">Car Garage</span><span class="spec-value">2</span></div>
+    <div class="card-actions"><button>Share</button>${c.VirtualTour ? `<a class="action-button virtual-tour-button" href="${c.VirtualTour}" target="_blank"><i></i> Virtual Tour</a>` : ""}</div></div>`
+    )
+    .join("\n");
+const drawnAnew = (id: string, data: object, strip: string, others: Parameters<typeof cards>[0]) => `<html><body>
+  <div id="${id}" data-configuration="${attribute(data)}">
+    <h1>The Truman</h1><div class="specs">${strip}</div>
+    <h2>Overview</h2><p>${"A two story townhome with a retreat upstairs and a two car garage. ".repeat(10)}</p>
+    ${cards(others)}
+  </div>
+</body></html>`;
+const trumanData = {
+  ScriptBundleName: "qmiPageServer",
+  QuickMoveIn: {
+    Id: "showcases/91762",
+    Token: "/homes-ready-soon/fl/tampa/parrish/north-river-ranch-townhomes/39550020",
+    PlanNumber: "F008",
+    PlanName: "Truman",
+    Address: "10732 Oak Bend Drive, Parrish, FL 34219",
+    ContentBlock: "<p>The owner&rsquo;s retreat is upstairs.</p>",
+    Stories: 2.0,
+    Bedrooms: 3,
+    FullBaths: 2,
+    HalfBaths: 1,
+    Garages: 2.0,
+  },
+  VirtualTourUrl: null,
+  QuickMoveInsInCommunity: [bingleyHome],
+  FloorPlansInCommunity: [planCard("Zorley", null), planCard("Peppermill", slideshow)],
+  Photos: [
+    photo("/media/ElevationRendering/5939c85e.jpg", "The Truman - A Exterior"),
+    photo("/media/ElevationRendering/f23075e0.jpg", "The Truman"),
+    photo("https://vimeo.com/1231793560", "A walk through", { IsFeaturedVideo: true }),
+  ],
+  FloorPlanImages: [pic(asset("Aves4T"), "2nd Floor"), pic(asset("VNI7iB"), "1st Floor")],
+};
+const trumanStrip = "<span>3</span> bedrooms <span>2</span> full baths <span>1</span> half bath <span>2</span> stories <span>2</span> car garage";
+const trumanPage = drawnAnew("qmi-page-vue-container", trumanData, trumanStrip, [...trumanData.QuickMoveInsInCommunity, ...trumanData.FloorPlansInCommunity]);
+const peppermillData = {
+  ScriptBundleName: "floorplanPageServer",
+  FloorPlan: { Id: "FloorPlans/90235", Token: "/new-homes/fl/tampa/parrish/north-river-ranch-townhomes/peppermill", PlanName: "Peppermill", Stories: "2", Bedrooms: "3", FullBaths: "2", HalfBaths: "1", Garages: "2" },
+  VirtualTour: peppermillTour,
+  Photos: [photo("/media/ElevationRendering/be647b86.jpg", "The Peppermill - G Exterior")],
+  QuickMoveInsInCommunity: [bingleyHome, trumanHome],
+  FloorPlansInCommunity: [planCard("Zorley", null)],
+  FloorPlanImages: [pic(asset("IUWlE6"), "2nd Floor"), pic(asset("gYfXGe"), "1st Floor")],
+};
+const peppermillPage = drawnAnew("floorplan-page-vue-container", peppermillData, "Sq Ft 1791 3 Bedrooms 2 Bathrooms 1 Half Baths 2 Stories 2 Car Garage", [
+  ...peppermillData.QuickMoveInsInCommunity,
+  ...peppermillData.FloorPlansInCommunity,
+]);
+const townhomesData = {
+  ScriptBundleName: "communityPageServer",
+  Qmi: [bingleyHome, trumanHome],
+  FloorPlans: [planCard("Zorley", null), planCard("Peppermill", slideshow)],
+};
+const townhomesPage = drawnAnew("community-page-vue-container", townhomesData, "", [...townhomesData.Qmi, ...townhomesData.FloorPlans]);
+const withOwn = (own: object) => drawnAnew("floorplan-page-vue-container", { FloorPlan: { Id: "FloorPlans/1", ...own } }, "", []);
+
+describe("David Weekley's pages drawn anew (The Truman at North River Ranch, Jeff 2026-12-08)", () => {
+  it("reads the data off the page's own block, each entity once", () => {
+    const data = weekleyPageData(trumanPage);
+    expect((data?.QuickMoveIn as { PlanName: string }).PlanName).toBe("Truman");
+    expect((data?.QuickMoveIn as { ContentBlock: string }).ContentBlock).toBe("<p>The owner&rsquo;s retreat is upstairs.</p>");
+    expect(weekleyPageData('<div data-configuration="not json"></div>')).toBeNull();
+  });
+
+  it("takes the home's counts from its own data: 3 bedrooms, 2.5 baths, a 2 car garage", () => {
+    expect(weekleyFacts(trumanPage)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+    expect(weekleyFacts(peppermillPage)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+  });
+
+  it("takes the larger end of a count given as a range, and keeps the garage's range as written", () => {
+    // The Crab Creek at Palmera and The Boundary at Vistera of Venice.
+    expect(weekleyFacts(withOwn({ Bedrooms: "4", FullBaths: "3 - 4", HalfBaths: "1", Garages: "3" }))).toEqual({ beds: "4", baths: "4.5", garages: "3" });
+    expect(weekleyFacts(withOwn({ Bedrooms: "3", FullBaths: "2", HalfBaths: null, Garages: "2 - 3" }))).toEqual({ beds: "3", baths: "2", garages: "2 - 3" });
+    expect(weekleyFacts(withOwn({ Bedrooms: range(3), FullBaths: { Minimum: 2, Maximum: 3 }, HalfBaths: range(0), Garages: range(2) }))).toEqual({ beds: "3", baths: "3", garages: "2" });
+  });
+
+  it("gives no counts for a page without them, or for a community's page, which is for no one plan", () => {
+    expect(weekleyFacts(withOwn({ PlanName: "Truman" }))).toBeNull();
+    expect(weekleyFacts(townhomesPage)).toBeNull();
+    expect(weekleyFacts("<html></html>")).toBeNull();
+    expect(weekleyFacts(planPage)).toBeNull();
+  });
+
+  it("names the page's own tour, never one on a card for another plan", () => {
+    // The Truman's home names none, though the Peppermill's card links one.
+    expect(trumanPage).toContain(`href="${slideshow}"`);
+    expect(weekleyTour(trumanPage)).toEqual({ tour: null });
+    expect(weekleyTour(peppermillPage)).toEqual({ tour: peppermillTour });
+    // A page with no data says nothing either way.
+    expect(weekleyTour(planPage)).toBeNull();
+    expect(weekleyTour(townhomesPage)).toBeNull();
+  });
+
+  it("does not take a slideshow of photographs for a tour (2833 Marrakesh Lane at Gracewater)", () => {
+    const home = drawnAnew("qmi-page-vue-container", { ...trumanData, VirtualTourUrl: "https://149.photos/tours/david-weekley-tampa/a3313da3-e353-11ef-a624-42010a400007" }, trumanStrip, []);
+    expect(weekleyTour(home)).toEqual({ tour: null });
+  });
+
+  it("takes the page's photos from its data, whole, with their captions and without its videos", () => {
+    const pictures = weekleyPictures(trumanPage, trumanUrl);
+    expect(pictures).toEqual([
+      { src: `${site}/media/ElevationRendering/5939c85e.jpg`, alt: "The Truman - A Exterior" },
+      { src: `${site}/media/ElevationRendering/f23075e0.jpg`, alt: "The Truman" },
+    ]);
+  });
+
+  it("takes the page's own drawings, the first floor first", () => {
+    expect(weekleyDrawings(trumanPage)).toEqual([asset("VNI7iB"), asset("Aves4T")]);
+    expect(weekleyDrawings(peppermillPage)).toEqual([asset("gYfXGe"), asset("IUWlE6")]);
+    expect(weekleyDrawings(townhomesPage)).toEqual([]);
+  });
+
+  it("knows each card's counts by its link, whichever way the card prints them", () => {
+    const card = weekleyCards(townhomesPage);
+    expect(card(trumanUrl)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+    expect(card(`${site}/homes-ready-soon/fl/tampa/parrish/north-river-ranch-townhomes/39550021/`)).toEqual({ beds: "4", baths: "3", garages: "2" });
+    expect(card(`${peppermillUrl}?utm=1`)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+    expect(card(`${townhomes}/radke`)).toBeNull();
+    expect(card(null)).toBeNull();
+    expect(weekleyCards("<html></html>")(trumanUrl)).toBeNull();
+  });
+
+  // What the list's reading of the townhomes' cards gave 10732 Oak Bend Drive.
+  const misread: NormalizedPlan = {
+    planKey: "10732-oak-bend-drive",
+    name: "10732 Oak Bend Drive",
+    relatedPlanName: "F008",
+    price: 339_990,
+    priceDisplay: "$339,990",
+    beds: "2",
+    baths: "3 Full Baths 2 Half Bath",
+    sqft: 1_980,
+    garages: "1 Car Garage",
+    homeType: null,
+    quickMoveIn: true,
+    comingSoon: false,
+    sourceUrl: trumanUrl,
+    galleryImages: [],
+    blueprintImages: [],
+    description: null,
+    virtualTourUrl: null,
+  };
+
+  it("brings the Truman's home to the queue with 3 bedrooms, a 2 car garage and no tour", async () => {
+    // Claude, reading the text, takes the Peppermill card's link for the page's tour.
+    claudeSaw.tour = slideshow;
+    const out = await readPlanPageWithClaude(misread, reader({ [trumanUrl]: trumanPage }));
+    expect(out.beds).toBe("3");
+    expect(out.baths).toBe("2.5");
+    expect(out.garages).toBe("2");
+    expect(out.virtualTourUrl).toBeNull();
+    expect(out.galleryImages.map(pictureKey)).toEqual(trumanData.Photos.slice(0, 2).map((p) => pictureKey(`${site}${p.Url}`)));
+    expect(out.blueprintImages).toEqual([asset("VNI7iB"), asset("Aves4T")]);
+  });
+
+  it("gives a plan its own page's tour over the slideshow its card links", async () => {
+    const listed: NormalizedPlan = { ...misread, planKey: "the-peppermill", name: "The Peppermill", relatedPlanName: null, quickMoveIn: false, sourceUrl: peppermillUrl, virtualTourUrl: slideshow };
+    const out = await readPlanPageWithClaude(listed, reader({ [peppermillUrl]: peppermillPage }));
+    expect(out.virtualTourUrl).toBe(peppermillTour);
+    expect(out.beds).toBe("3");
+    expect(out.garages).toBe("2");
+  });
+
+  it("keeps the tour the list read off a plan's own card where its page names none (The Radke's)", async () => {
+    const radkeTour = "https://my.matterport.com/show/?m=Fif6sVpW1JZ";
+    const page = drawnAnew("floorplan-page-vue-container", { ...peppermillData, VirtualTour: null }, "", peppermillData.FloorPlansInCommunity.map((c) => ({ ...c, VirtualTour: slideshow })));
+    const listed: NormalizedPlan = { ...misread, planKey: "the-radke", name: "The Radke", relatedPlanName: null, quickMoveIn: false, sourceUrl: peppermillUrl, virtualTourUrl: radkeTour };
+    expect((await readPlanPageWithClaude(listed, reader({ [peppermillUrl]: page }))).virtualTourUrl).toBe(radkeTour);
+    // And none at all where the card's is the slideshow.
+    expect((await readPlanPageWithClaude({ ...listed, virtualTourUrl: slideshow }, reader({ [peppermillUrl]: page }))).virtualTourUrl).toBeNull();
   });
 });

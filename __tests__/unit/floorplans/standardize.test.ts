@@ -329,6 +329,19 @@ describe("weekleyCounts: David Weekley's own strip, number before label", () => 
     expect(weekleyCounts("$374,990 | Sq. Ft: 2145 Stories 2 Bedrooms 4 Full Baths 3 Car Garage 2 Share")).toBeNull();
   });
 
+  it("reads the strip as the pages drawn since 2026-12-08 write it, the stories after the baths", () => {
+    // 10732 Oak Bend Drive, a Truman, and the cards for the other homes after it.
+    const home =
+      "The Truman 10732 Oak Bend Drive, Parrish, FL 34219 $339,990 1980 Sq Ft 3 bedrooms 2 full baths 1 half bath 2 stories 2 car garage Share Plan " +
+      "Ready 1/12/2027 Sq Ft 2145 Stories 2 Bedrooms 4 Full Baths 3 Car Garage 2 Share Schedule Tour";
+    expect(weekleyCounts(home)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+    expect(weekleyCounts("$439,990 1555 Sq Ft 2 bedrooms 2 full baths 1 story 2 car garage Share")).toEqual({ beds: "2", baths: "2", garages: "2" });
+    // A plan's page: The Peppermill, and The Crab Creek's range of baths.
+    expect(weekleyCounts("Sq Ft 1791 3 Bedrooms 2 Bathrooms 1 Half Baths 2 Stories 2 Car Garage Share")).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+    expect(weekleyCounts("Sq Ft 3327 4 Bedrooms 3 - 4 Bathrooms 1 Half Baths 1 Stories 3 Car Garage")).toEqual({ beds: "4", baths: "4.5", garages: "3" });
+    expect(weekleyCounts("Sq Ft 2131-2132 3 Bedrooms 2 Bathrooms 1 Stories 2 - 3 Car Garage")).toEqual({ beds: "3", baths: "2", garages: "2 - 3" });
+  });
+
   it("says nothing for other builders' layouts", () => {
     expect(weekleyCounts("5,239 Sq. Ft. 5 Beds 2 Stories 5 Baths 3 Cars 3 Half Baths")).toBeNull(); // Perry
     expect(weekleyCounts("Flex Room, 3 Full and 1 Half Bath, Great Room, 2-Car Garage")).toBeNull(); // Kolter

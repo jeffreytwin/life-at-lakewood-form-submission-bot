@@ -30,6 +30,8 @@ describe("addresses that are never a tour (KB, Jeff 2026-09-25)", () => {
     expect(asTour("https://kb-vu.com/reservu/EaVDErh70Nz7Qlw2aenZ")).toBeNull();
     expect(asTour(`${kb}/exterior-images-front/kbtpa_creeksideatrutlandranch_1707-exterior_4050-1.jpg`)).toBeNull();
     expect(asTour("https://example.com/brochure.pdf?x=1")).toBeNull();
+    // David Weekley's "Virtual Tour" at 149.photos is a slideshow of photographs (Jeff, 2026-12-08).
+    expect(asTour("https://149.photos/tours/david-weekley-tampa/9db6cd8a-db96-11f0-abb8-42010a40001f")).toBeNull();
     expect(asTour("https://my.matterport.com/show/?m=bxTr9izXr4F")).toBe("https://my.matterport.com/show/?m=bxTr9izXr4F");
   });
 });
