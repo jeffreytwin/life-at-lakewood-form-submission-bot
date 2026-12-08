@@ -18,7 +18,7 @@ import { recordUsage } from "@/lib/floorplans/ai-usage";
 import { createHash } from "node:crypto";
 import { digestOf, readVersion, rememberRead, rememberedRead, variantOf } from "@/lib/floorplans/page-reads";
 import { runContext } from "@/lib/floorplans/run-context";
-import { isWeekleyPage, weekleyDrawingsFor, weekleyPictures } from "@/lib/floorplans/extractors/weekley";
+import { isWeekleyPage, weekleyCards, weekleyDrawingsFor, weekleyFacts, weekleyPictures, weekleyTour } from "@/lib/floorplans/extractors/weekley";
 import { captionedCarousel, documentBase, drawingsMarked, drawingsNamed, elevationPictures, firstGallery, picturesNamedFor, fullSize, imageAddress, lightboxGallery, namedGallery, onePerPicture, payloadGallery, pictureFallbacks, pictureKey } from "@/lib/floorplans/extractors/plan-page";
 import { standingDrawings } from "@/lib/floorplans/extractors/standing-pictures";
 import { classifyRoom, fileNameWords, orderGallery } from "@/lib/floorplans/gallery-order";
@@ -1395,8 +1395,15 @@ export async function readPlanPageWithClaude(
   const description = plan.quickMoveIn ? withStatusLine(fromPage.description, content) : fromPage.description;
   // David Weekley's page gives its counts in a strip the list's cards lay
   // out the other way round, and a count read off a card paired the wrong
-  // numbers (standardize.ts, weekleyCounts; Jeff, 2026-10-05).
-  const strip = weekleyCounts(content);
+  // numbers (standardize.ts, weekleyCounts; Jeff, 2026-10-05). Its data
+  // gives them outright, and is asked first: the strip changed its order
+  // when the pages were drawn anew (weekley.ts; Jeff, 2026-12-08).
+  const strip = (weekley ? weekleyFacts(html) : null) ?? weekleyCounts(content);
+  // And its data names its tour, or names none. The links it draws under
+  // "Virtual Tour" are its cards' for the community's other plans and
+  // homes, so the page is not searched for one: failing its own, the tour
+  // the list read off this plan's own card.
+  const weekleyOwnTour = weekley ? weekleyTour(html) : null;
   return {
     ...plan,
     ...homeAddressed(plan, page.address),
@@ -1414,7 +1421,7 @@ export async function readPlanPageWithClaude(
     sqft: plan.sqft ?? statedSqft(livingSqft(page.sqft, content), content, plan.name),
     // David Weekley's strip gives its garage too, and a card's garage is
     // no more to be trusted than its baths (Jeff, 2026-12-03).
-    garages: strip?.garages ?? plan.garages ?? page.garages ?? null,
+    garages: strip?.garages || plan.garages || page.garages || null,
     description,
     // A tour on a host that serves tours wins outright, wherever it was
     // found: the list read may have picked up the builder's own page about
@@ -1425,13 +1432,15 @@ export async function readPlanPageWithClaude(
     // decides (ashton.ts, ashtonTour; medallion.ts, medallionTour).
     virtualTourUrl: ownTour
       ? ownTour.tour
-      : bestTour([
-          plan.virtualTourUrl,
-          tourLinkIn(html),
-          tourUrlIn(html),
-          page.virtualTourUrl?.trim(),
-          viewer.tour,
-        ]),
+      : weekleyOwnTour
+        ? bestTour([weekleyOwnTour.tour, asTour(plan.virtualTourUrl)])
+        : bestTour([
+            plan.virtualTourUrl,
+            tourLinkIn(html),
+            tourUrlIn(html),
+            page.virtualTourUrl?.trim(),
+            viewer.tour,
+          ]),
     ...(ownTour ? { tourStated: true } : {}),
     ...(ownTour && !ownTour.tour ? { virtualTourImage: null } : {}),
     galleryImages: photos,
@@ -1630,6 +1639,10 @@ async function listPage(
     );
   }
 
+  // David Weekley's cards print each number after its label, and a reading
+  // pairs them the wrong way round; the page's data says which is which
+  // (weekley.ts, weekleyCards; Jeff, 2026-12-08).
+  const weekleyCard = isWeekleyPage(page.url || url) ? weekleyCards(page.html) : null;
   const listed = plans.map((p) => {
     // A home's address is its street alone, however much of the rest this
     // reading took in (streetAlone; Jeff, 2026-12-02).
@@ -1640,23 +1653,25 @@ async function listPage(
     // A plan's name as the page prints it, not with its bed count taken in (statedName).
     const name = quickMoveIn ? read : statedName(read, p, content);
     const price = statedPrice(p.price, content);
+    const sourceUrl = linkOnPage(p.sourceUrl, page.html, page.url || url) ?? page.url ?? url;
+    const card = weekleyCard?.(sourceUrl);
     return {
       planKey: normKey(name),
       name,
       price,
       priceDisplay: money(price ?? undefined),
-      beds: p.beds ?? "",
-      baths: p.baths ?? "",
+      beds: card?.beds || (p.beds ?? ""),
+      baths: card?.baths || (p.baths ?? ""),
       // The larger end of a size the page gives as a range (statedSqft).
       sqft: statedSqft(livingSqft(p.sqft, content), content, name),
-      garages: p.garages ?? null,
+      garages: card?.garages || (p.garages ?? null),
       homeType: p.homeType ?? null,
       quickMoveIn,
       // Only a home stands on a plan; a plan named as its own base plan is
       // Claude reading the field too eagerly, and means nothing downstream.
       relatedPlanName: (quickMoveIn ? p.relatedPlanName?.trim() || planInHomeLabel(name) : "") || null,
       comingSoon: false,
-      sourceUrl: linkOnPage(p.sourceUrl, page.html, page.url || url) ?? page.url ?? url,
+      sourceUrl,
       description: p.description?.trim() || null,
       virtualTourUrl: p.virtualTourUrl?.trim() || null,
       galleryImages: pictureAddresses(p.photoImages),

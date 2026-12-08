@@ -91,6 +91,10 @@ export function bathsStated(text: string): string | null {
  * reading paired the wrong way round: 3 baths and a 2 car garage, where the
  * plan has 2 baths and up to 3 (Vistera of Venice, Jeff 2026-12-03). Null
  * without a strip. Pure.
+ *
+ * The page's data gives the same counts and is asked before the strip
+ * (weekley.ts, weekleyFacts); the strip is what is left where a page
+ * carries no data.
  */
 export function weekleyCounts(text: string): { beds: string; baths: string; garages: string } | null {
   const count = String.raw`(\d+)(?:\s*(?:-|–|to)\s*(\d+))?`;
@@ -99,12 +103,28 @@ export function weekleyCounts(text: string): { beds: string; baths: string; gara
     String.raw`\b(\d)\s*Stor(?:y|ies)\s+${count}\s*Bedrooms?\s+${count}\s*Full\s*Baths?(?:\s+(\d+)\s*Half\s*Baths?)?\s+${cars}\s*Car\b`,
     "i"
   ).exec(text);
-  if (!strip) return null;
   const top = (low: string, high: string | undefined) => Math.max(Number(low), high != null ? Number(high) : 0);
+  if (strip) {
+    return {
+      beds: String(top(strip[2], strip[3])),
+      baths: bathsOf(top(strip[4], strip[5]), strip[6] != null ? Number(strip[6]) : null)!,
+      garages: strip[7].replace(/\s+/g, " "),
+    };
+  }
+  // The strip as the pages drawn since 2026-12-08 write it, the stories
+  // after the baths: a home's "3 bedrooms 2 full baths 1 half bath 2
+  // stories 2 car garage", a plan's "3 Bedrooms 2 Bathrooms 1 Half Baths 2
+  // Stories 2 Car Garage". A card's "Bedrooms 3 Full Baths 2 Half Bath 1 Car
+  // Garage 2" has no stories before its garage, and is still no strip.
+  const anew = new RegExp(
+    String.raw`\b${count}\s*Bedrooms?\s+${count}\s*(?:Full\s*Baths?|Bathrooms?)(?:\s+(\d+)\s*Half\s*Baths?)?\s+\d\s*Stor(?:y|ies)\s+${cars}\s*Car\b`,
+    "i"
+  ).exec(text);
+  if (!anew) return null;
   return {
-    beds: String(top(strip[2], strip[3])),
-    baths: bathsOf(top(strip[4], strip[5]), strip[6] != null ? Number(strip[6]) : null)!,
-    garages: strip[7].replace(/\s+/g, " "),
+    beds: String(top(anew[1], anew[2])),
+    baths: bathsOf(top(anew[3], anew[4]), anew[5] != null ? Number(anew[5]) : null)!,
+    garages: anew[6].replace(/\s+/g, " "),
   };
 }
 
@@ -310,9 +330,12 @@ const LENNAR_TOUR = /^https?:\/\/hd\.lennar\.com\//i;
  * "kb-vu.com/reservu/…" is its reservation app, and a picture or a
  * document is a picture or a document — KB's Plan 1707 at Creekside came
  * back with its front elevation (".../exterior-images-front/…-exterior_4050-1.jpg")
- * as its tour (Jeff, 2026-09-25).
+ * as its tour (Jeff, 2026-09-25). And 149.photos, which David Weekley links
+ * under "Virtual Tour", plays a slideshow of photographs: The Truman at
+ * North River Ranch was offered one of a house at Waterset (Jeff,
+ * 2026-12-08).
  */
-const NOT_A_TOUR = /(?:^|\/\/|\.)kb-vu\.com(?:[/:?#]|$)|\.(?:jpe?g|png|webp|avif|gif|svg|pdf)(?:[?#]|$)/i;
+const NOT_A_TOUR = /(?:^|\/\/|\.)(?:kb-vu\.com|149\.photos)(?:[/:?#]|$)|\.(?:jpe?g|png|webp|avif|gif|svg|pdf)(?:[?#]|$)/i;
 
 /** The address if it is a tour at all, and nothing if it only says it is. Exported for tests. */
 export function asTour(url: string | null | undefined): string | null {
