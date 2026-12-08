@@ -12,9 +12,13 @@
 // plan's page. Every one is a walk-through of the plan ("The Slate Floor
 // Plan by Richmond American"). Only Richmond's pages: a YouTube video is
 // taken for a tour here and on Medallion's (medallion.ts), nowhere else.
-// Pure.
-
-import { youtubeOf } from "@/lib/floorplans/extractors/medallion";
+//
+// And then not the videos either (Jeff, 2026-12-08: "essentially a
+// slideshow and then they put their contact info at the end. Let's remove
+// these as virtual tours"). A Richmond page's tour is one on a host that
+// serves tours, where it shows one, and otherwise it has none: said
+// outright (tourStated), so a video already on a record is proposed off
+// it and the general reader does not take the video up again. Pure.
 
 /** Whether a page is Richmond American's. */
 export function isRichmondPage(url: string | null | undefined): boolean {
@@ -25,25 +29,12 @@ export function isRichmondPage(url: string | null | undefined): boolean {
   }
 }
 
-/** The address an opening tag loads, drawn or kept for the reader (data-src). */
-const loads = (tag: string) =>
-  [...tag.matchAll(/\b(?:data-)?src=["']([^"']+)["']/gi)].map((m) => m[1].replace(/&amp;/gi, "&").trim());
-
 /**
  * The plan's tour: a tour on a host that serves tours where the page has
- * one (`tour3d`, found by the general reader), failing that the YouTube
- * video its "Video" tab plays, as the browser kept it or as it is drawn.
- * Null where the page shows neither, for the general reader to look.
+ * one (`tour3d`, found by the general reader), and none otherwise — never
+ * the YouTube video its "Video" tab plays, nor the interactive floor plan.
  * Exported for tests.
  */
-export function richmondTour(html: string, tour3d: string | null): { tour: string } | null {
-  if (tour3d) return { tour: tour3d };
-  const kept = [...html.matchAll(/<div\b[^>]*\bdata-gathered=["']video["'][^>]*>([\s\S]*?)<\/div>/gi)].map((m) => m[1]);
-  for (const part of [...kept, html]) {
-    for (const frame of part.matchAll(/<iframe\b[^>]*>/gi)) {
-      const tour = loads(frame[0]).map(youtubeOf).find(Boolean);
-      if (tour) return { tour };
-    }
-  }
-  return null;
+export function richmondTour(_html: string, tour3d: string | null): { tour: string | null } {
+  return { tour: tour3d };
 }

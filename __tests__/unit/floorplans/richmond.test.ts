@@ -17,35 +17,19 @@ const videoKept = `<div data-gathered="video"><iframe data-src="https://www.yout
 const footer = `<a href="http://youtube.com/RAHomes" target="_blank">YouTube</a>`;
 
 describe("Richmond's own tour", () => {
-  it("is the Video tab's YouTube walk-through, as the browser kept it (The Ammolite)", () => {
-    expect(richmondTour(`<h2>Gallery</h2>${tabs}${interactive}${videoKept}${footer}`, null)).toEqual({
-      tour: "https://www.youtube.com/watch?v=PNbfr1zcjlg",
-    });
+  it("is not the Video tab's YouTube slideshow, kept or showing (Jeff, 2026-12-08)", () => {
+    expect(richmondTour(`<h2>Gallery</h2>${tabs}${interactive}${videoKept}${footer}`, null)).toEqual({ tour: null });
+    expect(richmondTour(`<h2>Gallery</h2>${tabs}${videoShown}${footer}`, null)).toEqual({ tour: null });
   });
 
-  it("is the video while its tab is the one showing", () => {
-    expect(richmondTour(`<h2>Gallery</h2>${tabs}${videoShown}${footer}`, null)).toEqual({
-      tour: "https://www.youtube.com/watch?v=PNbfr1zcjlg",
-    });
-  });
-
-  it("is a tour on a host that serves tours where the page has one, over the video", () => {
+  it("is a tour on a host that serves tours where the page has one", () => {
     expect(richmondTour(`${tabs}${videoKept}`, "https://my.matterport.com/show/?m=abc123")).toEqual({
       tour: "https://my.matterport.com/show/?m=abc123",
     });
   });
 
-  it("is the first of its plan's videos at the end of a home's gallery (14518 Banks Court, a Slate)", () => {
-    const card = (id: string) =>
-      `<div class="media__card flex-column"><div class="video-container"><iframe frameborder="0" src="https://www.youtube.com/embed/${id}" title="The Slate" class="u-width-100 u-height-100" scroll-autoplay=""></iframe></div><small class="mt-3 mb-3">The Slate</small></div>`;
-    const photo = `<div class="media__card flex-column"><picture><img class="u-fit-cover" src="https://www.richmondamerican.com/content/plans/media-161674.webp" alt="Bedroom of the Slate floor plan" title="Bedroom"></picture><small>Bedroom</small></div>`;
-    expect(richmondTour(`<div class="media__card__grid">${photo}${card("zzWRFz-O8-Q")}${card("bpogUSZtTpQ")}</div>${footer}`, null)).toEqual({
-      tour: "https://www.youtube.com/watch?v=zzWRFz-O8-Q",
-    });
-  });
-
-  it("is never the interactive floor plan, nor the footer's channel", () => {
-    expect(richmondTour(`<h2>Gallery</h2>${tabs}${interactive}${footer}`, null)).toBeNull();
+  it("is never the interactive floor plan, nor the footer's channel: the page says it has none", () => {
+    expect(richmondTour(`<h2>Gallery</h2>${tabs}${interactive}${footer}`, null)).toEqual({ tour: null });
   });
 });
 

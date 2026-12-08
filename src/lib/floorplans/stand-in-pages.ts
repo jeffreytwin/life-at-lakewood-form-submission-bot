@@ -150,6 +150,8 @@ export function withPlanPagePictures(standIn: NormalizedPlan, page: NormalizedPl
     blueprintImages: standIn.blueprintImages.length ? standIn.blueprintImages : page.blueprintImages,
     virtualTourUrl: standIn.virtualTourUrl ?? page.virtualTourUrl ?? null,
     virtualTourImage: standIn.virtualTourUrl ? standIn.virtualTourImage : (standIn.virtualTourImage ?? page.virtualTourImage ?? null),
+    // What the page said of its tour outright stands for the plan (withFormerPictures).
+    ...(page.tourStated ? { tourStated: true } : {}),
   };
 }
 
