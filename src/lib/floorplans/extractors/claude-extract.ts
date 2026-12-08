@@ -1399,10 +1399,11 @@ export async function readPlanPageWithClaude(
   // gives them outright, and is asked first: the strip changed its order
   // when the pages were drawn anew (weekley.ts; Jeff, 2026-12-08).
   const strip = (weekley ? weekleyFacts(html) : null) ?? weekleyCounts(content);
-  // And its data names its tour, or names none. The links it draws under
-  // "Virtual Tour" are its cards' for the community's other plans and
-  // homes, so the page is not searched for one: failing its own, the tour
-  // the list read off this plan's own card.
+  // And a home's data names its tour, or names none; a plan's names only
+  // the community's, so a plan's tour is the one on its own card, which
+  // the list gave it (weekley.ts, weekleyTour). The links the page draws
+  // under "Virtual Tour" are its cards' for the community's other plans
+  // and homes, so the page is not searched for one.
   const weekleyOwnTour = weekley ? weekleyTour(html) : null;
   return {
     ...plan,
@@ -1640,8 +1641,9 @@ async function listPage(
   }
 
   // David Weekley's cards print each number after its label, and a reading
-  // pairs them the wrong way round; the page's data says which is which
-  // (weekley.ts, weekleyCards; Jeff, 2026-12-08).
+  // pairs them the wrong way round; the page's data says which is which,
+  // and which tour is the card's own (weekley.ts, weekleyCards; Jeff,
+  // 2026-12-08).
   const weekleyCard = isWeekleyPage(page.url || url) ? weekleyCards(page.html) : null;
   const listed = plans.map((p) => {
     // A home's address is its street alone, however much of the rest this
@@ -1673,7 +1675,7 @@ async function listPage(
       comingSoon: false,
       sourceUrl,
       description: p.description?.trim() || null,
-      virtualTourUrl: p.virtualTourUrl?.trim() || null,
+      virtualTourUrl: card ? card.tour : p.virtualTourUrl?.trim() || null,
       galleryImages: pictureAddresses(p.photoImages),
       blueprintImages: pictureAddresses(p.blueprintImages),
     };

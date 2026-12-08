@@ -286,18 +286,22 @@ export function weekleyFacts(html: string): WeekleyCounts | null {
 }
 
 /**
- * The tour of the plan or home the page is for: what its data names
- * (`VirtualTourUrl` on a home's page, `VirtualTour` on a plan's), where
- * that is a tour at all — Weekley gives some a slideshow of photographs at
- * 149.photos, which is not (standardize.ts, asTour). `{ tour: null }` where
- * the page names none, and null for a page without the data. The links the
- * page draws under "Virtual Tour" are its cards' for other plans and homes,
+ * The tour of the home the page is for: what its data names
+ * (`VirtualTourUrl`), where that is a tour at all — Weekley gives some a
+ * slideshow of photographs, which is not (standardize.ts, asTour).
+ * `{ tour: null }` where the page names none, or is a plan's: a plan's
+ * page names a tour too (`VirtualTour`), but it is the community's, the
+ * model home's, the same on every plan's page — The Benton, The Bradson and
+ * The Zander at North River Ranch each came to the queue with The
+ * Sanborn's (Jeff, 2026-12-08). A plan's own tour is the one on its card
+ * (weekleyCards). Null for a page without the data. The links the page
+ * draws under "Virtual Tour" are its cards' for other plans and homes,
  * never its own. Pure; exported for tests.
  */
 export function weekleyTour(html: string): { tour: string | null } | null {
   const data = weekleyPageData(html);
   if (!ownEntry(data)) return null;
-  const named = [data?.VirtualTourUrl, data?.VirtualTour].find((u): u is string => typeof u === "string" && Boolean(u.trim()));
+  const named = Object.keys(asRecord(data?.QuickMoveIn)).length && typeof data?.VirtualTourUrl === "string" ? data.VirtualTourUrl : null;
   return { tour: asTour(named) };
 }
 
@@ -310,7 +314,10 @@ function pathOf(url: string | null | undefined): string | null {
   }
 }
 
-function cardsIn(data: unknown, out: Map<string, WeekleyCounts>, depth = 0): void {
+/** What the data behind a card gives its plan or home: its counts, and its own tour or none. */
+export type WeekleyCard = WeekleyCounts & { tour: string | null };
+
+function cardsIn(data: unknown, out: Map<string, WeekleyCard>, depth = 0): void {
   if (depth > 12 || !data || typeof data !== "object") return;
   if (Array.isArray(data)) {
     for (const item of data) cardsIn(item, out, depth + 1);
@@ -319,20 +326,24 @@ function cardsIn(data: unknown, out: Map<string, WeekleyCounts>, depth = 0): voi
   const record = data as Data;
   const path = typeof record.Token === "string" ? pathOf(record.Token) : null;
   const counts = path ? countsOf(record) : null;
-  if (path && counts && !out.has(path)) out.set(path, counts);
+  if (path && counts && !out.has(path)) {
+    const tour = [record.VirtualTour, record.AlternateVirtualTour].map((u) => asTour(typeof u === "string" ? u : null)).find(Boolean) ?? null;
+    out.set(path, { ...counts, tour });
+  }
   for (const value of Object.values(record)) cardsIn(value, out, depth + 1);
 }
 
 /**
- * The counts a page's data gives each plan and home it shows a card for,
- * for looking up by the card's link. A community page's cards print each
+ * The counts and the tour a page's data gives each plan and home it shows
+ * a card for, for looking up by the card's link. The card's tour is the
+ * plan's own, where the plan's page names only the community's (weekleyTour). A community page's cards print each
  * number after its label — "Stories 2 Bedrooms 3 Full Baths 2 Half Bath 1
  * Car Garage 2" — and a reading of the townhomes' gave every one of them 2
  * bedrooms and a 1 car garage (North River Ranch, Jeff 2026-12-08); the
  * data behind the cards says which number is which. Pure; exported for tests.
  */
-export function weekleyCards(html: string): (url: string | null | undefined) => WeekleyCounts | null {
-  const cards = new Map<string, WeekleyCounts>();
+export function weekleyCards(html: string): (url: string | null | undefined) => WeekleyCard | null {
+  const cards = new Map<string, WeekleyCard>();
   cardsIn(weekleyPageData(html), cards);
   return (url) => cards.get(pathOf(url) ?? "") ?? null;
 }

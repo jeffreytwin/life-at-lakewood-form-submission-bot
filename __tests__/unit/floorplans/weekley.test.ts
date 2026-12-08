@@ -432,10 +432,18 @@ describe("David Weekley's pages drawn anew (The Truman at North River Ranch, Jef
     // The Truman's home names none, though the Peppermill's card links one.
     expect(trumanPage).toContain(`href="${slideshow}"`);
     expect(weekleyTour(trumanPage)).toEqual({ tour: null });
-    expect(weekleyTour(peppermillPage)).toEqual({ tour: peppermillTour });
+    // A home's own tour is its page's (7249 Meadowshade Court at Lakeview Crossing).
+    const rubytail = "https://my.matterport.com/show/?m=5dawBwiFB9p";
+    expect(weekleyTour(drawnAnew("qmi-page-vue-container", { ...trumanData, VirtualTourUrl: rubytail }, trumanStrip, []))).toEqual({ tour: rubytail });
     // A page with no data says nothing either way.
     expect(weekleyTour(planPage)).toBeNull();
     expect(weekleyTour(townhomesPage)).toBeNull();
+  });
+
+  it("does not take the tour a plan's page names, which is the community's (The Sanborn's on The Benton, The Bradson and The Zander)", () => {
+    // The Peppermill's page names the townhomes' model's tour, as every plan's page there does.
+    expect(peppermillData.VirtualTour).toBe(peppermillTour);
+    expect(weekleyTour(peppermillPage)).toEqual({ tour: null });
   });
 
   it("does not take a slideshow of photographs for a tour (2833 Marrakesh Lane at Gracewater)", () => {
@@ -459,10 +467,16 @@ describe("David Weekley's pages drawn anew (The Truman at North River Ranch, Jef
 
   it("knows each card's counts by its link, whichever way the card prints them", () => {
     const card = weekleyCards(townhomesPage);
-    expect(card(trumanUrl)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
-    expect(card(`${site}/homes-ready-soon/fl/tampa/parrish/north-river-ranch-townhomes/39550021/`)).toEqual({ beds: "4", baths: "3", garages: "2" });
-    expect(card(`${peppermillUrl}?utm=1`)).toEqual({ beds: "3", baths: "2.5", garages: "2" });
+    expect(card(trumanUrl)).toEqual({ beds: "3", baths: "2.5", garages: "2", tour: null });
+    expect(card(`${site}/homes-ready-soon/fl/tampa/parrish/north-river-ranch-townhomes/39550021/`)).toEqual({ beds: "4", baths: "3", garages: "2", tour: null });
+    // The Peppermill's card links the slideshow, which is no tour.
+    expect(card(`${peppermillUrl}?utm=1`)).toEqual({ beds: "3", baths: "2.5", garages: "2", tour: null });
     expect(card(`${townhomes}/radke`)).toBeNull();
+    // Each plan's card carries its own tour (the garden series at North River Ranch).
+    const benton = "https://my.matterport.com/show/?m=a89WoAC1z8u";
+    const garden = drawnAnew("community-page-vue-container", { VirtualTour: "https://my.matterport.com/show/?m=zu2ru5x8Btk", FloorPlans: [planCard("Benton", benton), planCard("Zorley", null)] }, "", []);
+    expect(weekleyCards(garden)(`${townhomes}/benton`)?.tour).toBe(benton);
+    expect(weekleyCards(garden)(`${townhomes}/zorley`)?.tour).toBeNull();
     expect(card(null)).toBeNull();
     expect(weekleyCards("<html></html>")(trumanUrl)).toBeNull();
   });
@@ -500,15 +514,18 @@ describe("David Weekley's pages drawn anew (The Truman at North River Ranch, Jef
     expect(out.blueprintImages).toEqual([asset("VNI7iB"), asset("Aves4T")]);
   });
 
-  it("gives a plan its own page's tour over the slideshow its card links", async () => {
-    const listed: NormalizedPlan = { ...misread, planKey: "the-peppermill", name: "The Peppermill", relatedPlanName: null, quickMoveIn: false, sourceUrl: peppermillUrl, virtualTourUrl: slideshow };
+  it("keeps a plan's own card's tour, not the community's its page names (The Benton at North River Ranch)", async () => {
+    const benton = "https://my.matterport.com/show/?m=a89WoAC1z8u";
+    const listed: NormalizedPlan = { ...misread, planKey: "the-benton", name: "The Benton", relatedPlanName: null, quickMoveIn: false, sourceUrl: peppermillUrl, virtualTourUrl: benton };
     const out = await readPlanPageWithClaude(listed, reader({ [peppermillUrl]: peppermillPage }));
-    expect(out.virtualTourUrl).toBe(peppermillTour);
+    expect(out.virtualTourUrl).toBe(benton);
     expect(out.beds).toBe("3");
     expect(out.garages).toBe("2");
+    // And none where its card has none: the community's is not its own.
+    expect((await readPlanPageWithClaude({ ...listed, virtualTourUrl: null }, reader({ [peppermillUrl]: peppermillPage }))).virtualTourUrl).toBeNull();
   });
 
-  it("keeps the tour the list read off a plan's own card where its page names none (The Radke's)", async () => {
+  it("keeps the tour of a plan's own card where its page names none (The Radke's)", async () => {
     const radkeTour = "https://my.matterport.com/show/?m=Fif6sVpW1JZ";
     const page = drawnAnew("floorplan-page-vue-container", { ...peppermillData, VirtualTour: null }, "", peppermillData.FloorPlansInCommunity.map((c) => ({ ...c, VirtualTour: slideshow })));
     const listed: NormalizedPlan = { ...misread, planKey: "the-radke", name: "The Radke", relatedPlanName: null, quickMoveIn: false, sourceUrl: peppermillUrl, virtualTourUrl: radkeTour };
