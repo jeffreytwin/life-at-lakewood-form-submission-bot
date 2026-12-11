@@ -76,6 +76,19 @@ export function relatedNameFromPage(related: string | null | undefined, pageText
 }
 
 /**
+ * A home's plan without the elevation the home was built with: Perry's
+ * cards read "Design 3638F E-1", "Design 3638F E-70" and "Design 3479F
+ * E-30" over homes of its 3638F and 3479F. A reading gave the design
+ * alone for months and then, one morning, the elevation with it, and six
+ * homes at Star Farms came up to be refiled under plans the community does
+ * not have (Jeff, 2026-12-11). Only an elevation written Perry's way, at
+ * the end: "Cedar 2" and "Type E" are names. Exported for tests.
+ */
+export function withoutElevation(named: string): string {
+  return named.replace(/[\s,·–—-]+E-\d{1,3}[A-Za-z]?\s*$/i, "").trim() || named.trim();
+}
+
+/**
  * A quick move-in's own name without the lot it stands on: SimplyDwell
  * names them for the plan and the homesite, "Hawthorne Homesite 42",
  * "Buttonwood Homesite 145" (Jeff, 2026-09-22). An address is left whole —
@@ -204,9 +217,12 @@ export function linkQuickMoveIns(plans: NormalizedPlan[]): NormalizedPlan[] {
       }
     }
     const split = codeAndName(relatedNameOf(p));
+    // The plan as the home names it, then without the elevation it was
+    // built with (Perry's "3638F E-1"): a plan really named so is found first.
+    const plain = withoutElevation(relatedNameOf(p));
     if (!base) {
       // A home that names its plan by the plan's code (David Weekley).
-      for (const code of [relatedNameOf(p), split?.code ?? ""].map((c) => normKey(c).replace(/-/g, ""))) {
+      for (const code of [relatedNameOf(p), split?.code ?? "", plain].map((c) => normKey(c).replace(/-/g, ""))) {
         if (code && byCode.has(code)) {
           base = byCode.get(code);
           matchedBy = "plan-id";
@@ -214,7 +230,7 @@ export function linkQuickMoveIns(plans: NormalizedPlan[]): NormalizedPlan[] {
         }
       }
     }
-    for (const name of [relatedNameOf(p), split?.name ?? ""]) {
+    for (const name of [relatedNameOf(p), split?.name ?? "", plain]) {
       if (base || !name) continue;
       if (byKey.has(normKey(name))) {
         base = byKey.get(normKey(name));
@@ -258,7 +274,7 @@ export function linkQuickMoveIns(plans: NormalizedPlan[]): NormalizedPlan[] {
     }
     // A plan's code is no name: David Weekley's homes say "F057" where its
     // plans are "The Wagoner" (Palmera, 2026-09-23), so the footage is asked.
-    const named = relatedNameOf(p);
+    const named = plain;
     const codeOnly = /^[a-z]{0,3}\d{2,5}[a-z]?$/i.test(named.replace(/\s+/g, ""));
     if (!base && (!named || codeOnly) && typeof p.sqft === "number" && p.sqft > 0) {
       // Only when the footage points at one plan: two plans that size is a guess.
@@ -276,8 +292,9 @@ export function linkQuickMoveIns(plans: NormalizedPlan[]): NormalizedPlan[] {
       ...p,
       relatedPlanKey: base?.planKey ?? null,
       // A home whose plan is not among the community's keeps the plan's
-      // name, not its code ("F008 - The Truman" is The Truman).
-      relatedPlanName: base?.name ?? (split?.name || relatedNameOf(p) || null),
+      // name, not its code ("F008 - The Truman" is The Truman), and not
+      // the elevation of the home ("3638F E-1" is 3638F).
+      relatedPlanName: base?.name ?? (split?.name || plain || null),
       relatedPlanMatch: matchedBy,
     };
   });

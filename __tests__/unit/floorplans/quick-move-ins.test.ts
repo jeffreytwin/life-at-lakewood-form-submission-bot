@@ -9,6 +9,7 @@ import {
   withPlanPicturesOnHomes,
   withPlanTypesOnHomes,
   withLinksAsRead,
+  withoutElevation,
   withQuickMoveInPictures,
   withQuickMoveInPrices,
   priceTagOf,
@@ -493,6 +494,67 @@ describe("linkQuickMoveIns and plan codes", () => {
     const coded = { ...colston, raw: { planId: "F060" } };
     const home = plan({ planKey: "2 main st", name: "2 Main St", quickMoveIn: true, sqft: 3026, relatedPlanName: "F060 (The Colston II)" });
     expect(linkQuickMoveIns([wagoner, coded, home])[2]).toMatchObject({ relatedPlanKey: "the colston", relatedPlanMatch: "plan-id" });
+  });
+});
+
+// Star Farms (Perry, Jeff 2026-12-11): the cards read "Design 3638F E-1",
+// the design and the elevation the home was built with. A reading that kept
+// the elevation left six homes without a plan, though 3638F and 3479F were
+// both on the page.
+describe("a home that names its plan with its elevation", () => {
+  const plan = (over: Partial<NormalizedPlan>): NormalizedPlan => ({
+    planKey: "x", name: "x", price: null, priceDisplay: null, beds: "5", baths: "4.5", sqft: null, garages: null,
+    homeType: null, quickMoveIn: false, comingSoon: false, sourceUrl: null, galleryImages: [], blueprintImages: [], ...over,
+  });
+  const coded = plan({ planKey: "3638f", name: "3638F", sqft: 3638, raw: { planId: "3638F" } });
+  const uncoded = plan({ planKey: "3479f", name: "3479F", sqft: 3479 });
+  const home = (street: string, relatedPlanName: string) =>
+    plan({ planKey: street.toLowerCase().replace(/ /g, "-"), name: street, quickMoveIn: true, sqft: 3904, relatedPlanName });
+
+  it("takes an elevation off the end of a plan's name, and nothing else", () => {
+    expect(withoutElevation("3638F E-1")).toBe("3638F");
+    expect(withoutElevation("3638F E-70")).toBe("3638F");
+    expect(withoutElevation("Design 3479F E-30")).toBe("Design 3479F");
+    expect(withoutElevation("3638F")).toBe("3638F");
+    expect(withoutElevation("Cedar 2")).toBe("Cedar 2");
+    expect(withoutElevation("Type E")).toBe("Type E");
+    expect(withoutElevation("The Benton")).toBe("The Benton");
+    expect(withoutElevation("E-1")).toBe("E-1");
+  });
+
+  it("ties the home to its plan, by the plan's code or its name", () => {
+    const got = linkQuickMoveIns([
+      coded,
+      uncoded,
+      home("3828 Pinto Lane", "3638F E-1"),
+      home("3706 Pinto Lane", "3638F E-50"),
+      home("3616 Pinto Lane", "3479F E-30"),
+      home("3518 Pinto Lane", "Design 3638F E-70"),
+    ]);
+    expect(got.slice(2).map((h) => [h.relatedPlanKey, h.relatedPlanName, h.relatedPlanMatch])).toEqual([
+      ["3638f", "3638F", "plan-id"],
+      ["3638f", "3638F", "plan-id"],
+      ["3479f", "3479F", "plan-name"],
+      ["3638f", "3638F", "plan-name"],
+    ]);
+    expect(got.slice(0, 2).map((p) => p.hasQuickMoveIns)).toEqual([true, true]);
+  });
+
+  it("asks no review of a home filed under the plan already", () => {
+    const filed = { ...home("3828 Pinto Lane", "3638F"), relatedPlanKey: "3638f" };
+    const read = linkQuickMoveIns([coded, home("3828 Pinto Lane", "3638F E-1")])[1];
+    expect(fieldChanges(filed, read).map((c) => c.field)).toEqual([]);
+  });
+
+  it("names the plan without the elevation where the community does not have it", () => {
+    const got = linkQuickMoveIns([uncoded, home("3828 Pinto Lane", "3638F E-1")])[1];
+    expect(got).toMatchObject({ relatedPlanKey: null, relatedPlanName: "3638F", relatedPlanMatch: "unmatched" });
+  });
+
+  it("finds a plan really named with one before it looks without", () => {
+    const lettered = plan({ planKey: "alto-e-2", name: "Alto E-2" });
+    const plain = plan({ planKey: "alto", name: "Alto" });
+    expect(linkQuickMoveIns([plain, lettered, home("1 Main St", "Alto E-2")])[2].relatedPlanKey).toBe("alto-e-2");
   });
 });
 
