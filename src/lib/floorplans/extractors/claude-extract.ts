@@ -30,7 +30,7 @@ import { looksLikeHighlights, looksLikeSpecList, looksLikeTagline, writtenInSent
 import { seriesOf as seriesOfPage } from "@/lib/floorplans/series-labels";
 import { ashtonPictures, ashtonTour, isAshtonPage } from "@/lib/floorplans/extractors/ashton";
 import { isMedallionPage, medallionTour } from "@/lib/floorplans/extractors/medallion";
-import { isRichmondPage, richmondTour } from "@/lib/floorplans/extractors/richmond";
+import { isRichmondPage, richmondHeroPictures, richmondHomeGallery, richmondTour } from "@/lib/floorplans/extractors/richmond";
 import { isWilliamRyanPage, williamRyanPictures } from "@/lib/floorplans/extractors/william-ryan";
 import { relatedNameFromPage } from "@/lib/floorplans/quick-move-ins";
 import { type GalleryMeta, type NormalizedPlan, type Room, normKey } from "@/lib/floorplans/types";
@@ -1197,13 +1197,19 @@ export async function readPlanPageWithClaude(
   // pictures, whole, which no heading or gallery block marks (weekley.ts).
   const weekley = isWeekleyPage(page_.url || plan.sourceUrl);
   const weekleyPhotos = weekley ? weekleyPictures(html, page_.url || plan.sourceUrl) : [];
+  // Richmond American's pages open on a carousel under no heading: a
+  // home's own photographs, which are its gallery where it shows more than
+  // one, and never a drawing (richmond.ts; Jeff, 2026-12-12).
+  const richmond = isRichmondPage(page_.url || plan.sourceUrl);
+  const richmondHero = richmond ? richmondHeroPictures(html, page_.url || plan.sourceUrl) : [];
+  const richmondHome = richmond && plan.quickMoveIn ? richmondHomeGallery(html, page_.url || plan.sourceUrl) : null;
   // Read off the page's gallery headings, or failing those its first
   // carousel of captioned slides (Pulte).
   const headed = ashton
     ? { first: ashtonPhotos, drop: new Set<string>() }
     : weekleyPhotos.length
       ? { first: weekleyPhotos, drop: new Set<string>() }
-      : firstGallery(html, page_.url);
+      : (richmondHome ?? firstGallery(html, page_.url));
   const lightbox = ashton || headed.first.length ? null : lightboxGallery(html, page_.url);
   const carousel = ashton || headed.first.length || lightbox?.first.length ? null : captionedCarousel(html, page_.url, plan.quickMoveIn ? undefined : plan.name);
   const marked = lightbox?.first.length
@@ -1328,6 +1334,10 @@ export async function readPlanPageWithClaude(
   for (const image of gallery.first) {
     const caption = image.alt.trim();
     if (!caption) continue;
+    // The front a Richmond home's carousel opens on, "Exterior of the
+    // Fraser floor plan", stays its main picture, as the list's does below:
+    // called an outside view it would trail, and the entry hall would lead.
+    if (richmondHome && photos[0] && pictureKey(fullSize(image.src, html)) === pictureKey(photos[0])) continue;
     said[fullSize(image.src, html)] = { caption, room: classifyRoom(caption), kind: "photo" };
   }
   const outside = Object.fromEntries([
@@ -1345,13 +1355,14 @@ export async function readPlanPageWithClaude(
   // and Claude's reading is not asked for them: Stock's came and went from
   // night to night as Claude did or did not report them (2026-09-23).
   // Nor is a picture the markup puts in the page's photo gallery a drawing
-  // on Claude's word alone (drawingsNotShownAsPhotos).
+  // on Claude's word alone (drawingsNotShownAsPhotos), nor one in the
+  // carousel a Richmond page opens on, whose button reads "Floor plan".
   // A David Weekley plan's drawing is in its page's data or its community
   // page's, never its markup (weekley.ts); a home's page draws its own,
   // which the markup gives as for anyone's.
   const weekleyDrawings = weekley ? await weekleyDrawingsFor(html, page_.url || plan.sourceUrl, read) : [];
   const markedDrawings = weekleyDrawings.length ? weekleyDrawings : drawingsMarked(html, page_.url);
-  const shownAsPhotos = [...outsides, ...gallery.first, ...carried].map((i) => fullSize(i.src, html));
+  const shownAsPhotos = [...outsides, ...gallery.first, ...carried, ...richmondHero].map((i) => fullSize(i.src, html));
   const blueprints = [
     ...plan.blueprintImages,
     ...(markedDrawings.length ? markedDrawings : drawingsNotShownAsPhotos(pictureAddresses(page.blueprintImages), shownAsPhotos)),
