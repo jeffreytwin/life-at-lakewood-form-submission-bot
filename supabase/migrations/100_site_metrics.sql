@@ -13,7 +13,7 @@
 -- wr_syncs (migration 099), one feed per report:
 -- "site_joins:Life At Lakewood", "hand_raises:Life At Parrish" and so on.
 --
--- (Not yet applied to production.)
+-- (Applied to production 2026-12-14 via MCP.)
 
 -- ============================================================
 -- SITE METRIC MONTHS: one count per number, site and month
