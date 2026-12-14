@@ -1,0 +1,367 @@
+/**
+ * Reads the Salesforce report "Booked Commission This Year - Owner" as its
+ * Analytics API returns it, run with details (Jeff, 2026-12-14). It is the
+ * source of the War Room's booked numbers: one row per contract, grouped
+ * by the month its contract was executed.
+ *
+ * Columns are found by their API names (OPPORTUNITY_NAME,
+ * Opportunity.Revenue__c) and, failing that, by their headings, so a
+ * column can be moved or relabelled without breaking this. The month comes
+ * from the grouping over each group of rows, not from a column.
+ *
+ * A changed report has to fail loudly: if the contract, revenue or owner
+ * commission columns or the month grouping can't be found, or the report
+ * came back cut short, the result is an error and no rows, so the War Room
+ * keeps its last good numbers rather than taking zeros.
+ */
+
+import { asRecord, idWith, norm, shown, unwrapReport, type Cell } from "@/lib/reviews/parse-closings-report";
+
+export interface BookedContract {
+  salesforce_opportunity_id: string;
+  opportunity_name: string | null;
+  account_name: string | null;
+  /** The salesperson */
+  owner_name: string | null;
+  /** The site ("Life At Lakewood") or another source ("Personal Network") */
+  lead_source: string | null;
+  stage: string | null;
+  /** "2026-03": the month the contract was executed */
+  contract_month: string;
+  estimated_close_date: string | null;
+  closing_date: string | null;
+  offering_amount: number | null;
+  /** Gross commission before agent splits */
+  revenue: number;
+  /** Commission to the business owner, after splits */
+  owner_commission: number;
+}
+
+export interface ParsedBookedReport {
+  rows: BookedContract[];
+  /**
+   * Every month the report speaks for, "2026-01" on, sorted: its date
+   * window and the months of its groups. A contract stored for one of these
+   * months and not in the report is no longer booked there.
+   */
+  months: string[];
+  /** Things worth knowing that didn't stop the report being read. */
+  problems: string[];
+  /** Why the report can't be used; rows and months are empty when set. */
+  error: string | null;
+  /** The column headings the report does have, to help fix a missing one. */
+  columns: string[];
+}
+
+/** The field the report groups by: the month the contract was executed. */
+export const MONTH_GROUPING = "Opportunity.Contract_Executed_Date__c";
+
+interface Wanted {
+  /** API names, matched without regard to case */
+  api: string[];
+  /** Headings, normalized; exact matches first, then ones containing these */
+  labels: string[];
+  /** Headings that are never this column, though they contain a label above */
+  not?: RegExp;
+}
+
+const COLUMNS = {
+  opportunityId: { api: ["OPPORTUNITY_ID", "Opportunity.Id"], labels: ["opportunity id"] },
+  // The cell's value behind the name is the Opportunity's id.
+  opportunityName: { api: ["OPPORTUNITY_NAME", "Opportunity.Name"], labels: ["opportunity name"] },
+  stage: { api: ["STAGE_NAME", "Opportunity.StageName"], labels: ["stage"] },
+  account: { api: ["ACCOUNT_NAME", "Account.Name"], labels: ["account name"] },
+  // "Commission to Business Owner" has "owner" in it and is not who owns the deal.
+  owner: {
+    api: ["FULL_NAME", "OWNER_FULL_NAME"],
+    labels: ["opportunity owner", "owner full name", "owner name", "owner"],
+    not: /commission/,
+  },
+  leadSource: { api: ["Account.Lead_Source__c", "LEAD_SOURCE"], labels: ["account lead source", "lead source"] },
+  revenue: { api: ["Opportunity.Revenue__c"], labels: ["revenue"], not: /commission/ },
+  offering: { api: ["Opportunity.Offering_Amount__c"], labels: ["offering amount"] },
+  ownerCommission: {
+    api: ["Opportunity.Business_Owner_Commission__c"],
+    labels: ["commission to business owner", "business owner commission"],
+  },
+  estimatedClose: { api: ["Opportunity.Estimated_Close_Date__c"], labels: ["estimated close date"] },
+  // The official date, never the estimate.
+  closing: { api: ["Opportunity.Closing_Date__c"], labels: ["closing date"], not: /\b(estimated|est|expected|projected)\b/ },
+} satisfies Record<string, Wanted>;
+
+/** Date groupings that still name a month of a year in their value. */
+const MONTHLY_GRANULARITIES = new Set(["month", "day", "none"]);
+
+const MONTH_NAMES = [
+  "january", "february", "march", "april", "may", "june",
+  "july", "august", "september", "october", "november", "december",
+];
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "2026-03" from "2026-03-01", or from a heading like "March 2026". */
+export function monthOf(value: unknown, label: unknown): string | null {
+  if (typeof value === "string") {
+    const m = value.match(/^(\d{4})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}`;
+  }
+  if (typeof label === "string") {
+    const m = label.trim().toLowerCase().match(/^([a-z]+)\.?\s+(\d{4})$/);
+    if (m) {
+      const i = MONTH_NAMES.findIndex((name) => name.startsWith(m[1]) && m[1].length >= 3);
+      if (i !== -1) return `${m[2]}-${pad(i + 1)}`;
+    }
+  }
+  return null;
+}
+
+/** "2026-12-18" from the cell's value, or from a label like "12/18/2026". */
+function dateOf(cell: Cell | undefined): string | null {
+  if (!cell) return null;
+  if (typeof cell.value === "string" && /^\d{4}-\d{2}-\d{2}/.test(cell.value)) return cell.value.slice(0, 10);
+  const m = shown(cell)?.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? `${m[3]}-${pad(Number(m[1]))}-${pad(Number(m[2]))}` : null;
+}
+
+const finite = (n: unknown): number | null => {
+  if (typeof n === "number") return Number.isFinite(n) ? n : null;
+  if (typeof n === "string" && n.trim() !== "" && Number.isFinite(Number(n))) return Number(n);
+  return null;
+};
+
+/**
+ * Dollars from a currency cell: its value is { amount, currency } or a
+ * plain number; failing those, the label as shown ("$11,868.00",
+ * "USD 11,868.00", "($500.00)"). Null when the cell is empty.
+ */
+export function amountOf(cell: Cell | undefined): number | null {
+  if (!cell) return null;
+  const record = asRecord(cell.value);
+  const fromValue = record ? finite(record.amount) : finite(cell.value);
+  if (fromValue !== null) return fromValue;
+  const label = shown(cell);
+  if (!label) return null;
+  const digits = label.replace(/[^0-9.]/g, "");
+  if (!/\d/.test(digits) || !Number.isFinite(Number(digits))) return null;
+  const negative = /^\(.*\)$/.test(label) || label.includes("-");
+  return negative ? -Number(digits) : Number(digits);
+}
+
+/** "2026-01" through "2026-12" for a window from "2026-01-01" to "2026-12-31". */
+function monthsBetween(start: string, end: string): string[] {
+  let [y, m] = start.split("-").map(Number);
+  const [endY, endM] = end.split("-").map(Number);
+  const out: string[] = [];
+  // Ten years at most, so a window of all time doesn't run on.
+  while ((y < endY || (y === endY && m <= endM)) && out.length < 120) {
+    out.push(`${y}-${pad(m)}`);
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+  }
+  return out;
+}
+
+const failed = (error: string, columns: string[] = [], problems: string[] = []): ParsedBookedReport => ({
+  rows: [],
+  months: [],
+  problems,
+  error,
+  columns,
+});
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function parseBookedReport(input: unknown): ParsedBookedReport {
+  const report = unwrapReport(input);
+  if (!report) return failed("No Salesforce report found in the payload");
+
+  const metadata = asRecord(report.reportMetadata) ?? {};
+  const extended = asRecord(report.reportExtendedMetadata) ?? {};
+  const factMap = asRecord(report.factMap) ?? {};
+
+  const detailNames: string[] = Array.isArray(metadata.detailColumns) ? metadata.detailColumns.map(String) : [];
+  const detailInfo = asRecord(extended.detailColumnInfo) ?? {};
+  const labels = detailNames.map((name) => {
+    const label = asRecord(detailInfo[name])?.label;
+    return typeof label === "string" ? label : name;
+  });
+
+  // Salesforce returns at most 2,000 detail rows and says so here; a
+  // report cut short would book too little.
+  if (report.allData === false) {
+    return failed(
+      "The report came back cut short (Salesforce sends at most 2,000 rows with details): narrow its date range",
+      labels,
+    );
+  }
+  if (report.hasDetailRows === false || detailNames.length === 0) {
+    return failed("The report has no detail rows: run it with details (includeDetails=true)", labels);
+  }
+
+  const normalized = labels.map(norm);
+  const apiNames = detailNames.map((n) => n.toLowerCase());
+  /** The column by API name, else by heading: exact first, then one containing it. */
+  const find = (w: Wanted): number => {
+    for (const name of w.api) {
+      const i = apiNames.indexOf(name.toLowerCase());
+      if (i !== -1) return i;
+    }
+    const ok = (i: number) => !w.not || !w.not.test(normalized[i]);
+    for (const l of w.labels) {
+      const i = normalized.findIndex((h, j) => h === l && ok(j));
+      if (i !== -1) return i;
+    }
+    for (const l of w.labels) {
+      const i = normalized.findIndex((h, j) => h.includes(l) && ok(j));
+      if (i !== -1) return i;
+    }
+    return -1;
+  };
+  const col = Object.fromEntries(Object.entries(COLUMNS).map(([k, w]) => [k, find(w)])) as Record<
+    keyof typeof COLUMNS,
+    number
+  >;
+
+  const missing: string[] = [];
+  if (col.opportunityId === -1 && col.opportunityName === -1) missing.push("Opportunity Name");
+  if (col.revenue === -1) missing.push("Revenue");
+  if (col.ownerCommission === -1) missing.push("Commission to Business Owner");
+
+  // The month grouping: by its field's API name, else by its heading.
+  const groupingsDown: unknown[] = Array.isArray(metadata.groupingsDown) ? metadata.groupingsDown : [];
+  const groupInfo = asRecord(extended.groupingColumnInfo) ?? {};
+  const groupNames = groupingsDown.map((g) => String(asRecord(g)?.name ?? ""));
+  const isMonthField = (name: string, label: string) =>
+    name.toLowerCase() === MONTH_GROUPING.toLowerCase() || norm(label).includes("contract executed");
+  const monthDepth = groupNames.findIndex((name) => {
+    const label = asRecord(groupInfo[name])?.label;
+    return isMonthField(name, typeof label === "string" ? label : name);
+  });
+  if (monthDepth === -1) missing.push("the grouping by Contract Executed Date");
+  if (missing.length > 0) return failed(`The report is missing: ${missing.join(", ")}`, labels);
+
+  const granularity = asRecord(groupingsDown[monthDepth])?.dateGranularity;
+  if (typeof granularity === "string" && !MONTHLY_GRANULARITIES.has(granularity.toLowerCase())) {
+    return failed(`The report groups Contract Executed Date by ${granularity}: group it by calendar month`, labels);
+  }
+
+  // Every group by its key ("0", or "0_2" for the third group inside the
+  // first), which is also where its rows sit in the fact map ("0_2!T").
+  const groups = new Map<string, Record<string, unknown>>();
+  const walk = (level: unknown, path: string[]) => {
+    if (!Array.isArray(level)) return;
+    level.forEach((g, i) => {
+      const group = asRecord(g);
+      if (!group) return;
+      const key = typeof group.key === "string" ? group.key : [...path, String(i)].join("_");
+      groups.set(key, group);
+      walk(group.groupings, key.split("_"));
+    });
+  };
+  walk(asRecord(report.groupingsDown)?.groupings, []);
+
+  const problems: string[] = [];
+  const contracts = new Map<string, BookedContract>();
+  const groupMonths = new Set<string>();
+  let noMonth = 0;
+  let noId = 0;
+  let noRevenue = 0;
+  let noCommission = 0;
+  let movedMonth = 0;
+
+  for (const [factKey, entry] of Object.entries(factMap)) {
+    const path = factKey.match(/^(\d+(?:_\d+)*)!T$/)?.[1].split("_");
+    // Rows sit under the month's group or a group inside it.
+    if (!path || path.length <= monthDepth) continue;
+    const rows = asRecord(entry)?.rows;
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+
+    const group = groups.get(path.slice(0, monthDepth + 1).join("_"));
+    const month = group ? monthOf(group.value, group.label) : null;
+    if (!month) {
+      // Contracts with no executed date (Salesforce's "-" group) belong to no month.
+      noMonth += rows.length;
+      continue;
+    }
+    groupMonths.add(month);
+
+    for (const row of rows) {
+      const dataCells = asRecord(row)?.dataCells;
+      if (!Array.isArray(dataCells)) continue;
+      const at = (i: number): Cell | undefined => (i === -1 ? undefined : (dataCells[i] as Cell | undefined));
+      const id =
+        idWith("006", at(col.opportunityId)?.value) ??
+        idWith("006", shown(at(col.opportunityId))) ??
+        idWith("006", at(col.opportunityName)?.value);
+      if (!id) {
+        noId++;
+        continue;
+      }
+      const revenue = amountOf(at(col.revenue));
+      const commission = amountOf(at(col.ownerCommission));
+      if (revenue === null) noRevenue++;
+      if (commission === null) noCommission++;
+      const held = contracts.get(id);
+      if (held) {
+        // Listed under an outer group as well as an inner one: the same row.
+        if (held.contract_month !== month) movedMonth++;
+        continue;
+      }
+      contracts.set(id, {
+        salesforce_opportunity_id: id,
+        opportunity_name: shown(at(col.opportunityName)),
+        account_name: shown(at(col.account)),
+        owner_name: shown(at(col.owner)),
+        lead_source: shown(at(col.leadSource)),
+        stage: shown(at(col.stage)),
+        contract_month: month,
+        estimated_close_date: dateOf(at(col.estimatedClose)),
+        closing_date: dateOf(at(col.closing)),
+        offering_amount: amountOf(at(col.offering)),
+        revenue: revenue ?? 0,
+        owner_commission: commission ?? 0,
+      });
+    }
+  }
+
+  if (noMonth > 0) problems.push(`${plural(noMonth, "row")} with no Contract Executed month left out`);
+  if (noId > 0) problems.push(`${plural(noId, "row")} with no Opportunity id left out`);
+  if (noRevenue > 0) problems.push(`${plural(noRevenue, "contract")} with no Revenue, counted as $0`);
+  if (noCommission > 0) problems.push(`${plural(noCommission, "contract")} with no Commission to Business Owner, counted as $0`);
+  if (movedMonth > 0) problems.push(`${plural(movedMonth, "contract")} listed under two months; the first kept`);
+
+  // The window the report covers, when its date filter is on the same
+  // field it groups by. A contract in the window and not in the report is
+  // no longer booked there; a month with no contracts has no group.
+  const months = new Set(groupMonths);
+  const filter = asRecord(metadata.standardDateFilter);
+  const filterColumn = String(filter?.column ?? "");
+  const start = typeof filter?.startDate === "string" ? filter.startDate : null;
+  const end = typeof filter?.endDate === "string" ? filter.endDate : null;
+  const filterOnMonth =
+    filterColumn.toLowerCase() === groupNames[monthDepth].toLowerCase() ||
+    filterColumn.toLowerCase().includes("contract_executed");
+  if (filterOnMonth && start && end && /^\d{4}-\d{2}/.test(start) && /^\d{4}-\d{2}/.test(end)) {
+    for (const m of monthsBetween(start, end)) months.add(m);
+  } else {
+    // No window to go by: the whole calendar years the groups fall in.
+    const years = new Set([...groupMonths].map((m) => m.slice(0, 4)));
+    for (const y of years) for (const m of monthsBetween(`${y}-01`, `${y}-12`)) months.add(m);
+    if (years.size > 0) {
+      problems.push(
+        `The report's date filter isn't a Contract Executed Date range; took it to cover all of ${[...years].sort().join(", ")}`,
+      );
+    }
+  }
+
+  return {
+    rows: [...contracts.values()],
+    months: [...months].sort(),
+    problems,
+    error: null,
+    columns: labels,
+  };
+}

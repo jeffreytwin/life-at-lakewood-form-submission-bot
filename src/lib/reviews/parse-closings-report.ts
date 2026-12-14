@@ -17,7 +17,7 @@
  * used as it stands.
  */
 
-interface Cell {
+export interface Cell {
   label: string;
   value: unknown;
 }
@@ -45,23 +45,23 @@ export interface ParsedClosingsReport {
   columns: string[];
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** A Salesforce record id: 15 or 18 letters and digits, starting with the object's prefix. */
-function idWith(prefix: string, value: unknown): string | null {
+export function idWith(prefix: string, value: unknown): string | null {
   return typeof value === "string" && /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(value) && value.startsWith(prefix)
     ? value
     : null;
 }
 
-const shown = (cell: Cell | undefined): string | null => {
+export const shown = (cell: Cell | undefined): string | null => {
   if (!cell) return null;
   const label = typeof cell.label === "string" ? cell.label.trim() : "";
   // Salesforce shows an empty cell as "-".
   return label === "" || label === "-" ? null : label;
 };
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+export function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
@@ -93,7 +93,14 @@ function findReport(value: unknown, depth: number): Record<string, unknown> | nu
   return null;
 }
 
-export function parseClosingsReport(input: unknown): ParsedClosingsReport {
+/**
+ * The report from what a Zap sent: the report itself, its JSON as text, or
+ * either inside an envelope. Zapier's Salesforce API step hands over
+ * { request, response: { status, headers, body: "<the report as text>",
+ * data: <the report> } }, so the report is looked for a few layers in.
+ * Null if there is no report to be found.
+ */
+export function unwrapReport(input: unknown): Record<string, unknown> | null {
   let raw = input;
   if (typeof raw === "string") {
     try {
@@ -102,11 +109,12 @@ export function parseClosingsReport(input: unknown): ParsedClosingsReport {
       raw = null;
     }
   }
+  return findReport(raw, 0);
+}
+
+export function parseClosingsReport(input: unknown): ParsedClosingsReport {
   // However the Zap came by the report, it may arrive inside an envelope.
-  // Zapier's Salesforce API step hands over { request, response: { status,
-  // headers, body: "<the report as text>", data: <the report> } }, so the
-  // report is looked for a few layers in.
-  const report = findReport(raw, 0);
+  const report = unwrapReport(input);
   const detailColumns = asRecord(report?.reportMetadata)?.detailColumns;
   const info = asRecord(asRecord(report?.reportExtendedMetadata)?.detailColumnInfo) ?? {};
   const factMap = asRecord(report?.factMap) ?? {};
