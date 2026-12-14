@@ -25,6 +25,10 @@ export default function LoginPage() {
 
       if (res.ok) {
         router.push("/dashboard");
+      } else if (res.status >= 500) {
+        // The server is missing its sign-in settings: say so, rather than
+        // blaming the password.
+        setError("Sign-in is not set up on the server. Please let Jeff know.");
       } else {
         setError("Invalid username or password.");
       }

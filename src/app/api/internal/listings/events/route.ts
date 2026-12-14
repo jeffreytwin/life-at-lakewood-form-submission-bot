@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * works with or without the MFR prefix.
  */
 export async function GET(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const q = request.nextUrl.searchParams;
   const limit = Number.parseInt(q.get("limit") ?? "", 10);

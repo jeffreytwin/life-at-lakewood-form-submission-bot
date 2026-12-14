@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  * to one village per site; a clash says which village owns it.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id } = await params;
   try {

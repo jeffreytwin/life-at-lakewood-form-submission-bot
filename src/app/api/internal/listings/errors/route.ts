@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * sidebar badge asks with limit=0 for the count alone.
  */
 export async function GET(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const limit = Number.parseInt(request.nextUrl.searchParams.get("limit") ?? "", 10);
   try {
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
  * Change Log, marked dismissed.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const body = await request.json().catch(() => ({}));

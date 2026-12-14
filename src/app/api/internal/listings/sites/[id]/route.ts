@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * done here.
  */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id } = await params;
   try {

@@ -12,7 +12,7 @@ export const maxDuration = 120;
  * collection hold rows the engine does not own?
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id } = await params;
   try {
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
  * holds no picture for, so the next photo pass imports them again.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id } = await params;
   try {

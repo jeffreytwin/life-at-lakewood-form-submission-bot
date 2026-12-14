@@ -26,7 +26,7 @@ export const maxDuration = 120;
  * being onboarded gets its neighborhoods before its first run.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   let siteId: string | undefined;
   let source = "villages";

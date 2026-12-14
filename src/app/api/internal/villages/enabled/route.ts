@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * is written except from the Update Now button.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const body = await request.json().catch(() => ({}));

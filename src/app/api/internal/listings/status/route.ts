@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  * error events nobody has dismissed yet.
  */
 export async function GET(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const [{ data: settings }, { data: sites }, { data: runs }, openErrors, perSite, villages] = await Promise.all([

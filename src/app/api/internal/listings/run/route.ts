@@ -23,7 +23,7 @@ export const maxDuration = 300;
  * continues on the next call, or on the next idle tick.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   let body: Record<string, unknown> = {};
   try {

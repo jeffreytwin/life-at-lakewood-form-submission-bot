@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { errorMessage } from "@/lib/shared/errors";
 import { HubError } from "@/lib/listings/hub";
+import { SESSION_COOKIE, hasMachineCredential, verifySession } from "@/lib/auth/session";
 
 /** A HubError keeps its status and message; anything else is a logged 500. */
 export function engineErrorResponse(error: unknown, context: string): NextResponse {
@@ -17,12 +18,10 @@ export function engineErrorResponse(error: unknown, context: string): NextRespon
   return NextResponse.json({ error: "Internal server error" }, { status: 500 });
 }
 
-export function authorizeEngineRequest(request: NextRequest): NextResponse | null {
-  const session = request.cookies.get("session")?.value === "authenticated";
-  const apiKey = request.headers.get("x-api-key");
-  const adminOk = !!process.env.ADMIN_API_KEY && apiKey === process.env.ADMIN_API_KEY;
-  const bearer = request.headers.get("authorization");
-  const cronOk = !!process.env.CRON_SECRET && bearer === `Bearer ${process.env.CRON_SECRET}`;
-  if (session || adminOk || cronOk) return null;
+export async function authorizeEngineRequest(request: NextRequest): Promise<NextResponse | null> {
+  // The session is the signed token (lib/auth/session.ts); the middleware
+  // checks the same, this is the second look.
+  if (await verifySession(request.cookies.get(SESSION_COOKIE)?.value)) return null;
+  if (await hasMachineCredential(request.headers)) return null;
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }
