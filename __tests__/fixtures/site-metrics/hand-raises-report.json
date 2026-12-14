@@ -1,0 +1,107 @@
+{
+  "attributes": {
+    "describeUrl": "/services/data/v62.0/analytics/reports/00OHs000000HrBBBBB/describe",
+    "instancesUrl": "/services/data/v62.0/analytics/reports/00OHs000000HrBBBBB/instances",
+    "reportId": "00OHs000000HrBBBBB",
+    "reportName": "Hand Raises - Life At Parrish",
+    "type": "Report"
+  },
+  "allData": true,
+  "factMap": {
+    "0!0": { "aggregates": [{ "label": "2", "value": 2 }] },
+    "0!1": { "aggregates": [{ "label": "1", "value": 1 }] },
+    "0!T": { "aggregates": [{ "label": "3", "value": 3 }] },
+    "1!0": { "aggregates": [{ "label": "4", "value": 4 }] },
+    "1!1": { "aggregates": [{ "label": "1", "value": 1 }] },
+    "1!T": { "aggregates": [{ "label": "5", "value": 5 }] },
+    "2!0": { "aggregates": [{ "label": "0", "value": 0 }] },
+    "2!1": { "aggregates": [{ "label": "2", "value": 2 }] },
+    "2!T": { "aggregates": [{ "label": "2", "value": 2 }] },
+    "T!0": { "aggregates": [{ "label": "6", "value": 6 }] },
+    "T!1": { "aggregates": [{ "label": "4", "value": 4 }] },
+    "T!T": { "aggregates": [{ "label": "10", "value": 10 }] }
+  },
+  "groupingsAcross": {
+    "groupings": [
+      { "groupings": [], "key": "0", "label": "Agent A", "value": "005Hs00000AgentAAA" },
+      { "groupings": [], "key": "1", "label": "Agent B", "value": "005Hs00000AgentBAA" }
+    ]
+  },
+  "groupingsDown": {
+    "groupings": [
+      { "groupings": [], "key": "0", "label": "October 2026", "value": "2026-10-01" },
+      { "groupings": [], "key": "1", "label": "November 2026", "value": "2026-11-01" },
+      { "groupings": [], "key": "2", "label": "December 2026", "value": "2026-12-01" }
+    ]
+  },
+  "hasDetailRows": false,
+  "picklistColors": {},
+  "reportExtendedMetadata": {
+    "aggregateColumnInfo": {
+      "RowCount": {
+        "acrossGroupingContext": null,
+        "dataType": "int",
+        "downGroupingContext": null,
+        "label": "Record Count"
+      }
+    },
+    "detailColumnInfo": {},
+    "groupingColumnInfo": {
+      "Lead.Date_of_Positive_Response__c": {
+        "dataType": "date",
+        "groupingLevel": 0,
+        "label": "Date of Positive Response"
+      },
+      "OWNER_FULL_NAME": {
+        "dataType": "string",
+        "groupingLevel": 0,
+        "label": "Lead Owner"
+      }
+    }
+  },
+  "reportMetadata": {
+    "aggregates": ["RowCount"],
+    "chart": null,
+    "currency": null,
+    "detailColumns": [],
+    "developerName": "Hand_Raises_Life_At_Parrish",
+    "groupingsAcross": [
+      { "dateGranularity": "None", "name": "OWNER_FULL_NAME", "sortAggregate": null, "sortOrder": "Asc" }
+    ],
+    "groupingsDown": [
+      {
+        "dateGranularity": "Month",
+        "name": "Lead.Date_of_Positive_Response__c",
+        "sortAggregate": null,
+        "sortOrder": "Asc"
+      }
+    ],
+    "hasDetailRows": false,
+    "hasRecordCount": true,
+    "id": "00OHs000000HrBBBBB",
+    "name": "Hand Raises - Life At Parrish",
+    "reportBooleanFilter": null,
+    "reportFilters": [
+      {
+        "column": "LEAD_SOURCE",
+        "filterType": "fieldValue",
+        "isRunPageEditable": true,
+        "operator": "equals",
+        "value": "Life At Parrish"
+      }
+    ],
+    "reportFormat": "MATRIX",
+    "reportType": { "label": "Leads", "type": "LeadList" },
+    "scope": "organization",
+    "showGrandTotal": true,
+    "showSubtotals": true,
+    "sortBy": [],
+    "standardDateFilter": {
+      "column": "Lead.Date_of_Positive_Response__c",
+      "durationValue": "CUSTOM",
+      "endDate": null,
+      "startDate": "2024-12-01"
+    },
+    "standardFilters": null
+  }
+}

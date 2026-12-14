@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import { requestReports, SITE_METRIC_REPORTS, type RelayReport } from "@/lib/salesforce-reports/relay";
+
+const HOOK = "https://hooks.example.test/catch/1/abc/";
+
+const reports: RelayReport[] = [
+  { label: "Site Joins - Life At Parrish", reportId: "00OUp0000042joLMAQ", details: false, path: "site-metrics" },
+  { label: "Booked", reportId: "00OUp000001i4LtMAI", details: true, path: "war-room/booked-revenue" },
+];
+
+describe("requestReports", () => {
+  it("asks the relay Zap for each report with its id, details and path", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 200 }));
+    const outcome = await requestReports(reports, { hook: HOOK, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    expect(outcome).toEqual({ requested: 2, failed: [] });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
+    const bodies = calls.map(([url, init]) => ({ url, body: JSON.parse(String(init.body)) }));
+    expect(bodies).toEqual([
+      { url: HOOK, body: { report_id: "00OUp0000042joLMAQ", details: "false", path: "site-metrics" } },
+      { url: HOOK, body: { report_id: "00OUp000001i4LtMAI", details: "true", path: "war-room/booked-revenue" } },
+    ]);
+  });
+
+  it("keeps going when the Zap refuses one report", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("nope", { status: 500 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    const outcome = await requestReports(reports, { hook: HOOK, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    expect(outcome.requested).toBe(1);
+    expect(outcome.failed).toEqual([{ label: "Site Joins - Life At Parrish", error: "The relay Zap answered 500" }]);
+  });
+
+  it("keeps going when a request can't be sent at all", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    const outcome = await requestReports(reports, { hook: HOOK, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    expect(outcome.requested).toBe(1);
+    expect(outcome.failed).toEqual([{ label: "Site Joins - Life At Parrish", error: "network down" }]);
+  });
+
+  it("refuses to run without the hook address", async () => {
+    await expect(requestReports(reports, { hook: "  " })).rejects.toThrow("ZAPIER_REPORT_RELAY_HOOK is not set");
+  });
+});
+
+describe("SITE_METRIC_REPORTS", () => {
+  it("has a site joins and a hand raises report for each of the five sites, totals only", () => {
+    expect(SITE_METRIC_REPORTS).toHaveLength(10);
+    expect(SITE_METRIC_REPORTS.filter((r) => r.label.startsWith("Site Joins"))).toHaveLength(5);
+    expect(SITE_METRIC_REPORTS.filter((r) => r.label.startsWith("Hand Raises"))).toHaveLength(5);
+    expect(new Set(SITE_METRIC_REPORTS.map((r) => r.reportId)).size).toBe(10);
+    for (const r of SITE_METRIC_REPORTS) {
+      expect(r.reportId).toMatch(/^00O[a-zA-Z0-9]{15}$/);
+      expect(r.details).toBe(false);
+      expect(r.path).toBe("site-metrics");
+    }
+  });
+});

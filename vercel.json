@@ -67,6 +67,10 @@
     {
       "path": "/api/cron/review-reputation",
       "schedule": "41 10 * * *"
+    },
+    {
+      "path": "/api/cron/salesforce-reports",
+      "schedule": "19 10 * * *"
     }
   ]
 }
