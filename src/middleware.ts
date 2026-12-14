@@ -20,9 +20,23 @@ export function middleware(request: NextRequest) {
     }
   }
 
+  // The Overview page's site joins and hand raises, and its Refresh button,
+  // which costs Zap runs each press: signed-in browsers only.
+  if (pathname.startsWith("/api/internal/site-metrics")) {
+    if (!signedIn) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/api/internal/war-room/:path*", "/api/internal/war-room"],
+  matcher: [
+    "/dashboard/:path*",
+    "/api/internal/war-room/:path*",
+    "/api/internal/war-room",
+    "/api/internal/site-metrics/:path*",
+    "/api/internal/site-metrics",
+  ],
 };

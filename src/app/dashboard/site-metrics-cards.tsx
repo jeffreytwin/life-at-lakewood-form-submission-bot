@@ -5,7 +5,8 @@
  * 2026-12-14): one card per number, every site's this month, last month
  * and year to date and all sites together, from the Salesforce reports
  * the Zap sends daily (/api/internal/site-metrics). Until a number's first
- * report arrives, its card says so rather than showing zeros.
+ * report arrives, its card says so rather than showing zeros. Refresh asks
+ * Salesforce for all of them now (/api/internal/site-metrics/refresh).
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -26,12 +27,25 @@ const asOf = (iso: string) =>
 /** A site's count, or a dash when its report has never come through. */
 const shown = (n: number | null, synced: boolean) => (!synced || n === null ? "—" : n.toLocaleString("en-US"));
 
-function SiteMetricCard({ label, data, failed }: { label: string; data: MetricSummary | undefined; failed: boolean }) {
+function SiteMetricCard({
+  label,
+  data,
+  failed,
+  action,
+}: {
+  label: string;
+  data: MetricSummary | undefined;
+  failed: boolean;
+  action?: React.ReactNode;
+}) {
   return (
     <div className="card">
       <div className="card-header">
         <h3>{label}</h3>
-        {data?.ready && data.syncedAt && <span className="text-muted text-sm">As of {asOf(data.syncedAt)}</span>}
+        <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {data?.ready && data.syncedAt && <span className="text-muted text-sm">As of {asOf(data.syncedAt)}</span>}
+          {action}
+        </span>
       </div>
       {!data ? (
         <p className="text-muted text-sm">{failed ? "Couldn't load these numbers" : "Loading..."}</p>
@@ -80,6 +94,8 @@ function SiteMetricCard({ label, data, failed }: { label: string; data: MetricSu
 export default function SiteMetricsCards() {
   const [summary, setSummary] = useState<SiteMetricsSummary | null>(null);
   const [failed, setFailed] = useState(false);
+  // "asking" while Salesforce is being asked and the reports are on their way.
+  const [pull, setPull] = useState<"idle" | "asking" | "failed">("idle");
 
   const refresh = useCallback(() => {
     fetch("/api/internal/site-metrics")
@@ -101,10 +117,41 @@ export default function SiteMetricsCards() {
     return () => clearInterval(interval);
   }, [refresh]);
 
+  // The reports come back through the Zap over the next several seconds, so
+  // the numbers are read again a few times before the button frees up.
+  const pullNow = useCallback(async () => {
+    setPull("asking");
+    try {
+      const r = await fetch("/api/internal/site-metrics/refresh", { method: "POST" });
+      if (!r.ok) throw new Error(String(r.status));
+      for (const wait of [8000, 12000, 20000]) {
+        await new Promise((done) => setTimeout(done, wait));
+        refresh();
+      }
+      setPull("idle");
+    } catch {
+      setPull("failed");
+    }
+  }, [refresh]);
+
   const byMetric = (metric: MetricSummary["metric"]) => summary?.metrics.find((m) => m.metric === metric);
   return (
     <div className="grid-2 mb-4">
-      <SiteMetricCard label="Site Joins" data={byMetric("site_joins")} failed={failed} />
+      <SiteMetricCard
+        label="Site Joins"
+        data={byMetric("site_joins")}
+        failed={failed}
+        action={
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={pullNow}
+            disabled={pull === "asking"}
+            title="Ask Salesforce for the latest site joins and hand raises now"
+          >
+            {pull === "asking" ? "Refreshing..." : pull === "failed" ? "Refresh failed, try again" : "Refresh"}
+          </button>
+        }
+      />
       <SiteMetricCard label="Positive Hand Raises" data={byMetric("hand_raises")} failed={failed} />
     </div>
   );
