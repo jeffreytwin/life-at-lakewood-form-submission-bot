@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { formatStatus } from "@/lib/shared/status-display";
 import { formatDateTimeET } from "@/lib/shared/format-date";
+import SiteMetricsCards from "./site-metrics-cards";
 
 interface LeadDistEntry {
   agentName: string;
@@ -329,6 +330,8 @@ SUPABASE_SERVICE_ROLE_KEY=your-key`}
           </div>
         </div>
       </div>
+
+      <SiteMetricsCards />
 
       <div className="card mb-4">
         <div className="card-header">
