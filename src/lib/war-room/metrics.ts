@@ -2,6 +2,11 @@
  * The War Room's arithmetic (Jeff, 2026-11-07): how far along each goal
  * is, whether it is on pace for the year, what a period's numbers add up
  * to, and the lines of the Mission Briefing. No database here.
+ *
+ * Since 2026-12-14 the months are built from booked contracts (the
+ * Salesforce report) and the expenses entered by month; see
+ * buildMonthMetrics. Expenses lag, so profit only counts the months up to
+ * the last one with expenses entered.
  */
 
 import { daysInMonth, easternParts, type MonthMetrics } from "./sample-metrics";
@@ -11,15 +16,19 @@ export type GoalMetric = "transactions" | "pre_split" | "post_split" | "profit";
 export const GOAL_METRICS: GoalMetric[] = ["transactions", "pre_split", "post_split", "profit"];
 
 export const GOAL_LABELS: Record<GoalMetric, string> = {
-  transactions: "Transactions",
+  transactions: "Booked Contracts",
   pre_split: "Pre-Split Revenue",
   post_split: "Post-Split Revenue",
   profit: "Profit",
 };
 
-/** Which monthly figure a goal is measured against. */
+/**
+ * Which monthly figure a goal is measured against. The business tracks
+ * booked numbers, so the transactions goal counts contracts booked, not
+ * closings (Jeff, 2026-12-14); its key stays "transactions".
+ */
 const GOAL_SOURCE: Record<GoalMetric, keyof Omit<MonthMetrics, "month">> = {
-  transactions: "closings",
+  transactions: "contracts",
   pre_split: "preSplit",
   post_split: "postSplit",
   profit: "profit",
@@ -43,6 +52,12 @@ export interface GoalProgress extends GoalTarget {
   pace: PaceStatus;
   /** Year-end total at the current rate */
   projected: number;
+  /**
+   * Set on the profit goal when it is measured only through the months
+   * with expenses entered: the last of them ("2026-08"), or null when none
+   * are entered yet and the goal can't be measured. Absent otherwise.
+   */
+  countedThrough?: string | null;
 }
 
 /** Within this much of the expected share counts as on pace. */
@@ -68,19 +83,54 @@ export function paceStatus(progress: number, expected: number): PaceStatus {
   return "behind";
 }
 
-export function goalProgress(goals: GoalTarget[], months: MonthMetrics[], expected: number): GoalProgress[] {
+/**
+ * Share of the year gone by the end of `month` ("2026-08"), or by `now`
+ * if that is sooner.
+ */
+export function yearElapsedThrough(month: string, now: Date): number {
+  const [year, m] = month.split("-").map(Number);
+  const endOfMonth = new Date(Date.UTC(year, m - 1, daysInMonth(year, m), 17));
+  return Math.min(yearElapsed(year, now), yearElapsed(year, endOfMonth));
+}
+
+/** The months whose profit counts: those up to the last with expenses entered. */
+export function monthsWithExpenses(months: MonthMetrics[], expensesThrough: string | null): MonthMetrics[] {
+  return expensesThrough === null ? [] : months.filter((m) => m.month <= expensesThrough);
+}
+
+/**
+ * Each goal against the year's months. With `profit`, the profit goal is
+ * measured only through the months with expenses entered, and its pace
+ * against the share of the year those months make up: booked post-split
+ * for a month with no expenses yet is not profit. Without it (the sample
+ * figures), every month's profit counts.
+ */
+export function goalProgress(
+  goals: GoalTarget[],
+  months: MonthMetrics[],
+  expected: number,
+  profit?: { expensesThrough: string | null; now: Date },
+): GoalProgress[] {
   return goals.map((g) => {
     const key = GOAL_SOURCE[g.metric];
-    const actual = months.reduce((sum, m) => sum + m[key], 0);
+    const limited = g.metric === "profit" && profit !== undefined;
+    const counted = limited ? monthsWithExpenses(months, profit.expensesThrough) : months;
+    const share = !limited
+      ? expected
+      : profit.expensesThrough === null
+        ? 0
+        : Math.min(expected, yearElapsedThrough(profit.expensesThrough, profit.now));
+    const actual = counted.reduce((sum, m) => sum + m[key], 0);
     const progress = g.target > 0 ? actual / g.target : 0;
     return {
       ...g,
       label: GOAL_LABELS[g.metric],
       actual,
       progress,
-      expected,
-      pace: paceStatus(progress, expected),
-      projected: expected > 0 ? actual / expected : 0,
+      expected: share,
+      pace: paceStatus(progress, share),
+      projected: share > 0 ? actual / share : 0,
+      ...(limited ? { countedThrough: profit.expensesThrough } : {}),
     };
   });
 }
@@ -100,8 +150,18 @@ export interface PeriodTotals {
   preSplit: number;
   postSplit: number;
   adSpend: number;
-  profit: number;
-  /** preSplit ÷ adSpend, null with no spend */
+  /**
+   * postSplit less spending, over the period's months with expenses
+   * entered; null when none of them has expenses yet.
+   */
+  profit: number | null;
+  /**
+   * Set when the period runs past the months with expenses entered: the
+   * last month that profit (and ROAS) counts. Null when profit covers the
+   * whole period.
+   */
+  profitThrough: string | null;
+  /** preSplit ÷ adSpend over the months with expenses entered, null with no spend */
   roas: number | null;
 }
 
@@ -124,19 +184,161 @@ export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now
   }
 }
 
-export function periodTotals(months: MonthMetrics[]): PeriodTotals {
-  const sum = (k: keyof Omit<MonthMetrics, "month">) => months.reduce((s, m) => s + m[k], 0);
-  const preSplit = sum("preSplit");
-  const adSpend = sum("adSpend");
+/**
+ * A period's numbers. `expensesThrough` is the last month with expenses
+ * entered (null: none yet); left out, as for the sample figures, every
+ * month's expenses count as entered.
+ */
+export function periodTotals(months: MonthMetrics[], expensesThrough?: string | null): PeriodTotals {
+  const sum = (k: keyof Omit<MonthMetrics, "month">, of = months) => of.reduce((s, m) => s + m[k], 0);
+  const counted = expensesThrough === undefined ? months : monthsWithExpenses(months, expensesThrough);
+  const countedPreSplit = sum("preSplit", counted);
+  const countedAdSpend = sum("adSpend", counted);
+  const partial = counted.length < months.length;
   return {
     contracts: sum("contracts"),
     closings: sum("closings"),
-    preSplit,
+    preSplit: sum("preSplit"),
     postSplit: sum("postSplit"),
-    adSpend,
-    profit: sum("profit"),
-    roas: adSpend > 0 ? preSplit / adSpend : null,
+    adSpend: sum("adSpend"),
+    profit: months.length > 0 && counted.length === 0 ? null : sum("profit", counted),
+    profitThrough: partial && counted.length > 0 ? counted[counted.length - 1].month : null,
+    // Revenue from months with no spend entered yet would flatter it.
+    roas: countedAdSpend > 0 ? countedPreSplit / countedAdSpend : null,
   };
+}
+
+// ============================================================
+// BOOKED CONTRACTS AND EXPENSES
+// ============================================================
+
+export const EXPENSE_CATEGORIES = [
+  "marketing",
+  "software",
+  "contractors",
+  "payroll",
+  "travel",
+  "gifts",
+  "auto",
+  "recruitment",
+  "misc",
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
+  marketing: "Marketing (ad spend)",
+  software: "Software",
+  contractors: "Contractors",
+  payroll: "Payroll",
+  travel: "Travel",
+  gifts: "Gifts",
+  auto: "Auto",
+  recruitment: "Recruitment",
+  misc: "Misc",
+};
+
+/** A booked contract's figures (a wr_contracts row). */
+export interface BookedFigures {
+  /** "2026-03": when the contract was executed */
+  contractMonth: string;
+  /** "2026-05-20" */
+  closingDate: string | null;
+  stage: string | null;
+  leadSource: string | null;
+  ownerName: string | null;
+  revenue: number;
+  ownerCommission: number;
+}
+
+/** A wr_expenses row: one category's spending for a month. */
+export interface ExpenseEntry {
+  month: string;
+  category: ExpenseCategory;
+  amount: number;
+}
+
+const CLOSED_WON = "closed - won";
+
+const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+/** "Aug 2026" from "2026-08". */
+export function monthLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** The last month of `year` with any expense entered, or null. */
+export function lastExpenseMonth(expenses: ExpenseEntry[], year: number): string | null {
+  const months = expenses.map((e) => e.month).filter((m) => m.startsWith(`${year}-`));
+  return months.length === 0 ? null : months.reduce((a, b) => (b > a ? b : a));
+}
+
+/**
+ * The year's months up to `now` from booked contracts and entered
+ * expenses: contracts booked in the month, their revenue (pre-split) and
+ * owner commission (post-split), marketing as ad spend and the other
+ * categories as other expenses.
+ *
+ * Closings are the contracts marked Closed - Won whose closing date falls
+ * in the month. The report only lists contracts booked this year, so a
+ * closing this year of a contract booked last year is not counted.
+ */
+export function buildMonthMetrics(input: {
+  year: number;
+  now: Date;
+  contracts: BookedFigures[];
+  expenses: ExpenseEntry[];
+}): { months: MonthMetrics[]; expensesThrough: string | null } {
+  const { year, now } = input;
+  const today = easternParts(now);
+  const lastMonth = year < today.year ? 12 : year === today.year ? today.month : 0;
+  const months: MonthMetrics[] = [];
+  for (let m = 1; m <= lastMonth; m++) {
+    const key = monthKey(year, m);
+    const booked = input.contracts.filter((c) => c.contractMonth === key);
+    const spent = input.expenses.filter((e) => e.month === key);
+    const preSplit = booked.reduce((s, c) => s + c.revenue, 0);
+    const postSplit = booked.reduce((s, c) => s + c.ownerCommission, 0);
+    const adSpend = spent.filter((e) => e.category === "marketing").reduce((s, e) => s + e.amount, 0);
+    const otherExpenses = spent.filter((e) => e.category !== "marketing").reduce((s, e) => s + e.amount, 0);
+    months.push({
+      month: key,
+      contracts: booked.length,
+      closings: input.contracts.filter(
+        (c) => c.closingDate?.startsWith(`${key}-`) && c.stage?.trim().toLowerCase() === CLOSED_WON,
+      ).length,
+      preSplit,
+      postSplit,
+      adSpend,
+      otherExpenses,
+      profit: postSplit - adSpend - otherExpenses,
+    });
+  }
+  return { months, expensesThrough: lastExpenseMonth(input.expenses, year) };
+}
+
+export interface BreakdownRow {
+  /** The site or salesperson; "Not set" when Salesforce has none */
+  name: string;
+  contracts: number;
+  preSplit: number;
+  postSplit: number;
+}
+
+/** The year's booked contracts by site (lead source) or salesperson, biggest post-split first. */
+export function breakdown(contracts: BookedFigures[], year: number, by: "leadSource" | "ownerName"): BreakdownRow[] {
+  const rows = new Map<string, BreakdownRow>();
+  for (const c of contracts) {
+    if (!c.contractMonth.startsWith(`${year}-`)) continue;
+    const name = c[by]?.trim() || "Not set";
+    const row = rows.get(name) ?? { name, contracts: 0, preSplit: 0, postSplit: 0 };
+    row.contracts++;
+    row.preSplit += c.revenue;
+    row.postSplit += c.ownerCommission;
+    rows.set(name, row);
+  }
+  return [...rows.values()].sort((a, b) => b.postSplit - a.postSplit || b.contracts - a.contracts || a.name.localeCompare(b.name));
 }
 
 // ============================================================
@@ -188,8 +390,10 @@ export function buildBriefing(input: {
 }): BriefingLine[] {
   const lines: BriefingLine[] = [];
 
-  if (input.goals.length > 0) {
-    const behind = input.goals
+  // A profit goal with no expenses entered yet can't be measured.
+  const measured = input.goals.filter((g) => g.countedThrough !== null);
+  if (measured.length > 0) {
+    const behind = measured
       .filter((g) => g.pace === "behind")
       .sort((a, b) => a.progress - a.expected - (b.progress - b.expected));
     if (behind.length === 0) {

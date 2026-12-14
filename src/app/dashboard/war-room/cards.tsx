@@ -228,7 +228,7 @@ function EditGoalsModal({
                 className="form-input"
                 inputMode="numeric"
                 value={values[m].target}
-                placeholder={isMoney(m) ? "Dollars" : "Closings"}
+                placeholder={isMoney(m) ? "Dollars" : "Contracts"}
                 onChange={(e) => setValues({ ...values, [m]: { ...values[m], target: e.target.value } })}
               />
             </div>
@@ -516,7 +516,7 @@ export function StatusCard({
             ))}
           </div>
           <div className="wr-status-foot">
-            Profit {money(totals.profit)} for the period, after ad spend and other expenses.
+            Profit {totals.profit === null ? "—" : money(totals.profit)} for the period, after ad spend and other expenses.
             {sample && " Real numbers arrive with the Salesforce and ad-spend Zaps."}
           </div>
         </>
