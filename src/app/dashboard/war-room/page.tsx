@@ -7,20 +7,22 @@ import {
   monthsInPeriod,
   periodTotals,
   yearElapsed,
+  type BreakdownRow,
   type BriefingLine,
   type GoalTarget,
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import type { WarRoomTask } from "@/lib/war-room/store";
-import { GoalsCard, StatusCard, TasksCard } from "./cards";
+import { BreakdownCard, GoalsCard, StatusCard, TasksCard } from "./cards";
 import { ToneIcon } from "./icons";
 
 /**
  * War Room (Jeff, 2026-11-07): the year's big goals and whether they're on
  * pace, a to-do list, and the month's contracts, revenue and ad spend.
- * Revenue numbers are sample figures until the Salesforce and ad-spend
- * Zaps are connected; goals and tasks are real and saved.
+ * Revenue numbers are booked contracts from the Salesforce report (through
+ * a Zap) and expenses entered here (Jeff, 2026-12-14); sample figures until
+ * the report first comes through. Goals and tasks are real and saved.
  */
 
 interface Summary {
@@ -29,6 +31,14 @@ interface Summary {
   goalsError: string | null;
   months: MonthMetrics[];
   sample: boolean;
+  /** When the Salesforce report last came through */
+  syncedAt: string | null;
+  /** Why its latest send was refused */
+  syncError: string | null;
+  /** Last month with expenses entered ("2026-08"); null: none yet. Not used with the sample. */
+  expensesThrough: string | null;
+  bySite: BreakdownRow[];
+  bySalesperson: BreakdownRow[];
   leadsToday: number | null;
 }
 
@@ -95,13 +105,25 @@ export default function WarRoomPage() {
     }
   }
 
+  // Real profit counts only the months with expenses entered; the sample has them all.
   const goals = useMemo(
-    () => (summary ? goalProgress(summary.goals, summary.months, yearElapsed(summary.year, now)) : []),
+    () =>
+      summary
+        ? goalProgress(
+            summary.goals,
+            summary.months,
+            yearElapsed(summary.year, now),
+            summary.sample ? undefined : { expensesThrough: summary.expensesThrough, now },
+          )
+        : [],
     [summary, now],
   );
 
   const totals = useMemo(
-    () => (summary ? periodTotals(monthsInPeriod(summary.months, period, now)) : null),
+    () =>
+      summary
+        ? periodTotals(monthsInPeriod(summary.months, period, now), summary.sample ? undefined : summary.expensesThrough)
+        : null,
     [summary, period, now],
   );
 
@@ -197,7 +219,21 @@ export default function WarRoomPage() {
           error={summary ? null : summaryError}
           period={period}
           onPeriod={setPeriod}
+          source={{
+            sample: summary?.sample ?? true,
+            syncedAt: summary?.syncedAt ?? null,
+            syncError: summary?.syncError ?? null,
+          }}
+          year={summary?.year ?? now.getFullYear()}
+          now={now}
+          onExpensesSaved={loadSummary}
+        />
+        <BreakdownCard
+          year={summary?.year ?? now.getFullYear()}
+          bySite={summary?.bySite ?? []}
+          bySalesperson={summary?.bySalesperson ?? []}
           sample={summary?.sample ?? true}
+          loading={!summary && !summaryError}
         />
       </div>
     </div>

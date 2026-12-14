@@ -1,10 +1,21 @@
 /**
  * The War Room's rows (Jeff, 2026-11-07): the year's goals and the to-do
- * list, in wr_goals and wr_tasks (migration 091).
+ * list, in wr_goals and wr_tasks (migration 091); and since 2026-12-14 the
+ * booked contracts, monthly expenses and feed syncs in wr_contracts,
+ * wr_expenses and wr_syncs (migration 099).
  */
 
 import { supabase } from "@/lib/supabase/client";
-import { GOAL_METRICS, type GoalMetric, type GoalTarget } from "./metrics";
+import {
+  EXPENSE_CATEGORIES,
+  GOAL_METRICS,
+  type BookedFigures,
+  type ExpenseCategory,
+  type ExpenseEntry,
+  type GoalMetric,
+  type GoalTarget,
+} from "./metrics";
+import type { BookedContract } from "./parse-booked-report";
 
 export type TaskPriority = "high" | "medium" | "low";
 
@@ -138,4 +149,167 @@ export async function countLeadsToday(today: string): Promise<number> {
     .not("routing_status", "in", "(bad_data,test)");
   if (error) throw error;
   return count ?? 0;
+}
+
+// ============================================================
+// BOOKED CONTRACTS, EXPENSES AND SYNCS (migration 099)
+// ============================================================
+
+/** The Salesforce booked commission report's feed in wr_syncs. */
+export const BOOKED_FEED = "booked_contracts";
+
+export interface FeedSync {
+  /** Last successful sync; null if there has never been one */
+  syncedAt: string | null;
+  rowCount: number | null;
+  /** Why the last attempt failed; cleared by the next success */
+  error: string | null;
+}
+
+export async function getSync(feed: string): Promise<FeedSync | null> {
+  const { data, error } = await supabase.from("wr_syncs").select("synced_at, row_count, error").eq("feed", feed).maybeSingle();
+  if (error) throw error;
+  return data ? { syncedAt: data.synced_at, rowCount: data.row_count, error: data.error } : null;
+}
+
+/** A failed sync: the error is kept, and the last good sync's time stays. */
+export async function recordSyncError(feed: string, message: string): Promise<void> {
+  const { error } = await supabase.from("wr_syncs").upsert({ feed, error: message }, { onConflict: "feed" });
+  if (error) throw error;
+}
+
+export async function recordSyncSuccess(feed: string, rowCount: number): Promise<void> {
+  const { error } = await supabase
+    .from("wr_syncs")
+    .upsert({ feed, synced_at: new Date().toISOString(), row_count: rowCount, error: null }, { onConflict: "feed" });
+  if (error) throw error;
+}
+
+// A year's contracts run to a few hundred rows, well inside the API's
+// 1,000-row page; .range asks for more in case that grows.
+const MAX_ROWS = 5000;
+
+/** How many contracts are held for these months. */
+export async function countContracts(months: string[]): Promise<number> {
+  if (months.length === 0) return 0;
+  const { count, error } = await supabase
+    .from("wr_contracts")
+    .select("salesforce_opportunity_id", { count: "exact", head: true })
+    .in("contract_month", months);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/**
+ * The report is the whole picture for its months: its contracts are
+ * written, then any other contract held for those months (one whose
+ * executed date moved out, or that was deleted) is dropped. Written before
+ * dropping, so a failure partway leaves extra rows, never missing ones.
+ */
+export async function replaceContracts(months: string[], rows: BookedContract[]): Promise<{ removed: number }> {
+  const syncedAt = new Date().toISOString();
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await supabase
+      .from("wr_contracts")
+      .upsert(
+        rows.slice(i, i + 500).map((r) => ({ ...r, synced_at: syncedAt })),
+        { onConflict: "salesforce_opportunity_id" },
+      );
+    if (error) throw error;
+  }
+  if (months.length === 0) return { removed: 0 };
+  const { data, error } = await supabase
+    .from("wr_contracts")
+    .select("salesforce_opportunity_id")
+    .in("contract_month", months)
+    .range(0, MAX_ROWS - 1);
+  if (error) throw error;
+  const keep = new Set(rows.map((r) => r.salesforce_opportunity_id));
+  const stale = (data ?? []).map((r) => r.salesforce_opportunity_id as string).filter((id) => !keep.has(id));
+  for (let i = 0; i < stale.length; i += 200) {
+    const { error: deleteError } = await supabase
+      .from("wr_contracts")
+      .delete()
+      .in("salesforce_opportunity_id", stale.slice(i, i + 200));
+    if (deleteError) throw deleteError;
+  }
+  return { removed: stale.length };
+}
+
+interface ContractRow {
+  contract_month: string;
+  closing_date: string | null;
+  stage: string | null;
+  lead_source: string | null;
+  owner_name: string | null;
+  revenue: number | string;
+  owner_commission: number | string;
+}
+
+const toFigures = (r: ContractRow): BookedFigures => ({
+  contractMonth: r.contract_month,
+  closingDate: r.closing_date,
+  stage: r.stage,
+  leadSource: r.lead_source,
+  ownerName: r.owner_name,
+  revenue: Number(r.revenue) || 0,
+  ownerCommission: Number(r.owner_commission) || 0,
+});
+
+const CONTRACT_COLUMNS = "salesforce_opportunity_id, contract_month, closing_date, stage, lead_source, owner_name, revenue, owner_commission";
+
+/** Contracts booked in `year`, and any others that closed in it. */
+export async function listContracts(year: number): Promise<BookedFigures[]> {
+  const [booked, closed] = await Promise.all([
+    supabase
+      .from("wr_contracts")
+      .select(CONTRACT_COLUMNS)
+      .gte("contract_month", `${year}-01`)
+      .lte("contract_month", `${year}-12`)
+      .range(0, MAX_ROWS - 1),
+    supabase
+      .from("wr_contracts")
+      .select(CONTRACT_COLUMNS)
+      .gte("closing_date", `${year}-01-01`)
+      .lte("closing_date", `${year}-12-31`)
+      .range(0, MAX_ROWS - 1),
+  ]);
+  if (booked.error) throw booked.error;
+  if (closed.error) throw closed.error;
+  const byId = new Map<string, ContractRow>();
+  for (const r of [...(booked.data ?? []), ...(closed.data ?? [])]) byId.set(r.salesforce_opportunity_id, r);
+  return [...byId.values()].map(toFigures);
+}
+
+/** The year's expenses, every month and category entered. */
+export async function listExpenses(year: number): Promise<ExpenseEntry[]> {
+  const { data, error } = await supabase
+    .from("wr_expenses")
+    .select("month, category, amount")
+    .gte("month", `${year}-01`)
+    .lte("month", `${year}-12`);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ month: r.month, category: r.category as ExpenseCategory, amount: Number(r.amount) }));
+}
+
+/**
+ * Replace a month's expenses: a category given a number is saved, one
+ * left null or out is cleared. A month with nothing entered has no rows,
+ * which is how the page knows how far expenses go.
+ */
+export async function saveExpenses(month: string, amounts: Partial<Record<ExpenseCategory, number | null>>): Promise<void> {
+  const now = new Date().toISOString();
+  const entered = EXPENSE_CATEGORIES.filter((c) => typeof amounts[c] === "number");
+  if (entered.length > 0) {
+    const { error } = await supabase.from("wr_expenses").upsert(
+      entered.map((category) => ({ month, category, amount: amounts[category], source: "manual", updated_at: now })),
+      { onConflict: "month,category" },
+    );
+    if (error) throw error;
+  }
+  const cleared = EXPENSE_CATEGORIES.filter((c) => !entered.includes(c));
+  if (cleared.length > 0) {
+    const { error } = await supabase.from("wr_expenses").delete().eq("month", month).in("category", cleared);
+    if (error) throw error;
+  }
 }

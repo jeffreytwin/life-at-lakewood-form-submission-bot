@@ -1,0 +1,161 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { amountOf, monthOf, parseBookedReport } from "@/lib/war-room/parse-booked-report";
+
+// Built from the shape the Analytics API returns for a summary report run
+// with details (the commission schedule's real response, parse-closings-
+// report.test.ts): not yet checked against the booked commission report itself.
+const fixturePath = path.resolve(__dirname, "../../fixtures/war-room/booked-commission-report.json");
+const fresh = () => JSON.parse(readFileSync(fixturePath, "utf8"));
+
+describe("parseBookedReport", () => {
+  it("reads each contract under its contract-executed month", () => {
+    const { rows, months, problems, error } = parseBookedReport(fresh());
+    expect(error).toBeNull();
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toEqual({
+      salesforce_opportunity_id: "006Hs00001AbCdEIAV",
+      opportunity_name: "Lee - 123 Main St",
+      account_name: "Pat & Sam Lee",
+      owner_name: "Sam Rivera",
+      lead_source: "Life At Lakewood",
+      stage: "Escrow",
+      contract_month: "2026-01",
+      estimated_close_date: "2026-03-15",
+      closing_date: null,
+      offering_amount: 425000,
+      revenue: 11868,
+      owner_commission: 5934,
+    });
+    expect(rows.map((r) => r.contract_month)).toEqual(["2026-01", "2026-01", "2026-03"]);
+    expect(rows[1]).toMatchObject({ stage: "Closed - Won", closing_date: "2026-02-27" });
+    expect(rows[2]).toMatchObject({ lead_source: "Personal Network", offering_amount: null });
+    // The report's "This Year" window, every month of it.
+    expect(months).toEqual([
+      "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+      "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
+    ]);
+    // The contract with no executed date belongs to no month.
+    expect(problems).toEqual(["1 row with no Contract Executed month left out"]);
+  });
+
+  it("takes the report as text, or inside Zapier's envelope", () => {
+    const report = fresh();
+    expect(parseBookedReport(JSON.stringify(report)).rows).toHaveLength(3);
+    const envelope = { request: { method: "GET" }, response: { status: 200, body: JSON.stringify(report), data: report } };
+    expect(parseBookedReport(envelope).rows).toHaveLength(3);
+  });
+
+  it("finds columns by heading when the API names differ, in any order", () => {
+    const report = fresh();
+    const names: string[] = report.reportMetadata.detailColumns;
+    const order = [9, 7, 5, 3, 1, 0, 2, 4, 6, 8];
+    const info = report.reportExtendedMetadata.detailColumnInfo;
+    report.reportMetadata.detailColumns = order.map((i) => `X_${i}`);
+    report.reportExtendedMetadata.detailColumnInfo = Object.fromEntries(order.map((i) => [`X_${i}`, info[names[i]]]));
+    for (const key of ["0!T", "1!T", "2!T"]) {
+      for (const row of report.factMap[key].rows) row.dataCells = order.map((i) => row.dataCells[i]);
+    }
+    const { rows, error } = parseBookedReport(report);
+    expect(error).toBeNull();
+    expect(rows[0]).toMatchObject({
+      salesforce_opportunity_id: "006Hs00001AbCdEIAV",
+      owner_name: "Sam Rivera",
+      revenue: 11868,
+      owner_commission: 5934,
+      estimated_close_date: "2026-03-15",
+      closing_date: null,
+    });
+  });
+
+  it("reads plain-number and label-only amounts", () => {
+    expect(amountOf({ label: "$11,868.00", value: 11868 })).toBe(11868);
+    expect(amountOf({ label: "$11,868.00", value: { amount: 11868, currency: "USD" } })).toBe(11868);
+    expect(amountOf({ label: "USD 11,868.50", value: null })).toBe(11868.5);
+    expect(amountOf({ label: "($500.00)", value: null })).toBe(-500);
+    expect(amountOf({ label: "-", value: null })).toBeNull();
+    expect(amountOf({ label: "-", value: { amount: null, currency: null } })).toBeNull();
+  });
+
+  it("reads a group's month from its value, else its heading", () => {
+    expect(monthOf("2026-03-01", "March 2026")).toBe("2026-03");
+    expect(monthOf(null, "March 2026")).toBe("2026-03");
+    expect(monthOf(null, "Sep 2026")).toBe("2026-09");
+    expect(monthOf(null, "-")).toBeNull();
+  });
+
+  it("counts an empty commission as $0 and says so", () => {
+    const report = fresh();
+    report.factMap["1!T"].rows[0].dataCells[7] = { label: "-", value: null };
+    const { rows, problems } = parseBookedReport(report);
+    expect(rows[2].owner_commission).toBe(0);
+    expect(problems).toContain("1 contract with no Commission to Business Owner, counted as $0");
+  });
+
+  it("fails, with no rows, when a column it needs is gone", () => {
+    const report = fresh();
+    const i = report.reportMetadata.detailColumns.indexOf("Opportunity.Business_Owner_Commission__c");
+    report.reportMetadata.detailColumns.splice(i, 1);
+    delete report.reportExtendedMetadata.detailColumnInfo["Opportunity.Business_Owner_Commission__c"];
+    const result = parseBookedReport(report);
+    expect(result.rows).toEqual([]);
+    expect(result.months).toEqual([]);
+    expect(result.error).toBe("The report is missing: Commission to Business Owner");
+    expect(result.columns).toContain("Revenue");
+  });
+
+  it("never takes the owner commission for the owner, or an estimate for the closing date", () => {
+    const report = fresh();
+    // The owner column gone: "Commission to Business Owner" is not a stand-in.
+    report.reportMetadata.detailColumns[3] = "SOMETHING_ELSE";
+    report.reportExtendedMetadata.detailColumnInfo.SOMETHING_ELSE = { label: "Created By" };
+    report.reportMetadata.detailColumns[9] = "OTHER_DATE";
+    report.reportExtendedMetadata.detailColumnInfo.OTHER_DATE = { label: "Last Activity" };
+    const { rows, error } = parseBookedReport(report);
+    expect(error).toBeNull();
+    expect(rows[0].owner_name).toBeNull();
+    expect(rows[1].closing_date).toBeNull();
+  });
+
+  it("fails when the report isn't grouped by Contract Executed Date by month", () => {
+    const byClose = fresh();
+    byClose.reportMetadata.groupingsDown = [{ name: "CLOSE_DATE", dateGranularity: "Month" }];
+    byClose.reportExtendedMetadata.groupingColumnInfo = { CLOSE_DATE: { label: "Close Date" } };
+    expect(parseBookedReport(byClose).error).toBe("The report is missing: the grouping by Contract Executed Date");
+
+    const byQuarter = fresh();
+    byQuarter.reportMetadata.groupingsDown[0].dateGranularity = "Quarter";
+    const result = parseBookedReport(byQuarter);
+    expect(result.error).toMatch(/by Quarter/);
+    expect(result.rows).toEqual([]);
+  });
+
+  it("fails on a report cut short, run without details, or not there at all", () => {
+    expect(parseBookedReport({ ...fresh(), allData: false }).error).toMatch(/cut short/);
+    const summaryOnly = fresh();
+    summaryOnly.hasDetailRows = false;
+    expect(parseBookedReport(summaryOnly).error).toMatch(/run it with details/);
+    expect(parseBookedReport({ hello: "world" }).error).toBe("No Salesforce report found in the payload");
+    expect(parseBookedReport("not json").error).toBe("No Salesforce report found in the payload");
+  });
+
+  it("covers the groups' whole years when the date filter isn't on the executed date", () => {
+    const report = fresh();
+    report.reportMetadata.standardDateFilter = { column: "CLOSE_DATE", durationValue: "CUSTOM", startDate: null, endDate: null };
+    const { months, problems } = parseBookedReport(report);
+    expect(months).toHaveLength(12);
+    expect(months[0]).toBe("2026-01");
+    expect(problems.some((p) => p.includes("all of 2026"))).toBe(true);
+  });
+
+  it("reads rows from groups nested inside the month", () => {
+    const report = fresh();
+    report.reportMetadata.groupingsDown.push({ name: "FULL_NAME", dateGranularity: "None" });
+    report.groupingsDown.groupings[1].groupings = [{ key: "1_0", label: "Sam Rivera", value: "005Hs000002QwErIAF", groupings: [] }];
+    report.factMap["1_0!T"] = report.factMap["1!T"];
+    report.factMap["1!T"] = { aggregates: [] };
+    const { rows } = parseBookedReport(report);
+    expect(rows.find((r) => r.salesforce_opportunity_id === "006Hs00001KlMnOIAV")?.contract_month).toBe("2026-03");
+  });
+});

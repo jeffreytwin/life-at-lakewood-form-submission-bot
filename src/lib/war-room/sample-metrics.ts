@@ -1,8 +1,8 @@
 /**
  * Sample numbers for the War Room until the Salesforce and ad-spend Zaps
- * exist (Jeff, 2026-11-07). Everything the page measures goals against
- * comes from `monthlyMetrics` below; when real reports arrive, only that
- * function changes.
+ * exist (Jeff, 2026-11-07). Since 2026-12-14 the real months come from
+ * metrics.ts (buildMonthMetrics) once the Salesforce booked commission
+ * report has come through; until then the page shows these.
  *
  * The figures are a typical full month for each calendar month. They are
  * laid onto whatever year it is: months after this one are left out, and

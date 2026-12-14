@@ -1,0 +1,55 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { logger } from "@/lib/shared/logger";
+import { describeError } from "@/lib/shared/describe-error";
+import { EXPENSE_CATEGORIES } from "@/lib/war-room/metrics";
+import { easternParts } from "@/lib/war-room/sample-metrics";
+import { listExpenses, saveExpenses } from "@/lib/war-room/store";
+
+export const dynamic = "force-dynamic";
+
+const amount = z.number().nonnegative().max(100_000_000).nullable().optional();
+
+const bodySchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Month as 2026-03"),
+  amounts: z.object(Object.fromEntries(EXPENSE_CATEGORIES.map((c) => [c, amount])) as Record<
+    (typeof EXPENSE_CATEGORIES)[number],
+    typeof amount
+  >),
+});
+
+/**
+ * GET /api/internal/war-room/expenses?year=2026
+ * The year's expenses: [{ month, category, amount }], one per category
+ * entered for a month.
+ */
+export async function GET(request: NextRequest) {
+  const year = Number(request.nextUrl.searchParams.get("year")) || easternParts(new Date()).year;
+  try {
+    return NextResponse.json({ year, expenses: await listExpenses(year) });
+  } catch (error) {
+    logger.error("War Room: loading expenses failed", { year, error: describeError(error) });
+    return NextResponse.json({ error: describeError(error) }, { status: 500 });
+  }
+}
+
+/**
+ * PUT /api/internal/war-room/expenses
+ * Body: { month: "2026-03", amounts: { marketing: 41000, software: null, … } }.
+ * Replaces the month's expenses, in whole dollars, stored positive; a
+ * category null or left out is cleared.
+ */
+export async function PUT(request: NextRequest) {
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid expenses" }, { status: 400 });
+  }
+  const { month, amounts } = parsed.data;
+  try {
+    await saveExpenses(month, amounts);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    logger.error("War Room: saving expenses failed", { month, error: describeError(error) });
+    return NextResponse.json({ error: describeError(error) }, { status: 500 });
+  }
+}

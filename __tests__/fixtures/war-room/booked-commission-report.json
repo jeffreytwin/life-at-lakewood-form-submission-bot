@@ -1,0 +1,145 @@
+{
+  "attributes": {
+    "describeUrl": "/services/data/v60.0/analytics/reports/00OHs000000AbCdMAK/describe",
+    "instancesUrl": "/services/data/v60.0/analytics/reports/00OHs000000AbCdMAK/instances",
+    "reportId": "00OHs000000AbCdMAK",
+    "reportName": "Booked Commission This Year - Owner",
+    "type": "Report"
+  },
+  "allData": true,
+  "factMap": {
+    "0!T": {
+      "aggregates": [{ "label": "$23,868.00", "value": 23868 }, { "label": "2", "value": 2 }],
+      "rows": [
+        {
+          "dataCells": [
+            { "label": "Lee - 123 Main St", "value": "006Hs00001AbCdEIAV" },
+            { "label": "Escrow", "value": "Escrow" },
+            { "label": "Pat & Sam Lee", "value": "001Hs00003XyZabIAD" },
+            { "label": "Sam Rivera", "value": "005Hs000002QwErIAF" },
+            { "label": "Life At Lakewood", "value": "Life At Lakewood" },
+            { "label": "$11,868.00", "value": { "amount": 11868, "currency": null } },
+            { "label": "$425,000.00", "value": { "amount": 425000, "currency": null } },
+            { "label": "$5,934.00", "value": { "amount": 5934, "currency": null } },
+            { "label": "3/15/2026", "value": "2026-03-15" },
+            { "label": "-", "value": null }
+          ]
+        },
+        {
+          "dataCells": [
+            { "label": "Ortiz - 9 Palm Ct", "value": "006Hs00001FgHiJIAV" },
+            { "label": "Closed - Won", "value": "Closed - Won" },
+            { "label": "Ana Ortiz", "value": "001Hs00003QrStuIAD" },
+            { "label": "Jo Park", "value": "005Hs000009ZzZzIAF" },
+            { "label": "Life in Wellen Park", "value": "Life in Wellen Park" },
+            { "label": "$12,000.00", "value": { "amount": 12000, "currency": null } },
+            { "label": "$510,000.00", "value": { "amount": 510000, "currency": null } },
+            { "label": "$7,200.00", "value": { "amount": 7200, "currency": null } },
+            { "label": "2/20/2026", "value": "2026-02-20" },
+            { "label": "2/27/2026", "value": "2026-02-27" }
+          ]
+        }
+      ]
+    },
+    "1!T": {
+      "aggregates": [{ "label": "$9,500.00", "value": 9500 }, { "label": "1", "value": 1 }],
+      "rows": [
+        {
+          "dataCells": [
+            { "label": "Nguyen - 44 Bay Dr", "value": "006Hs00001KlMnOIAV" },
+            { "label": "Pending", "value": "Pending" },
+            { "label": "Linh Nguyen", "value": "001Hs00003VwXyzIAD" },
+            { "label": "Sam Rivera", "value": "005Hs000002QwErIAF" },
+            { "label": "Personal Network", "value": "Personal Network" },
+            { "label": "$9,500.00", "value": { "amount": 9500, "currency": null } },
+            { "label": "-", "value": null },
+            { "label": "$4,750.00", "value": { "amount": 4750, "currency": null } },
+            { "label": "-", "value": null },
+            { "label": "-", "value": null }
+          ]
+        }
+      ]
+    },
+    "2!T": {
+      "aggregates": [{ "label": "$8,000.00", "value": 8000 }, { "label": "1", "value": 1 }],
+      "rows": [
+        {
+          "dataCells": [
+            { "label": "Hale - 7 Elm Way", "value": "006Hs00001PqRsTIAV" },
+            { "label": "Escrow", "value": "Escrow" },
+            { "label": "Chris Hale", "value": "001Hs00003AbCdeIAD" },
+            { "label": "Jo Park", "value": "005Hs000009ZzZzIAF" },
+            { "label": "Life At Parrish", "value": "Life At Parrish" },
+            { "label": "$8,000.00", "value": { "amount": 8000, "currency": null } },
+            { "label": "$300,000.00", "value": { "amount": 300000, "currency": null } },
+            { "label": "$4,000.00", "value": { "amount": 4000, "currency": null } },
+            { "label": "-", "value": null },
+            { "label": "-", "value": null }
+          ]
+        }
+      ]
+    },
+    "T!T": {
+      "aggregates": [{ "label": "$41,368.00", "value": 41368 }, { "label": "4", "value": 4 }]
+    }
+  },
+  "groupingsAcross": { "groupings": [] },
+  "groupingsDown": {
+    "groupings": [
+      { "groupings": [], "key": "0", "label": "January 2026", "value": "2026-01-01" },
+      { "groupings": [], "key": "1", "label": "March 2026", "value": "2026-03-01" },
+      { "groupings": [], "key": "2", "label": "-", "value": null }
+    ]
+  },
+  "hasDetailRows": true,
+  "reportExtendedMetadata": {
+    "aggregateColumnInfo": {
+      "s!Opportunity.Revenue__c": { "acrossGroupingContext": null, "dataType": "currency", "downGroupingContext": null, "label": "Sum of Revenue" },
+      "RowCount": { "acrossGroupingContext": null, "dataType": "int", "downGroupingContext": null, "label": "Record Count" }
+    },
+    "detailColumnInfo": {
+      "OPPORTUNITY_NAME": { "dataType": "string", "label": "Opportunity Name" },
+      "STAGE_NAME": { "dataType": "picklist", "label": "Stage" },
+      "ACCOUNT_NAME": { "dataType": "string", "label": "Account Name" },
+      "FULL_NAME": { "dataType": "string", "label": "Opportunity Owner" },
+      "Account.Lead_Source__c": { "dataType": "picklist", "label": "Lead Source" },
+      "Opportunity.Revenue__c": { "dataType": "currency", "label": "Revenue" },
+      "Opportunity.Offering_Amount__c": { "dataType": "currency", "label": "Offering Amount" },
+      "Opportunity.Business_Owner_Commission__c": { "dataType": "currency", "label": "Commission to Business Owner" },
+      "Opportunity.Estimated_Close_Date__c": { "dataType": "date", "label": "Estimated Close Date" },
+      "Opportunity.Closing_Date__c": { "dataType": "date", "label": "Closing Date" }
+    },
+    "groupingColumnInfo": {
+      "Opportunity.Contract_Executed_Date__c": { "dataType": "date", "groupingLevel": 0, "label": "Contract Executed Date" }
+    }
+  },
+  "reportMetadata": {
+    "aggregates": ["s!Opportunity.Revenue__c", "RowCount"],
+    "detailColumns": [
+      "OPPORTUNITY_NAME",
+      "STAGE_NAME",
+      "ACCOUNT_NAME",
+      "FULL_NAME",
+      "Account.Lead_Source__c",
+      "Opportunity.Revenue__c",
+      "Opportunity.Offering_Amount__c",
+      "Opportunity.Business_Owner_Commission__c",
+      "Opportunity.Estimated_Close_Date__c",
+      "Opportunity.Closing_Date__c"
+    ],
+    "groupingsAcross": [],
+    "groupingsDown": [
+      { "dateGranularity": "Month", "name": "Opportunity.Contract_Executed_Date__c", "sortAggregate": null, "sortOrder": "Asc" }
+    ],
+    "hasDetailRows": true,
+    "name": "Booked Commission This Year - Owner",
+    "reportFormat": "SUMMARY",
+    "reportType": { "label": "Opportunities", "type": "Opportunity" },
+    "standardDateFilter": {
+      "column": "Opportunity.Contract_Executed_Date__c",
+      "durationValue": "THIS_YEAR",
+      "endDate": "2026-12-31",
+      "startDate": "2026-01-01"
+    }
+  }
+}

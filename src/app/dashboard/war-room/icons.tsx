@@ -44,6 +44,15 @@ export function SignalIcon({ size = 22 }: { size?: number }) {
   );
 }
 
+/** Bars of different lengths: a breakdown. */
+export function BreakdownIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg {...base} width={size} height={size}>
+      <path d="M4 5h16M4 10h11M4 15h7M4 20h4" />
+    </svg>
+  );
+}
+
 export function GoalIcon({ metric }: { metric: GoalMetric }) {
   switch (metric) {
     case "transactions": // a signed contract
