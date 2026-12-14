@@ -15,7 +15,7 @@ export const maxDuration = 120;
  * works whether or not the switch is on.
  */
 export async function GET(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const domain = request.nextUrl.searchParams.get("domain") ?? undefined;
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
  * a person asking is the approval.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const body = (await request.json().catch(() => ({}))) as { domain?: unknown };

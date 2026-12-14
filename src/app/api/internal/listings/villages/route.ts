@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /** GET /api/internal/listings/villages?siteId= — villages with their terms and listing counts. */
 export async function GET(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const siteId = request.nextUrl.searchParams.get("siteId");
   if (!siteId) return NextResponse.json({ error: "siteId is required" }, { status: 400 });
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
  * the engine writes, the page it links to, and the row it references.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const body = await request.json().catch(() => ({}));

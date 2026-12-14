@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * so a missing term can be spotted and added.
  */
 export async function GET(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const siteId = request.nextUrl.searchParams.get("siteId");
   if (!siteId) return NextResponse.json({ error: "siteId is required" }, { status: 400 });

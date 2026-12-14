@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * display rather than replacing it; a blank slot clears that one pill.
  */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id } = await params;
   try {
@@ -25,7 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
 /** DELETE /api/internal/listings/villages/:id — only a village with no staged or live listings. */
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id } = await params;
   try {

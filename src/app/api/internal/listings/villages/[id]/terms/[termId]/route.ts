@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /** DELETE /api/internal/listings/villages/:id/terms/:termId */
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string; termId: string }> }) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   const { id, termId } = await params;
   try {

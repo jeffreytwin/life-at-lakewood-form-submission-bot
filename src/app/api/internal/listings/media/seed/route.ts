@@ -17,7 +17,7 @@ export const maxDuration = 300;
  * downloading them again from MLSGrid.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   let siteId: string | undefined;
   try {

@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * the tick runs an incremental every hour and a full verify once a day.
  */
 export async function POST(request: NextRequest) {
-  const denied = authorizeEngineRequest(request);
+  const denied = await authorizeEngineRequest(request);
   if (denied) return denied;
   try {
     const body = await request.json().catch(() => ({}));
