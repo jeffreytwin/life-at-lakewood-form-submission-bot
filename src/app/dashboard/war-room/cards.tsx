@@ -1,14 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { emitLeadEvent } from "@/lib/lead-events";
 import {
+  EXPENSE_CATEGORIES,
+  EXPENSE_LABELS,
   GOAL_LABELS,
   GOAL_METRICS,
   PERIOD_LABELS,
   addDays,
   easternDate,
+  monthLabel,
   shortDate,
+  type BreakdownRow,
+  type ExpenseCategory,
+  type ExpenseEntry,
   type GoalMetric,
   type GoalProgress,
   type GoalTarget,
@@ -16,7 +22,7 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { TaskPriority, WarRoomTask } from "@/lib/war-room/store";
-import { ChecklistIcon, GoalIcon, SignalIcon, TargetIcon } from "./icons";
+import { BreakdownIcon, ChecklistIcon, GoalIcon, SignalIcon, TargetIcon } from "./icons";
 
 // ============================================================
 // FORMATTING
@@ -35,7 +41,7 @@ const isMoney = (m: GoalMetric) => m !== "transactions";
 const fmtGoal = (m: GoalMetric, n: number) => (isMoney(m) ? money(n) : Math.round(n).toLocaleString());
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-const SAMPLE_TITLE = "Sample numbers until the Salesforce and ad-spend Zaps are connected";
+const SAMPLE_TITLE = "Sample numbers until the Salesforce booked commission report first comes through";
 
 function SampleChip({ show }: { show: boolean }) {
   return show ? (
@@ -43,6 +49,24 @@ function SampleChip({ show }: { show: boolean }) {
       Sample data
     </span>
   ) : null;
+}
+
+/** "Dec 14, 3:05 PM" in Eastern time. */
+function asOf(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/New_York",
+  });
+}
+
+/** Where the numbers come from, and the last send's failure if it failed. */
+export interface NumbersSource {
+  sample: boolean;
+  syncedAt: string | null;
+  syncError: string | null;
 }
 
 // ============================================================
@@ -117,6 +141,13 @@ const PACE_TEXT = { ahead: "Ahead of pace", on_pace: "On pace", behind: "Behind 
 function GoalRow({ goal: g }: { goal: GoalProgress }) {
   const fill = Math.min(1, g.progress);
   const stretchNote = g.stretchTarget ? ` (stretch ${fmtGoal(g.metric, g.stretchTarget)})` : "";
+  // Profit counts only the months with expenses entered (metrics.ts, goalProgress).
+  const expensesNote =
+    g.countedThrough === undefined
+      ? ""
+      : g.countedThrough === null
+        ? " · No expenses entered yet"
+        : ` · Expenses entered through ${monthLabel(g.countedThrough)}`;
   return (
     <li className={`wr-goal wr-pace-${g.pace}`}>
       <span className="wr-goal-icon">
@@ -129,6 +160,7 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
             <div className="wr-goal-sub">
               Goal {fmtGoal(g.metric, g.target)}
               {stretchNote}
+              {expensesNote}
             </div>
           </div>
           <div className="wr-goal-nums">
@@ -150,7 +182,9 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
         </div>
         <div className="wr-goal-foot">
           <span className="wr-pace-text">
-            {PACE_TEXT[g.pace]} · on track for {fmtGoal(g.metric, g.projected)}
+            {g.countedThrough === null
+              ? "Measured once expenses are entered"
+              : `${PACE_TEXT[g.pace]} · on track for ${fmtGoal(g.metric, g.projected)}`}
           </span>
           <span className="wr-goal-pct">{pct(g.progress)}</span>
         </div>
@@ -457,17 +491,25 @@ export function StatusCard({
   error,
   period,
   onPeriod,
-  sample,
+  source,
+  year,
+  now,
+  onExpensesSaved,
 }: {
   totals: PeriodTotals | null;
   error: string | null;
   period: StatusPeriod;
   onPeriod: (p: StatusPeriod) => void;
-  sample: boolean;
+  source: NumbersSource;
+  year: number;
+  now: Date;
+  onExpensesSaved: () => void;
 }) {
+  const { sample, syncedAt, syncError } = source;
+  const [editingExpenses, setEditingExpenses] = useState(false);
   const tiles: { label: string; value: string; tone?: string; title?: string }[] = totals
     ? [
-        { label: "Contracts", value: totals.contracts.toLocaleString() },
+        { label: "Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
         { label: "Closings", value: totals.closings.toLocaleString() },
         { label: "Pre-Split", value: money(totals.preSplit), tone: "green" },
         { label: "Post-Split", value: money(totals.postSplit), tone: "green" },
@@ -476,7 +518,9 @@ export function StatusCard({
           label: "ROAS",
           value: totals.roas === null ? "—" : `${totals.roas.toFixed(1)}x`,
           tone: "green",
-          title: "Pre-split revenue ÷ ad spend for the period",
+          title: totals.profitThrough
+            ? `Pre-split revenue ÷ ad spend, through ${monthLabel(totals.profitThrough)} (the last month with expenses entered)`
+            : "Pre-split revenue ÷ ad spend for the period",
         },
       ]
     : [];
@@ -516,11 +560,264 @@ export function StatusCard({
             ))}
           </div>
           <div className="wr-status-foot">
-            Profit {totals.profit === null ? "—" : money(totals.profit)} for the period, after ad spend and other expenses.
-            {sample && " Real numbers arrive with the Salesforce and ad-spend Zaps."}
+            {totals.profit === null
+              ? "No expenses entered for the period yet, so no profit to show."
+              : `Profit ${money(totals.profit)} for the period, after ad spend and other expenses.`}
+            {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
+            {sample
+              ? " Real numbers arrive with the Salesforce Zap."
+              : syncedAt && ` Booked numbers from Salesforce as of ${asOf(syncedAt)}.`}{" "}
+            <button className="wr-link" onClick={() => setEditingExpenses(true)}>
+              Enter expenses
+            </button>
           </div>
         </>
       )}
+      {syncError && (
+        <div className="wr-error" style={{ marginTop: 12, marginBottom: 0 }}>
+          The Salesforce report&apos;s last send was refused: {syncError.replace(/\.?$/, ".")}
+          {!sample && syncedAt && ` Showing the numbers from ${asOf(syncedAt)}.`}
+        </div>
+      )}
+      {editingExpenses && (
+        <EditExpensesModal
+          year={year}
+          now={now}
+          onClose={() => setEditingExpenses(false)}
+          onSaved={() => {
+            setEditingExpenses(false);
+            onExpensesSaved();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/** Months of `year` that have begun, by `now`. */
+function monthsBegun(year: number, now: Date): string[] {
+  const today = easternDate(now);
+  const thisYear = Number(today.slice(0, 4));
+  const last = year < thisYear ? 12 : year === thisYear ? Number(today.slice(5, 7)) : 0;
+  return Array.from({ length: last }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
+}
+
+function EditExpensesModal({
+  year,
+  now,
+  onClose,
+  onSaved,
+}: {
+  year: number;
+  now: Date;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const months = monthsBegun(year, now);
+  // A month's expenses are known once it's over: last month to start with.
+  const [month, setMonth] = useState(months[Math.max(0, months.length - 2)] ?? "");
+  const [entries, setEntries] = useState<ExpenseEntry[] | null>(null);
+  const [values, setValues] = useState<Record<ExpenseCategory, string> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/internal/war-room/expenses?year=${year}`)
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+        if (live) setEntries(data.expenses ?? []);
+      })
+      .catch((e) => live && setError(`Couldn't load expenses: ${e instanceof Error ? e.message : String(e)}`));
+    return () => {
+      live = false;
+    };
+  }, [year]);
+
+  // The month's saved amounts, filled in when the month or the list changes.
+  useEffect(() => {
+    if (!entries) return;
+    setValues(
+      Object.fromEntries(
+        EXPENSE_CATEGORIES.map((c) => {
+          const e = entries.find((x) => x.month === month && x.category === c);
+          return [c, e ? String(e.amount) : ""];
+        }),
+      ) as Record<ExpenseCategory, string>,
+    );
+  }, [entries, month]);
+
+  const num = (s: string) => Number(s.replace(/[$,\s]/g, ""));
+
+  async function save() {
+    if (!values) return;
+    const amounts: Record<string, number | null> = {};
+    for (const c of EXPENSE_CATEGORIES) {
+      const v = values[c].trim();
+      if (v === "") {
+        amounts[c] = null;
+        continue;
+      }
+      const n = num(v);
+      if (!Number.isFinite(n) || n < 0) {
+        setError(`${EXPENSE_LABELS[c]}: enter a dollar amount, or leave it blank`);
+        return;
+      }
+      amounts[c] = n;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/internal/war-room/expenses", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month, amounts }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+    }
+  }
+
+  const total = values ? EXPENSE_CATEGORIES.reduce((s, c) => s + (num(values[c]) || 0), 0) : 0;
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} expenses`}>
+        <h3>Expenses</h3>
+        <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 16 }}>
+          Whole dollars for the month. Marketing is the ad spend. Leave a category blank if it has nothing yet:
+          profit counts through the last month with any expense entered.
+        </p>
+        {months.length === 0 ? (
+          <div className="wr-empty">{year} hasn&apos;t begun.</div>
+        ) : (
+          <>
+            <div className="form-group">
+              <label htmlFor="expenses-month">Month</label>
+              <select id="expenses-month" className="form-input" value={month} onChange={(e) => setMonth(e.target.value)}>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!values ? (
+              !error && <div className="wr-empty">Loading…</div>
+            ) : (
+              <div className="form-row">
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <div className="form-group" key={c}>
+                    <label htmlFor={`expense-${c}`}>{EXPENSE_LABELS[c]}</label>
+                    <input
+                      id={`expense-${c}`}
+                      className="form-input"
+                      inputMode="decimal"
+                      value={values[c]}
+                      placeholder="Dollars"
+                      onChange={(e) => setValues({ ...values, [c]: e.target.value })}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+            {values && <p className="text-muted text-sm">Total {money(total)}</p>}
+          </>
+        )}
+        {error && <div className="wr-error">{error}</div>}
+        <div className="modal-actions">
+          <button className="btn btn-secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" onClick={save} disabled={saving || !values || months.length === 0}>
+            {saving ? "Saving…" : "Save Expenses"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// BY SITE / BY SALESPERSON
+// ============================================================
+
+export function BreakdownCard({
+  year,
+  bySite,
+  bySalesperson,
+  sample,
+  loading,
+}: {
+  year: number;
+  bySite: BreakdownRow[];
+  bySalesperson: BreakdownRow[];
+  sample: boolean;
+  loading: boolean;
+}) {
+  return (
+    <section className="card wr-card">
+      <div className="wr-card-head">
+        <span className="wr-card-icon">
+          <BreakdownIcon />
+        </span>
+        <h3>Booked {year}</h3>
+      </div>
+      {loading ? (
+        <div className="wr-empty">Loading…</div>
+      ) : sample ? (
+        <div className="wr-empty">By site and by salesperson arrive with the Salesforce report.</div>
+      ) : (
+        <>
+          <BreakdownTable heading="Site" rows={bySite} />
+          <div style={{ height: 16 }} />
+          <BreakdownTable heading="Salesperson" rows={bySalesperson} />
+        </>
+      )}
+    </section>
+  );
+}
+
+const NUM: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+
+function BreakdownTable({ heading, rows }: { heading: string; rows: BreakdownRow[] }) {
+  return (
+    <div className="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>{heading}</th>
+            <th style={NUM} title="Contracts booked">
+              Contracts
+            </th>
+            <th style={NUM}>Pre-Split</th>
+            <th style={NUM}>Post-Split</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={4} className="text-muted">
+                No contracts booked yet.
+              </td>
+            </tr>
+          ) : (
+            rows.map((r) => (
+              <tr key={r.name}>
+                <td>{r.name}</td>
+                <td style={NUM}>{r.contracts.toLocaleString()}</td>
+                <td style={NUM}>{money(r.preSplit)}</td>
+                <td style={NUM}>{money(r.postSplit)}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }
