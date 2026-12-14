@@ -9,6 +9,8 @@
 -- is the whole picture for its window, so the window's rows are replaced.
 --
 -- No expense figures are stored here: they are entered from the page.
+--
+-- (Applied to production 2026-12-14 via MCP.)
 
 -- ============================================================
 -- CONTRACTS: one row per booked contract (Salesforce Opportunity)
