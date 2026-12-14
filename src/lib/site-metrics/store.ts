@@ -9,8 +9,7 @@ import { supabase } from "@/lib/supabase/client";
 import type { FeedSync } from "@/lib/war-room/store";
 import type { Metric, MonthCount, Site } from "./parse-metric-report";
 
-/** The report's feed in wr_syncs: "site_joins:Life At Lakewood". */
-export const feedKey = (metric: Metric, site: Site) => `${metric}:${site}`;
+export { feedKey } from "./parse-metric-report";
 
 export interface StoredMonth {
   metric: Metric;

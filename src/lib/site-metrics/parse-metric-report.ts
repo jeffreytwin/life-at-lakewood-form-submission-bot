@@ -46,6 +46,9 @@ export const METRIC_LABELS: Record<Metric, string> = {
   hand_raises: "Positive Hand Raises",
 };
 
+/** The report's feed in wr_syncs: "site_joins:Life At Lakewood". */
+export const feedKey = (metric: Metric, site: Site) => `${metric}:${site}`;
+
 export interface MonthCount {
   /** "2026-03" */
   month: string;
