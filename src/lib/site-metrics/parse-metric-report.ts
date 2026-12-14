@@ -162,11 +162,11 @@ export function parseMetricReport(input: unknown): ParsedMetricReport {
     metric = METRICS.find((m) => groupNames.some((g) => MONTH_FIELD[m].test(g))) ?? null;
   }
 
-  // Which site: the one value of the report's Lead Source filter, else
-  // the part of its name after " - ".
+  // Which site: the one value of the report's Lead Source filter, or with no
+  // such filter, the part of its name after " - ".
   let site: Site | null = null;
   const filters: unknown[] = Array.isArray(metadata.reportFilters) ? metadata.reportFilters : [];
-  const filtered = new Set<string>();
+  const filtered = new Set<Site>();
   let unreadFilter: string | null = null;
   for (const f of filters) {
     const filter = asRecord(f);
