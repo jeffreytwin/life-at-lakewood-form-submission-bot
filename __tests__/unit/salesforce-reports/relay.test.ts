@@ -70,13 +70,13 @@ describe("SITE_METRIC_REPORTS", () => {
 });
 
 describe("SITE_METRIC_DAY_REPORTS", () => {
-  it("is empty until the daily reports exist, and then holds ten more of the same kind", () => {
-    // When the ten "by Day" ids are added this should become 10, with ids
-    // and labels like the monthly ones and no id shared with them.
-    expect([0, 10]).toContain(SITE_METRIC_DAY_REPORTS.length);
+  it("has a by-Day copy of each of the ten, sharing no id with the monthly ones", () => {
+    expect(SITE_METRIC_DAY_REPORTS).toHaveLength(10);
+    expect(SITE_METRIC_DAY_REPORTS.filter((r) => r.label.startsWith("Site Joins by Day - "))).toHaveLength(5);
+    expect(SITE_METRIC_DAY_REPORTS.filter((r) => r.label.startsWith("Hand Raises by Day - "))).toHaveLength(5);
+    expect(new Set(SITE_METRIC_DAY_REPORTS.map((r) => r.reportId)).size).toBe(10);
     const monthly = new Set(SITE_METRIC_REPORTS.map((r) => r.reportId));
     for (const r of SITE_METRIC_DAY_REPORTS) {
-      expect(r.label).toMatch(/^(Site Joins|Hand Raises) by Day - /);
       expect(r.reportId).toMatch(/^00O[a-zA-Z0-9]{15}$/);
       expect(monthly.has(r.reportId)).toBe(false);
       expect(r.details).toBe(false);
