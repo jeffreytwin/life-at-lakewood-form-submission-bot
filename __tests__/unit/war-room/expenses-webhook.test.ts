@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   replaced: null as { months: string[]; rows: { month: string; category: string; amount: number }[] } | null,
   successes: [] as number[],
   errors: [] as string[],
+  income: null as { month: string; amount: number }[] | null,
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
@@ -19,6 +20,9 @@ vi.mock("@/lib/war-room/store", () => ({
       return { removed: 0 };
     },
   ),
+  replaceIncome: vi.fn(async (_months: string[], rows: { month: string; amount: number }[]) => {
+    state.income = rows;
+  }),
   recordSyncSuccess: vi.fn(async (_feed: string, n: number) => {
     state.successes.push(n);
   }),
@@ -52,7 +56,7 @@ function emptyReport() {
 
 beforeEach(() => {
   process.env.ZAPIER_UPCOMING_CLOSINGS_WEBHOOK_SECRET = ` ${SECRET} `;
-  Object.assign(state, { held: 0, replaced: null, successes: [], errors: [] });
+  Object.assign(state, { held: 0, replaced: null, successes: [], errors: [], income: null });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-15T15:00:00Z"));
 });
@@ -84,6 +88,11 @@ describe("POST /api/webhooks/war-room/expenses", () => {
     expect(state.replaced?.rows.some((r) => r.category === "charity")).toBe(true);
     expect(state.successes).toEqual([state.replaced?.rows.length]);
     expect(state.errors).toEqual([]);
+    // The same report's income is kept for realized profit.
+    expect(state.income).toEqual([
+      { month: "2026-01", amount: 90000 },
+      { month: "2026-02", amount: 85000 },
+    ]);
   });
 
   it("leaves out months still to come", async () => {

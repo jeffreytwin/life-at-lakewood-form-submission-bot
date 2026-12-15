@@ -12,6 +12,7 @@ import {
   getSync,
   listContracts,
   listExpenses,
+  listIncome,
   type FeedSync,
 } from "@/lib/war-room/store";
 
@@ -74,19 +75,21 @@ export async function GET(request: NextRequest) {
     let bySite: BreakdownRow[] = [];
     let bySalesperson: BreakdownRow[] = [];
     if (live) {
-      const [contracts, stored, history, ads] = await Promise.all([
+      const [contracts, stored, history, ads, income] = await Promise.all([
         listContracts(year),
         listExpenses(year),
         // Last year's, for what is usual in this year's first months.
         expensesSync?.syncedAt ? listExpenses(year - 1) : Promise.resolve([]),
         // The ad accounts' own spend, a better guide for Marketing than its past.
         adSpendForEstimates(year, now),
+        // QuickBooks' money in, for realized profit beside booked profit.
+        listIncome(year),
       ]);
       // Estimates only stand in for QuickBooks: figures typed in are taken as they are.
       const { expenses, projections } = expensesSync?.syncedAt
         ? projectExpenses({ year, now, expenses: stored, history, ...ads })
         : { expenses: stored, projections: [] };
-      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections }));
+      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, income }));
       bySite = breakdown(contracts, year, "leadSource");
       bySalesperson = breakdown(contracts, year, "ownerName");
     } else {

@@ -256,3 +256,38 @@ describe("projectExpenses with the ad accounts' spend", () => {
     expect(others(withAds)).toEqual(others(without));
   });
 });
+
+describe("realized profit beside booked profit", () => {
+  const contracts = [
+    { contractMonth: "2026-01", closingDate: null, stage: "Pending", leadSource: null, ownerName: null, revenue: 30000, ownerCommission: 12000 },
+    { contractMonth: "2026-02", closingDate: null, stage: "Pending", leadSource: null, ownerName: null, revenue: 20000, ownerCommission: 9000 },
+  ];
+  const expenses: ExpenseEntry[] = [
+    { month: "2026-01", category: "marketing", amount: 3000 },
+    { month: "2026-01", category: "software", amount: 500 },
+    { month: "2026-02", category: "marketing", amount: 2500 },
+  ];
+  const FEB = new Date("2026-02-20T15:00:00Z");
+
+  it("counts the money QuickBooks has in, less the same expenses", () => {
+    const { months, expensesThrough } = buildMonthMetrics({
+      year: 2026,
+      now: FEB,
+      contracts,
+      expenses,
+      income: [{ month: "2026-01", amount: 8000 }],
+    });
+    expect(months.map((m) => m.realizedIncome)).toEqual([8000, 0]);
+    const t = periodTotals(months, expensesThrough);
+    // Booked: 21,000 post-split less 6,000 spent. Realized: 8,000 in less the same 6,000.
+    expect(t.profit).toBe(15000);
+    expect(t.realizedIncome).toBe(8000);
+    expect(t.realizedProfit).toBe(2000);
+  });
+
+  it("has no realized figure until QuickBooks' income has come through", () => {
+    const { months, expensesThrough } = buildMonthMetrics({ year: 2026, now: FEB, contracts, expenses, income: [] });
+    expect(months[0].realizedIncome).toBeUndefined();
+    expect(periodTotals(months, expensesThrough)).toMatchObject({ realizedIncome: null, realizedProfit: null });
+  });
+});

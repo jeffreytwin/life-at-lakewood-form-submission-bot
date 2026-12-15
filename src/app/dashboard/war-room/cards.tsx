@@ -544,6 +544,31 @@ export function StatusCard({
               ? `Pre-split revenue ÷ ad spend, through ${monthLabel(totals.profitThrough)} (the last month with expenses entered)`
               : "Pre-split revenue ÷ ad spend for the period") + (adSpendProjected ? ". Part of the ad spend is projected" : ""),
         },
+        // Profit two ways (Jeff, 2026-12-15): on what is booked, and on the money that has come in.
+        ...(totals.profit !== null
+          ? [
+              {
+                label: projected ? "Booked Profit · est." : "Booked Profit",
+                value: money(totals.profit),
+                tone: "green",
+                title:
+                  "Post-split on contracts signed in the period, closed or not, less ad spend and other expenses" +
+                  (projected ? ". Part of the expenses is projected" : ""),
+              },
+            ]
+          : []),
+        ...(totals.realizedProfit !== null && totals.realizedIncome !== null
+          ? [
+              {
+                label: projected ? "Realized Profit · est." : "Realized Profit",
+                value: money(totals.realizedProfit),
+                tone: "green",
+                title:
+                  `Income QuickBooks records for the period (${money(totals.realizedIncome)}) less the same expenses` +
+                  (projected ? ". Part of the expenses is projected" : ""),
+              },
+            ]
+          : []),
       ]
     : [];
   return (
@@ -584,7 +609,10 @@ export function StatusCard({
           <div className="wr-status-foot">
             {totals.profit === null
               ? "No expenses entered for the period yet, so no profit to show."
-              : `Profit ${money(totals.profit)} for the period, after ad spend and other expenses.`}
+              : `Booked profit ${money(totals.profit)}: post-split on contracts signed in the period, less ad spend and other expenses.`}
+            {totals.realizedProfit !== null &&
+              totals.realizedIncome !== null &&
+              ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} of income in QuickBooks, less the same expenses.`}
             {projected &&
               ` Includes ${money(projected.projectedExpenses)} of projected expenses for ${projectedMonths}, where QuickBooks looks behind.`}
             {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
