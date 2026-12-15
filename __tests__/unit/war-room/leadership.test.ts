@@ -90,6 +90,7 @@ describe("splitLeadershipPay", () => {
     expect(leaderFor("Jeffrey Brown")).toBe("Jeff");
     expect(leaderFor("Beverly Lynn Brown")).toBe("Lynn");
     expect(leaderFor("Steven Example")).toBe("Steve");
+    expect(leaderFor("Stephan Example")).toBe("Steve");
     expect(leaderFor("Pixel Studio")).toBeNull();
   });
 

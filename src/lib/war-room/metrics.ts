@@ -333,9 +333,12 @@ export function lastExpenseMonth(expenses: ExpenseEntry[], year: number): string
  * The categories steady enough from month to month that a figure far below
  * usual means the books are behind, not that spending stopped. Travel,
  * gifts, charity, auto, recruitment and misc come and go, so they are
- * always taken as QuickBooks has them.
+ * always taken as QuickBooks has them. So are contractors, since
+ * leadership pay moved out of them to Payroll (leadership.ts): what is left
+ * is occasional work, a few hundred dollars one month and thousands the
+ * next.
  */
-export const STEADY_CATEGORIES: ExpenseCategory[] = ["marketing", "software", "contractors", "payroll"];
+export const STEADY_CATEGORIES: ExpenseCategory[] = ["marketing", "software", "payroll"];
 
 /** Below this share of its usual figure, a steady expense is taken as not entered yet. */
 const BEHIND_SHARE = 0.5;

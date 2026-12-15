@@ -17,7 +17,8 @@ import type { PnlPayment } from "./parse-quickbooks-detail";
 export const LEADERSHIP: { person: string; payee: RegExp }[] = [
   { person: "Jeff", payee: /\bjeff(rey|ery)?\b/i },
   { person: "Lynn", payee: /\blynn\b|\bbeverly\b/i },
-  { person: "Steve", payee: /\bstev(e|en)\b|\bstephen\b/i },
+  // QuickBooks has him as "Stephan Ryder".
+  { person: "Steve", payee: /\bstev(e|en)\b|\bsteph[ae]n\b/i },
 ];
 
 /** Pay counted for a month it isn't found among QuickBooks' expenses. */
