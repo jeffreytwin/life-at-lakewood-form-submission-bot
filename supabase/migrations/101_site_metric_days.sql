@@ -16,6 +16,8 @@
 -- wr_syncs (migration 099) under its own feed, apart from the monthly
 -- report's: "site_joins_days:Life At Lakewood", "hand_raises_days:Life At
 -- Parrish" and so on.
+--
+-- (Applied to production 2026-12-14 via MCP.)
 
 -- ============================================================
 -- SITE METRIC DAYS: one count per number, site and day
