@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { requestReports, SITE_METRIC_REPORTS, type RelayReport } from "@/lib/salesforce-reports/relay";
+import {
+  requestReports,
+  SITE_METRIC_DAY_REPORTS,
+  SITE_METRIC_REPORTS,
+  type RelayReport,
+} from "@/lib/salesforce-reports/relay";
 
 const HOOK = "https://hooks.example.test/catch/1/abc/";
 
@@ -58,6 +63,22 @@ describe("SITE_METRIC_REPORTS", () => {
     expect(new Set(SITE_METRIC_REPORTS.map((r) => r.reportId)).size).toBe(10);
     for (const r of SITE_METRIC_REPORTS) {
       expect(r.reportId).toMatch(/^00O[a-zA-Z0-9]{15}$/);
+      expect(r.details).toBe(false);
+      expect(r.path).toBe("site-metrics");
+    }
+  });
+});
+
+describe("SITE_METRIC_DAY_REPORTS", () => {
+  it("has a by-Day copy of each of the ten, sharing no id with the monthly ones", () => {
+    expect(SITE_METRIC_DAY_REPORTS).toHaveLength(10);
+    expect(SITE_METRIC_DAY_REPORTS.filter((r) => r.label.startsWith("Site Joins by Day - "))).toHaveLength(5);
+    expect(SITE_METRIC_DAY_REPORTS.filter((r) => r.label.startsWith("Hand Raises by Day - "))).toHaveLength(5);
+    expect(new Set(SITE_METRIC_DAY_REPORTS.map((r) => r.reportId)).size).toBe(10);
+    const monthly = new Set(SITE_METRIC_REPORTS.map((r) => r.reportId));
+    for (const r of SITE_METRIC_DAY_REPORTS) {
+      expect(r.reportId).toMatch(/^00O[a-zA-Z0-9]{15}$/);
+      expect(monthly.has(r.reportId)).toBe(false);
       expect(r.details).toBe(false);
       expect(r.path).toBe("site-metrics");
     }

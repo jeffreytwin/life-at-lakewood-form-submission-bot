@@ -46,6 +46,30 @@ export const SITE_METRIC_REPORTS: RelayReport[] = [
   siteMetric("Hand Raises - Life At Sarasota", "00OUp000007qEMDMA2"),
 ];
 
+/**
+ * The same ten grouped by calendar day, for the Overview page's Today and
+ * other date ranges (Jeff, 2026-12-14): "Save As" copies of the reports
+ * above, made in Salesforce that day, with the same filters and the date
+ * grouped by Day instead of Calendar Month. The hand raise copies also drop
+ * the Lead Owner column grouping, which the counts never used and which
+ * would multiply a day-by-day result by the number of owners. Salesforce
+ * caps a report name at 40 characters, so the Longboat Key hand raise copy
+ * is "Hand Raises by Day - Longboat Key"; the site comes from each report's
+ * Lead Source filter, not its name.
+ */
+export const SITE_METRIC_DAY_REPORTS: RelayReport[] = [
+  siteMetric("Site Joins by Day - Life at Lakewood", "00OUp000007qJ49MAE"),
+  siteMetric("Site Joins by Day - Life in Wellen Park", "00OUp000007qJ5lMAE"),
+  siteMetric("Site Joins by Day - Life At Parrish", "00OUp000007qJ7NMAU"),
+  siteMetric("Site Joins by Day - Life in Longboat Key", "00OUp000007qJ8zMAE"),
+  siteMetric("Site Joins by Day - Life At Sarasota", "00OUp000007qJAbMAM"),
+  siteMetric("Hand Raises by Day - Life at Lakewood", "00OUp000007qJCDMA2"),
+  siteMetric("Hand Raises by Day - Life in Wellen Park", "00OUp000007qJAcMAM"),
+  siteMetric("Hand Raises by Day - Life At Parrish", "00OUp000007qJDpMAM"),
+  siteMetric("Hand Raises by Day - Longboat Key", "00OUp000007qJFRMA2"),
+  siteMetric("Hand Raises by Day - Life At Sarasota", "00OUp000007qJH3MAM"),
+];
+
 export interface RelayOutcome {
   /** How many reports the Zap was asked for */
   requested: number;

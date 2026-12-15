@@ -2,15 +2,27 @@
 
 /**
  * Site joins and positive hand raises on the Overview page (Jeff,
- * 2026-12-14): one card per number, every site's this month, last month
- * and year to date and all sites together, from the Salesforce reports
- * the Zap sends daily (/api/internal/site-metrics). Until a number's first
- * report arrives, its card says so rather than showing zeros. Refresh asks
- * Salesforce for all of them now (/api/internal/site-metrics/refresh).
+ * 2026-12-14): one card per number, each site's count and all sites
+ * together for the dates picked in the dropdown above them (today,
+ * yesterday, the last 7 or 30 days, this month, last month, this year or
+ * a custom range), from the Salesforce reports the Zap sends daily
+ * (/api/internal/site-metrics). The page first asks with no range and
+ * takes the one it is answered with: Today once the daily reports are
+ * connected, This month before then. Each site carries its color from
+ * across the hub. Until a number's first report arrives, its card says so
+ * rather than showing zeros. Refresh asks Salesforce for all of them now
+ * (/api/internal/site-metrics/refresh).
  */
 
-import { useCallback, useEffect, useState } from "react";
-import type { MetricSummary, SiteMetricsSummary } from "@/lib/site-metrics/summary";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  RANGE_LABELS,
+  RANGES,
+  type MetricSummary,
+  type RangeName,
+  type SiteMetricsSummary,
+} from "@/lib/site-metrics/summary";
+import { siteColors } from "./listings/format";
 
 const NUM: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
 
@@ -24,28 +36,38 @@ const asOf = (iso: string) =>
     minute: "2-digit",
   });
 
-/** A site's count, or a dash when its report has never come through. */
-const shown = (n: number | null, synced: boolean) => (!synced || n === null ? "—" : n.toLocaleString("en-US"));
+/** A count, or a dash when it isn't known for these dates. */
+const shown = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US"));
+
+/**
+ * A site's color across the hub, by its domain: "Life At Lakewood" is
+ * lifeatlakewood.com's purple (as the Reviews page does it).
+ */
+const siteColor = (name: string) => siteColors(`${name.toLowerCase().replace(/[^a-z]/g, "")}.com`)?.solid ?? null;
+
+/** "site_joins_days:Life At Parrish" → "Life At Parrish (daily)". */
+const feedName = (feed: string) => `${feed.slice(feed.indexOf(":") + 1)}${feed.includes("_days:") ? " (daily)" : ""}`;
+
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 function SiteMetricCard({
   label,
   data,
   failed,
-  action,
+  rangeName,
 }: {
   label: string;
   data: MetricSummary | undefined;
   failed: boolean;
-  action?: React.ReactNode;
+  rangeName: string;
 }) {
+  // Bars are each site's share of the card's largest count.
+  const largest = Math.max(0, ...(data?.sites ?? []).map((s) => s.count ?? 0));
   return (
     <div className="card">
       <div className="card-header">
         <h3>{label}</h3>
-        <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {data?.ready && data.syncedAt && <span className="text-muted text-sm">As of {asOf(data.syncedAt)}</span>}
-          {action}
-        </span>
+        {data?.ready && data.syncedAt && <span className="text-muted text-sm">As of {asOf(data.syncedAt)}</span>}
       </div>
       {!data ? (
         <p className="text-muted text-sm">{failed ? "Couldn't load these numbers" : "Loading..."}</p>
@@ -57,34 +79,65 @@ function SiteMetricCard({
             <thead>
               <tr>
                 <th>Site</th>
-                <th style={NUM}>This Month</th>
-                <th style={NUM}>Last Month</th>
-                <th style={NUM}>Year to Date</th>
+                <th style={{ width: "40%" }} aria-hidden="true" />
+                <th style={NUM}>{rangeName}</th>
               </tr>
             </thead>
             <tbody>
-              {data.sites.map((s) => (
-                <tr key={s.site}>
-                  <td>{s.site}</td>
-                  <td style={NUM}>{shown(s.thisMonth, !!s.syncedAt)}</td>
-                  <td style={NUM}>{shown(s.lastMonth, !!s.syncedAt)}</td>
-                  <td style={NUM}>{shown(s.yearToDate, !!s.syncedAt)}</td>
-                </tr>
-              ))}
+              {data.sites.map((s) => {
+                const color = siteColor(s.site);
+                const share = s.count && largest > 0 ? (s.count / largest) * 100 : 0;
+                return (
+                  <tr key={s.site}>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          display: "inline-block",
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          background: color ?? "var(--text-muted)",
+                          marginRight: 8,
+                          verticalAlign: "middle",
+                        }}
+                      />
+                      <span style={{ color: color ?? undefined, fontWeight: 500 }}>{s.site}</span>
+                    </td>
+                    <td aria-hidden="true">
+                      <div style={{ height: 4, borderRadius: 2, background: "var(--bg-input)", overflow: "hidden" }}>
+                        <div
+                          style={{
+                            width: `${share}%`,
+                            height: "100%",
+                            borderRadius: 2,
+                            background: color ?? "var(--text-muted)",
+                          }}
+                        />
+                      </div>
+                    </td>
+                    <td style={NUM}>{shown(s.count)}</td>
+                  </tr>
+                );
+              })}
               <tr style={{ fontWeight: 600, color: "var(--text-heading)" }}>
                 <td>{data.total.site}</td>
-                <td style={NUM}>{shown(data.total.thisMonth, true)}</td>
-                <td style={NUM}>{shown(data.total.lastMonth, true)}</td>
-                <td style={NUM}>{shown(data.total.yearToDate, true)}</td>
+                <td />
+                <td style={NUM}>{shown(data.total.count)}</td>
               </tr>
             </tbody>
           </table>
         </div>
       )}
+      {data?.ready && data.awaitingDaily && (
+        <p className="text-muted text-sm" style={{ marginTop: 8 }}>
+          Day-by-day numbers arrive once the daily Salesforce reports are connected.
+        </p>
+      )}
       {data && data.errors.length > 0 && (
         <p className="text-muted text-sm" style={{ marginTop: 8 }} title={data.errors.map((e) => e.error).join("\n")}>
-          The latest report didn&apos;t come through for{" "}
-          {data.errors.map((e) => e.feed.slice(e.feed.indexOf(":") + 1)).join(", ")}; showing the last good numbers.
+          The latest report didn&apos;t come through for {data.errors.map((e) => feedName(e.feed)).join(", ")}; showing
+          the last good numbers.
         </p>
       )}
     </div>
@@ -94,28 +147,68 @@ function SiteMetricCard({
 export default function SiteMetricsCards() {
   const [summary, setSummary] = useState<SiteMetricsSummary | null>(null);
   const [failed, setFailed] = useState(false);
+  // The dropdown's choice; null until the first answer says which range it gave.
+  const [choice, setChoice] = useState<RangeName | null>(null);
+  const [custom, setCustom] = useState({ from: "", to: "" });
   // "asking" while Salesforce is being asked and the reports are on their way.
   const [pull, setPull] = useState<"idle" | "asking" | "failed">("idle");
 
+  // What to ask for: no range at first; a custom range only once both dates
+  // are filled in and in order (null: nothing to ask yet).
+  const query =
+    choice === null
+      ? ""
+      : choice !== "custom"
+        ? `?range=${choice}`
+        : isDay(custom.from) && isDay(custom.to) && custom.from <= custom.to
+          ? `?range=custom&from=${custom.from}&to=${custom.to}`
+          : null;
+  // The query reads go by; and the one the numbers on screen came from.
+  const queryRef = useRef<string | null>(query);
+  const [loaded, setLoaded] = useState<string | null>(null);
+
   const refresh = useCallback(() => {
-    fetch("/api/internal/site-metrics")
+    const asked = queryRef.current;
+    if (asked === null) return;
+    fetch(`/api/internal/site-metrics${asked}`)
       .then((r) => r.json())
       .then((data) => {
-        if (data.error) setFailed(true);
-        else {
-          setSummary(data);
-          setFailed(false);
+        // An answer for dates no longer picked is dropped.
+        if (queryRef.current !== asked) return;
+        if (data.error) {
+          setFailed(true);
+          return;
+        }
+        setSummary(data);
+        setFailed(false);
+        if (asked === "") {
+          // The first answer picks the range; these numbers already are it.
+          setLoaded(`?range=${data.range}`);
+          setChoice((c) => c ?? data.range);
+        } else {
+          setLoaded(asked);
         }
       })
       .catch(() => setFailed(true));
   }, []);
 
+  // A new choice is read at once (unless its numbers are already on screen).
   useEffect(() => {
-    refresh();
+    queryRef.current = query;
+    if (query !== null && query !== loaded) refresh();
+  }, [query, loaded, refresh]);
+
+  useEffect(() => {
     // The reports come daily; a few refreshes an hour is plenty.
     const interval = setInterval(refresh, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, [refresh]);
+
+  const pick = (value: RangeName) => {
+    // A custom range starts from the dates on screen.
+    if (value === "custom" && summary && !custom.from && !custom.to) setCustom({ from: summary.from, to: summary.to });
+    setChoice(value);
+  };
 
   // The reports come back through the Zap over the next several seconds, so
   // the numbers are read again a few times before the button frees up.
@@ -135,24 +228,71 @@ export default function SiteMetricsCards() {
   }, [refresh]);
 
   const byMetric = (metric: MetricSummary["metric"]) => summary?.metrics.find((m) => m.metric === metric);
+  // The numbers on screen are for other dates while the new ones load.
+  const behind = choice !== null && query !== null && summary !== null && loaded !== query;
+  // The count column's heading: the range's name, or plain "Count" for a custom one.
+  const rangeName = !summary ? "" : summary.range === "custom" ? "Count" : RANGE_LABELS[summary.range];
   return (
-    <div className="grid-2 mb-4">
-      <SiteMetricCard
-        label="Site Joins"
-        data={byMetric("site_joins")}
-        failed={failed}
-        action={
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={pullNow}
-            disabled={pull === "asking"}
-            title="Ask Salesforce for the latest site joins and hand raises now"
-          >
-            {pull === "asking" ? "Refreshing..." : pull === "failed" ? "Refresh failed, try again" : "Refresh"}
-          </button>
-        }
-      />
-      <SiteMetricCard label="Positive Hand Raises" data={byMetric("hand_raises")} failed={failed} />
+    <div className="mb-4">
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+        <select
+          className="form-input"
+          style={{ width: "auto" }}
+          aria-label="Dates for site joins and hand raises"
+          value={choice ?? ""}
+          disabled={choice === null}
+          onChange={(e) => pick(e.target.value as RangeName)}
+        >
+          {choice === null && <option value="">Loading...</option>}
+          {RANGES.map((r) => (
+            <option key={r} value={r}>
+              {RANGE_LABELS[r]}
+            </option>
+          ))}
+        </select>
+        {choice === "custom" && (
+          <>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: "auto" }}
+              aria-label="From"
+              value={custom.from}
+              max={custom.to || undefined}
+              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
+            />
+            <span className="text-muted text-sm">to</span>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: "auto" }}
+              aria-label="To"
+              value={custom.to}
+              min={custom.from || undefined}
+              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
+            />
+          </>
+        )}
+        {summary && <span className="text-muted text-sm">{summary.label}</span>}
+        <button
+          className="btn btn-secondary btn-sm"
+          style={{ marginLeft: "auto" }}
+          onClick={pullNow}
+          disabled={pull === "asking"}
+          title="Ask Salesforce for the latest site joins and hand raises now"
+        >
+          {pull === "asking" ? "Refreshing..." : pull === "failed" ? "Refresh failed, try again" : "Refresh"}
+        </button>
+      </div>
+      <div className="grid-2" style={{ opacity: behind ? 0.6 : 1, transition: "opacity 0.15s" }}>
+        <SiteMetricCard label="Site Joins" data={byMetric("site_joins")} failed={failed} rangeName={rangeName} />
+        <SiteMetricCard
+          label="Positive Hand Raises"
+          data={byMetric("hand_raises")}
+          failed={failed}
+          rangeName={rangeName}
+        />
+      </div>
     </div>
   );
 }
