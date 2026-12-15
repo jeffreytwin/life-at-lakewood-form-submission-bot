@@ -5,8 +5,14 @@
  *
  * Since 2026-12-14 the months are built from booked contracts (the
  * Salesforce report) and the month's expenses, which come from QuickBooks
- * since 2026-12-15 (parse-quickbooks-pnl.ts); see buildMonthMetrics. Expenses lag, so profit only counts the months up to
- * the last one with expenses entered.
+ * since 2026-12-15 (parse-quickbooks-pnl.ts); see buildMonthMetrics.
+ * Expenses lag, so profit only counts the months up to the last one with
+ * expenses entered.
+ *
+ * QuickBooks itself can lag: where a steady expense is far below its
+ * usual figure for the latest months, the usual figure is used until the
+ * books catch up, and everything it touches is marked as projected (Jeff,
+ * 2026-12-15); see projectExpenses.
  */
 
 import { daysInMonth, easternParts, type MonthMetrics } from "./sample-metrics";
@@ -27,7 +33,7 @@ export const GOAL_LABELS: Record<GoalMetric, string> = {
  * booked numbers, so the transactions goal counts contracts booked, not
  * closings (Jeff, 2026-12-14); its key stays "transactions".
  */
-const GOAL_SOURCE: Record<GoalMetric, keyof Omit<MonthMetrics, "month">> = {
+const GOAL_SOURCE: Record<GoalMetric, "contracts" | "preSplit" | "postSplit" | "profit"> = {
   transactions: "contracts",
   pre_split: "preSplit",
   post_split: "postSplit",
@@ -58,6 +64,11 @@ export interface GoalProgress extends GoalTarget {
    * are entered yet and the goal can't be measured. Absent otherwise.
    */
   countedThrough?: string | null;
+  /**
+   * Set on the profit goal when some of the expenses behind it are
+   * projected (projectExpenses): how many dollars of them. Absent otherwise.
+   */
+  projectedExpenses?: number;
 }
 
 /** Within this much of the expected share counts as on pace. */
@@ -122,6 +133,7 @@ export function goalProgress(
         : Math.min(expected, yearElapsedThrough(profit.expensesThrough, profit.now));
     const actual = counted.reduce((sum, m) => sum + m[key], 0);
     const progress = g.target > 0 ? actual / g.target : 0;
+    const projectedExpenses = limited ? counted.reduce((sum, m) => sum + (m.projectedExpenses ?? 0), 0) : 0;
     return {
       ...g,
       label: GOAL_LABELS[g.metric],
@@ -131,6 +143,7 @@ export function goalProgress(
       pace: paceStatus(progress, share),
       projected: share > 0 ? actual / share : 0,
       ...(limited ? { countedThrough: profit.expensesThrough } : {}),
+      ...(projectedExpenses > 0 ? { projectedExpenses } : {}),
     };
   });
 }
@@ -163,6 +176,12 @@ export interface PeriodTotals {
   profitThrough: string | null;
   /** preSplit ÷ adSpend over the months with expenses entered, null with no spend */
   roas: number | null;
+  /** The part of the counted months' ad spend that is projected (projectExpenses); 0 when none */
+  projectedAdSpend: number;
+  /** The part of the counted months' expenses, ad spend included, that is projected; 0 when none */
+  projectedExpenses: number;
+  /** The counted months with any projected expense, in order */
+  projectedMonths: string[];
 }
 
 /** The months a period covers, for a year in progress up to `now`. */
@@ -189,8 +208,10 @@ export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now
  * entered (null: none yet); left out, as for the sample figures, every
  * month's expenses count as entered.
  */
+type MonthFigure = "contracts" | "closings" | "preSplit" | "postSplit" | "adSpend" | "otherExpenses" | "profit";
+
 export function periodTotals(months: MonthMetrics[], expensesThrough?: string | null): PeriodTotals {
-  const sum = (k: keyof Omit<MonthMetrics, "month">, of = months) => of.reduce((s, m) => s + m[k], 0);
+  const sum = (k: MonthFigure, of = months) => of.reduce((s, m) => s + m[k], 0);
   const counted = expensesThrough === undefined ? months : monthsWithExpenses(months, expensesThrough);
   const countedPreSplit = sum("preSplit", counted);
   const countedAdSpend = sum("adSpend", counted);
@@ -205,6 +226,9 @@ export function periodTotals(months: MonthMetrics[], expensesThrough?: string | 
     profitThrough: partial && counted.length > 0 ? counted[counted.length - 1].month : null,
     // Revenue from months with no spend entered yet would flatter it.
     roas: countedAdSpend > 0 ? countedPreSplit / countedAdSpend : null,
+    projectedAdSpend: counted.reduce((s, m) => s + (m.projectedAdSpend ?? 0), 0),
+    projectedExpenses: counted.reduce((s, m) => s + (m.projectedExpenses ?? 0), 0),
+    projectedMonths: counted.filter((m) => (m.projectedExpenses ?? 0) > 0).map((m) => m.month),
   };
 }
 
@@ -276,6 +300,135 @@ export function lastExpenseMonth(expenses: ExpenseEntry[], year: number): string
   return months.length === 0 ? null : months.reduce((a, b) => (b > a ? b : a));
 }
 
+// ============================================================
+// PROJECTED EXPENSES, WHILE QUICKBOOKS IS BEHIND
+// ============================================================
+
+/**
+ * The categories steady enough from month to month that a figure far below
+ * usual means the books are behind, not that spending stopped. Travel,
+ * gifts, charity, auto, recruitment and misc come and go, so they are
+ * always taken as QuickBooks has them.
+ */
+export const STEADY_CATEGORIES: ExpenseCategory[] = ["marketing", "software", "contractors", "payroll"];
+
+/** Below this share of its usual figure, a steady expense is taken as not entered yet. */
+const BEHIND_SHARE = 0.5;
+/** How many earlier months the usual figure is taken from. */
+const USUAL_MONTHS = 3;
+
+/** One expense the War Room is estimating until QuickBooks catches up. */
+export interface ExpenseProjection {
+  /** "2026-10" */
+  month: string;
+  category: ExpenseCategory;
+  /** What QuickBooks has for it */
+  actual: number;
+  /** What the War Room uses instead */
+  estimate: number;
+}
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** The middle of three, or the average of two. */
+function usual(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length % 2 === 1 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+}
+
+/**
+ * The year's expenses with estimates where QuickBooks looks behind (Jeff,
+ * 2026-12-15: "push in projections in the meantime and mark it as such").
+ * Nothing stored changes: this runs when the page loads, so an estimate
+ * drops away by itself once QuickBooks has the real figure.
+ *
+ * For each steady category, a month's usual figure is the middle one of
+ * its last three earlier months that weren't themselves estimated (the
+ * average if there are only two; with fewer there is nothing to go on).
+ * The month in progress is held to the share of it gone so far. A figure
+ * under half of usual is taken as not entered yet and the usual figure is
+ * used instead.
+ *
+ * Books are done in order, so only the unbroken run of months ending with
+ * the current one can be estimated: a dip months ago, with complete months
+ * after it, was real and is left alone. `history` is last year's expenses,
+ * for the usual figures of a year's first months. Only the year in
+ * progress is estimated.
+ */
+export function projectExpenses(input: {
+  year: number;
+  now: Date;
+  expenses: ExpenseEntry[];
+  history?: ExpenseEntry[];
+}): { expenses: ExpenseEntry[]; projections: ExpenseProjection[] } {
+  const { year, now } = input;
+  const today = easternParts(now);
+  const own = input.expenses.filter((e) => e.month.startsWith(`${year}-`));
+  if (year !== today.year) return { expenses: own, projections: [] };
+
+  const all = [...(input.history ?? []).filter((e) => e.month < `${year}-01`), ...own];
+  const amount = new Map(all.map((e) => [`${e.month}|${e.category}`, e.amount]));
+  // A month QuickBooks has nothing at all for says nothing about what is usual.
+  const hasData = new Set(all.map((e) => e.month));
+  const yearMonths = Array.from({ length: today.month }, (_, i) => monthKey(year, i + 1));
+  const earlier = [...hasData].filter((m) => m < yearMonths[0]).sort();
+  const timeline = [...earlier, ...yearMonths];
+  const share = today.day / daysInMonth(year, today.month);
+
+  /** Estimates for the year's months from `from` on, every month before it taken as it stands. */
+  const pass = (from: number): ExpenseProjection[] => {
+    const found: ExpenseProjection[] = [];
+    for (const category of STEADY_CATEGORIES) {
+      const estimated = new Set<string>();
+      for (let i = from; i < yearMonths.length; i++) {
+        const month = yearMonths[i];
+        const base: number[] = [];
+        for (let j = timeline.indexOf(month) - 1; j >= 0 && base.length < USUAL_MONTHS; j--) {
+          const m = timeline[j];
+          if (hasData.has(m) && !estimated.has(m)) base.push(amount.get(`${m}|${category}`) ?? 0);
+        }
+        if (base.length < 2) continue;
+        const expected = usual(base) * (i === yearMonths.length - 1 ? share : 1);
+        const actual = amount.get(`${month}|${category}`) ?? 0;
+        if (expected > 0 && actual < expected * BEHIND_SHARE) {
+          estimated.add(month);
+          found.push({ month, category, actual, estimate: cents(expected) });
+        }
+      }
+    }
+    return found;
+  };
+
+  // Where the open run begins: back from the current month while each month has something behind.
+  const first = new Set(pass(0).map((p) => p.month));
+  let start = yearMonths.length - 1;
+  while (start > 0 && first.has(yearMonths[start - 1])) start--;
+
+  const projections = pass(start).sort(
+    (a, b) => a.month.localeCompare(b.month) || EXPENSE_CATEGORIES.indexOf(a.category) - EXPENSE_CATEGORIES.indexOf(b.category),
+  );
+  if (projections.length === 0) return { expenses: own, projections };
+
+  const estimate = new Map(projections.map((p) => [`${p.month}|${p.category}`, p.estimate]));
+  const expenses = own.filter((e) => !estimate.has(`${e.month}|${e.category}`));
+  for (const p of projections) expenses.push({ month: p.month, category: p.category, amount: p.estimate });
+  return { expenses, projections };
+}
+
+/** "Oct 2026", "Oct–Dec 2026" for months in a row, or each one named. */
+export function monthRangeLabel(months: string[]): string {
+  const sorted = [...new Set(months)].sort();
+  if (sorted.length === 0) return "";
+  if (sorted.length === 1) return monthLabel(sorted[0]);
+  const index = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+  const inARow = sorted.every((m, i) => i === 0 || index(m) === index(sorted[i - 1]) + 1);
+  if (!inARow) return sorted.map(monthLabel).join(", ");
+  const [from, to] = [sorted[0], sorted[sorted.length - 1]];
+  const short = (m: string) =>
+    new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 15)).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  return from.slice(0, 4) === to.slice(0, 4) ? `${short(from)}–${monthLabel(to)}` : `${monthLabel(from)}–${monthLabel(to)}`;
+}
+
 /**
  * The year's months up to `now` from booked contracts and entered
  * expenses: contracts booked in the month, their revenue (pre-split) and
@@ -285,12 +438,18 @@ export function lastExpenseMonth(expenses: ExpenseEntry[], year: number): string
  * Closings are the contracts marked Closed - Won whose closing date falls
  * in the month. The report only lists contracts booked this year, so a
  * closing this year of a contract booked last year is not counted.
+ *
+ * Given projectExpenses' adjusted expenses and its projections, each month
+ * also says how much of its spending is an estimate.
  */
 export function buildMonthMetrics(input: {
   year: number;
   now: Date;
   contracts: BookedFigures[];
+  /** As stored, or as projectExpenses adjusted them */
   expenses: ExpenseEntry[];
+  /** What projectExpenses estimated, when `expenses` are its adjusted ones */
+  projections?: ExpenseProjection[];
 }): { months: MonthMetrics[]; expensesThrough: string | null } {
   const { year, now } = input;
   const today = easternParts(now);
@@ -304,6 +463,8 @@ export function buildMonthMetrics(input: {
     const postSplit = booked.reduce((s, c) => s + c.ownerCommission, 0);
     const adSpend = spent.filter((e) => e.category === "marketing").reduce((s, e) => s + e.amount, 0);
     const otherExpenses = spent.filter((e) => e.category !== "marketing").reduce((s, e) => s + e.amount, 0);
+    const estimated = (input.projections ?? []).filter((p) => p.month === key);
+    const added = (of: ExpenseProjection[]) => cents(of.reduce((s, p) => s + p.estimate - p.actual, 0));
     months.push({
       month: key,
       contracts: booked.length,
@@ -315,6 +476,12 @@ export function buildMonthMetrics(input: {
       adSpend,
       otherExpenses,
       profit: postSplit - adSpend - otherExpenses,
+      ...(estimated.length > 0
+        ? {
+            projectedAdSpend: added(estimated.filter((p) => p.category === "marketing")),
+            projectedExpenses: added(estimated),
+          }
+        : {}),
     });
   }
   return { months, expensesThrough: lastExpenseMonth(input.expenses, year) };

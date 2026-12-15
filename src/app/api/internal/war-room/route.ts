@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { breakdown, buildMonthMetrics, easternDate, type BreakdownRow } from "@/lib/war-room/metrics";
+import { breakdown, buildMonthMetrics, easternDate, projectExpenses, type BreakdownRow } from "@/lib/war-room/metrics";
 import { easternParts, monthlyMetrics, type MonthMetrics } from "@/lib/war-room/sample-metrics";
 import {
   BOOKED_FEED,
@@ -30,6 +30,9 @@ export const dynamic = "force-dynamic";
  *   latest send was refused (shown even while the numbers are samples);
  * - `expensesThrough` is the last month with expenses entered ("2026-08",
  *   null: none yet): profit only counts up to it (metrics.ts);
+ * - a month's `projectedExpenses` and `projectedAdSpend` are the part of
+ *   its spending that is an estimate, used while QuickBooks looks behind
+ *   for a steady expense (metrics.ts, projectExpenses);
  * - `expensesSyncedAt` is when QuickBooks' expenses last came through
  *   (webhooks/war-room/expenses; null: never), `expensesSyncError` why the
  *   latest send was refused;
@@ -70,8 +73,17 @@ export async function GET(request: NextRequest) {
     let bySite: BreakdownRow[] = [];
     let bySalesperson: BreakdownRow[] = [];
     if (live) {
-      const [contracts, expenses] = await Promise.all([listContracts(year), listExpenses(year)]);
-      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses }));
+      const [contracts, stored, history] = await Promise.all([
+        listContracts(year),
+        listExpenses(year),
+        // Last year's, for what is usual in this year's first months.
+        expensesSync?.syncedAt ? listExpenses(year - 1) : Promise.resolve([]),
+      ]);
+      // Estimates only stand in for QuickBooks: figures typed in are taken as they are.
+      const { expenses, projections } = expensesSync?.syncedAt
+        ? projectExpenses({ year, now, expenses: stored, history })
+        : { expenses: stored, projections: [] };
+      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections }));
       bySite = breakdown(contracts, year, "leadSource");
       bySalesperson = breakdown(contracts, year, "ownerName");
     } else {
