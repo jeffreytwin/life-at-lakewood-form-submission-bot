@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { leaderFor, splitLeadershipPay } from "@/lib/war-room/leadership";
 import type { ExpenseEntry } from "@/lib/war-room/metrics";
 import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
+import { parseQuickbooksLedger } from "@/lib/war-room/parse-quickbooks-ledger";
 
 const column = (title: string, key: string) => ({ ColTitle: title, ColType: "String", MetaData: [{ Name: "ColKey", Value: key }] });
 const line = (date: string, name: string, amount: string) => ({
@@ -138,5 +139,78 @@ describe("splitLeadershipPay", () => {
     const inOrder = (list: ExpenseEntry[]) => [...list].sort((x, y) => `${x.month}${x.category}`.localeCompare(`${y.month}${y.category}`));
     expect(inOrder(split.expenses)).toEqual(inOrder(expenses));
     expect(split.problems[0]).toContain("still under Contractors");
+  });
+});
+
+describe("the owner's pay, from her draws", () => {
+  const ledger = () => ({
+    Header: { ReportName: "GeneralLedger" },
+    Columns: {
+      Column: [column("Date", "tx_date"), column("Transaction Type", "txn_type"), column("Name", "name"), column("Memo/Description", "memo"), column("Amount", "subt_nat_amount")],
+    },
+    Rows: {
+      Row: [
+        {
+          Header: { ColData: [{ value: "Owner's Pay & Personal Expenses", id: "22" }] },
+          Rows: {
+            Row: [
+              { ColData: [{ value: "Beginning Balance" }, { value: "" }, { value: "" }, { value: "" }, { value: "" }], type: "Data" },
+              ...[
+                ["2026-01-07", "Transfer to checking", "-5000.00"],
+                ["2026-01-30", "Payroll tax", "-795.00"],
+                ["2026-02-01", "Transfer to checking", "-5000.00"],
+                ["2026-02-05", "Transfer to checking", "-10203.00"],
+                ["2026-02-12", "Transfer to checking", "-50.00"],
+                ["2026-03-14", "Transfer to checking", "-500.00"],
+                ["2026-03-20", "Put back in", "300.00"],
+              ].map(([date, memo, amount]) => ({
+                ColData: [{ value: date }, { value: "Expense", id: "1" }, { value: "" }, { value: memo }, { value: amount }],
+                type: "Data",
+              })),
+            ],
+          },
+          Summary: { ColData: [{ value: "Total" }] },
+          type: "Section",
+        },
+      ],
+    },
+  });
+  const expenses: ExpenseEntry[] = [
+    { month: "2026-01", category: "payroll", amount: 300 },
+    { month: "2026-02", category: "marketing", amount: 1000 },
+    { month: "2026-03", category: "marketing", amount: 1000 },
+  ];
+  const months = ["2026-01", "2026-02", "2026-03"];
+
+  it("reads what was taken out, with its account, and not what was put back", () => {
+    const parsed = parseQuickbooksLedger({ response: { body: JSON.stringify(ledger()) } });
+    expect(parsed.error).toBeNull();
+    expect(parsed.draws).toHaveLength(6);
+    expect(parsed.draws[0]).toEqual({
+      month: "2026-01",
+      date: "2026-01-07",
+      account: "Owner's Pay & Personal Expenses",
+      memo: "Transfer to checking",
+      amount: 5000,
+    });
+  });
+
+  it("counts each month's regular draws as payroll, up to her monthly pay", () => {
+    const split = splitLeadershipPay({ expenses, payments: [], draws: parseQuickbooksLedger(ledger()).draws, months });
+    const payroll = (month: string) => split.expenses.find((e) => e.month === month && e.category === "payroll")?.amount;
+    // January: 5,000 and 795 are both small enough to be pay, and pay stops at 5,000.
+    expect(payroll("2026-01")).toBe(300 + 5000);
+    // February: the 10,203 is a larger draw, not pay.
+    expect(payroll("2026-02")).toBe(5000);
+    // March: only 500 was drawn, so only 500 counts.
+    expect(payroll("2026-03")).toBe(500);
+    expect(split.ownerPay.map((p) => p.amount)).toEqual([5000, 5000, 500]);
+    expect(split.ownerOtherDraws).toEqual({ count: 1, amount: 10203 });
+  });
+
+  it("counts nothing for her, and says so, when the draws didn't come", () => {
+    const split = splitLeadershipPay({ expenses, payments: [], draws: null, months });
+    expect(split.ownerPay).toEqual([]);
+    expect(split.problems.join(" ")).toContain("draws didn't come through");
   });
 });

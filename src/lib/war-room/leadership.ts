@@ -5,17 +5,22 @@
  * payroll, so payments in the Contractors accounts to the people named here
  * count under Payroll instead.
  *
- * Two rules from Jeff the same day:
- * - Nothing is added that QuickBooks' expenses don't have. Lynn's monthly
- *   pay is an owner's draw there, not an expense, and stays out.
+ * Rules from Jeff the same day:
+ * - Nothing goes on the dashboard that QuickBooks doesn't hold. Lynn owns
+ *   the company, so QuickBooks books her monthly pay as a draw, not an
+ *   expense. It counts as Payroll, read from her draw account
+ *   (parse-quickbooks-ledger.ts): each month, the draws no bigger than her
+ *   monthly pay, up to that pay. A month with no such draw counts nothing.
  * - A distribution to someone on the leadership team is a bonus out of
  *   profit, not an expense. One booked among the contractor payments is
- *   left off the dashboard. It is told from pay by its size: a single
- *   payment larger than the person's whole monthly pay.
+ *   left off the dashboard, and the owner's larger draws are never counted.
+ *   A distribution is told from pay by its size: a single payment larger
+ *   than the person's whole monthly pay.
  */
 
 import type { ExpenseEntry } from "./metrics";
 import type { PnlPayment } from "./parse-quickbooks-detail";
+import type { OwnerDraw } from "./parse-quickbooks-ledger";
 
 /** Who a payee is, by the name QuickBooks has on the payment, and what they are paid a month. */
 export const LEADERSHIP: { person: string; payee: RegExp; monthlyPay: number }[] = [
@@ -24,6 +29,9 @@ export const LEADERSHIP: { person: string; payee: RegExp; monthlyPay: number }[]
   // QuickBooks has him as "Stephan Ryder".
   { person: "Steve", payee: /\bstev(e|en)\b|\bsteph[ae]n\b/i, monthlyPay: 4000 },
 ];
+
+/** Whose pay the owner's draw accounts hold. */
+export const OWNER = "Lynn";
 
 const leader = (payee: string) => LEADERSHIP.find((l) => l.payee.test(payee)) ?? null;
 
@@ -38,6 +46,10 @@ export interface LeadershipSplit {
   moved: { person: string; amount: number }[];
   /** Distributions found among the contractor payments and left off the dashboard */
   distributions: { person: string; date: string; amount: number }[];
+  /** The owner's monthly pay counted from her draw account, by month */
+  ownerPay: { person: string; month: string; amount: number }[];
+  /** The owner's larger draws in those months, which are not pay and not counted: how many, and their total */
+  ownerOtherDraws: { count: number; amount: number };
   /** Everyone paid from the Contractors accounts, biggest first, for checking the names */
   contractorPayees: { payee: string; total: number; person: string | null }[];
   problems: string[];
@@ -45,12 +57,14 @@ export interface LeadershipSplit {
 
 /**
  * `expenses` as the summary report sorts them; `payments` from the detail
- * report (null: it didn't come or couldn't be read, so nothing is moved).
- * Only `months` are touched: the ones being stored.
+ * report (null: it didn't come or couldn't be read, so nothing is moved);
+ * `draws` from the owner's draw accounts (null or left out: her pay isn't
+ * counted). Only `months` are touched: the ones being stored.
  */
 export function splitLeadershipPay(input: {
   expenses: ExpenseEntry[];
   payments: PnlPayment[] | null;
+  draws?: OwnerDraw[] | null;
   months: string[];
 }): LeadershipSplit {
   const amounts = new Map(input.expenses.map((e) => [`${e.month}|${e.category}`, e.amount]));
@@ -84,6 +98,32 @@ export function splitLeadershipPay(input: {
     problems.push("The payment detail didn't come through, so leadership pay is still under Contractors");
   }
 
+  // The owner's pay, from her draws: each month, the draws no bigger than
+  // her monthly pay, up to that pay.
+  const ownerPay: LeadershipSplit["ownerPay"] = [];
+  const ownerOtherDraws = { count: 0, amount: 0 };
+  const owner = LEADERSHIP.find((l) => l.person === OWNER);
+  if (input.draws && owner) {
+    const byMonth = new Map<string, number>();
+    for (const d of input.draws) {
+      if (!wanted.has(d.month)) continue;
+      if (d.amount > owner.monthlyPay) {
+        ownerOtherDraws.count++;
+        ownerOtherDraws.amount += d.amount;
+      } else {
+        byMonth.set(d.month, (byMonth.get(d.month) ?? 0) + d.amount);
+      }
+    }
+    for (const [month, n] of [...byMonth.entries()].sort()) {
+      const pay = Math.min(owner.monthlyPay, n);
+      if (pay <= 0) continue;
+      add(month, "payroll", pay);
+      ownerPay.push({ person: owner.person, month, amount: cents(pay) });
+    }
+  } else if (input.payments) {
+    problems.push(`${OWNER}'s draws didn't come through, so her pay isn't under Payroll`);
+  }
+
   const expenses: ExpenseEntry[] = [];
   for (const [key, n] of amounts) {
     const [month, category] = key.split("|") as [string, ExpenseEntry["category"]];
@@ -96,6 +136,8 @@ export function splitLeadershipPay(input: {
     expenses,
     moved: [...moved.entries()].map(([person, amount]) => ({ person, amount: cents(amount) })),
     distributions: distributions.sort((a, b) => a.date.localeCompare(b.date)),
+    ownerPay,
+    ownerOtherDraws: { count: ownerOtherDraws.count, amount: cents(ownerOtherDraws.amount) },
     contractorPayees: [...payees.entries()]
       .map(([payee, p]) => ({ payee, total: cents(p.total), person: p.person }))
       .sort((a, b) => b.total - a.total),
