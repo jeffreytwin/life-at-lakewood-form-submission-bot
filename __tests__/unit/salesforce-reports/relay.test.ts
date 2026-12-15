@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { requestReports, SITE_METRIC_REPORTS, type RelayReport } from "@/lib/salesforce-reports/relay";
+import {
+  requestReports,
+  SITE_METRIC_DAY_REPORTS,
+  SITE_METRIC_REPORTS,
+  type RelayReport,
+} from "@/lib/salesforce-reports/relay";
 
 const HOOK = "https://hooks.example.test/catch/1/abc/";
 
@@ -58,6 +63,22 @@ describe("SITE_METRIC_REPORTS", () => {
     expect(new Set(SITE_METRIC_REPORTS.map((r) => r.reportId)).size).toBe(10);
     for (const r of SITE_METRIC_REPORTS) {
       expect(r.reportId).toMatch(/^00O[a-zA-Z0-9]{15}$/);
+      expect(r.details).toBe(false);
+      expect(r.path).toBe("site-metrics");
+    }
+  });
+});
+
+describe("SITE_METRIC_DAY_REPORTS", () => {
+  it("is empty until the daily reports exist, and then holds ten more of the same kind", () => {
+    // When the ten "by Day" ids are added this should become 10, with ids
+    // and labels like the monthly ones and no id shared with them.
+    expect([0, 10]).toContain(SITE_METRIC_DAY_REPORTS.length);
+    const monthly = new Set(SITE_METRIC_REPORTS.map((r) => r.reportId));
+    for (const r of SITE_METRIC_DAY_REPORTS) {
+      expect(r.label).toMatch(/^(Site Joins|Hand Raises) by Day - /);
+      expect(r.reportId).toMatch(/^00O[a-zA-Z0-9]{15}$/);
+      expect(monthly.has(r.reportId)).toBe(false);
       expect(r.details).toBe(false);
       expect(r.path).toBe("site-metrics");
     }

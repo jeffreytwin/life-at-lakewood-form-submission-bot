@@ -46,6 +46,17 @@ export const SITE_METRIC_REPORTS: RelayReport[] = [
   siteMetric("Hand Raises - Life At Sarasota", "00OUp000007qEMDMA2"),
 ];
 
+/**
+ * The same ten grouped by calendar day, for the Overview page's Today and
+ * other date ranges (Jeff, 2026-12-14): "Site Joins by Day - <site>" and
+ * "Hand Raises by Day - <site>", copies of the reports above with the same
+ * filters and all-time span. They don't exist in Salesforce yet: their ten
+ * ids go here, with siteMetric() like the ones above, once they do. Until
+ * then the list is empty, nothing more is asked for, and the page answers
+ * from the monthly numbers where it can.
+ */
+export const SITE_METRIC_DAY_REPORTS: RelayReport[] = [];
+
 export interface RelayOutcome {
   /** How many reports the Zap was asked for */
   requested: number;

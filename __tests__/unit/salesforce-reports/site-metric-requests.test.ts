@@ -1,0 +1,50 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { NextRequest } from "next/server";
+
+// The relay with a stand-in daily list, so it shows both lists are asked for.
+const asked = vi.hoisted(() => ({ labels: [] as string[][] }));
+
+vi.mock("@/lib/salesforce-reports/relay", () => {
+  const report = (label: string) => ({ label, reportId: `id ${label}`, details: false, path: "site-metrics" });
+  return {
+    SITE_METRIC_REPORTS: [report("Site Joins - Life At Lakewood"), report("Hand Raises - Life At Lakewood")],
+    SITE_METRIC_DAY_REPORTS: [report("Site Joins by Day - Life At Lakewood")],
+    requestReports: vi.fn(async (reports: { label: string }[]) => {
+      asked.labels.push(reports.map((r) => r.label));
+      return { requested: reports.length, failed: [] };
+    }),
+  };
+});
+
+import { POST as refresh } from "@/app/api/internal/site-metrics/refresh/route";
+import { GET as cron } from "@/app/api/cron/salesforce-reports/route";
+
+const BOTH = ["Site Joins - Life At Lakewood", "Hand Raises - Life At Lakewood", "Site Joins by Day - Life At Lakewood"];
+
+beforeEach(() => {
+  asked.labels = [];
+  process.env.CRON_SECRET = "cron-secret";
+});
+
+describe("asking for the site metric reports", () => {
+  it("the Refresh button asks for the monthly and the daily reports", async () => {
+    const res = await refresh();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ requested: 3, failed: [] });
+    expect(asked.labels).toEqual([BOTH]);
+  });
+
+  it("the daily cron asks for the monthly and the daily reports", async () => {
+    const res = await cron(
+      new NextRequest("http://localhost/api/cron/salesforce-reports", { headers: { authorization: "Bearer cron-secret" } }),
+    );
+    expect(res.status).toBe(200);
+    expect(asked.labels).toEqual([BOTH]);
+  });
+
+  it("the cron asks for nothing without its secret", async () => {
+    const res = await cron(new NextRequest("http://localhost/api/cron/salesforce-reports"));
+    expect(res.status).toBe(401);
+    expect(asked.labels).toEqual([]);
+  });
+});
