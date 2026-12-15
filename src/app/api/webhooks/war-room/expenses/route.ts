@@ -3,6 +3,7 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { splitLeadershipPay } from "@/lib/war-room/leadership";
 import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
+import { parseQuickbooksLedger } from "@/lib/war-room/parse-quickbooks-ledger";
 import { parseQuickbooksPnl } from "@/lib/war-room/parse-quickbooks-pnl";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import {
@@ -30,11 +31,13 @@ async function noteFailure(message: string): Promise<void> {
  *
  * QuickBooks' Profit and Loss with a column per month, sent by a Zap
  * exactly as the QuickBooks API returns it (Jeff, 2026-12-15):
- * { webhook_secret, report, detail? }. `report` may be the report's JSON
+ * { webhook_secret, report, detail?, draws? }. `report` may be the report's JSON
  * as text, or inside the envelope Zapier's API step wraps it in. `detail`
  * is the Profit and Loss Detail report for the same dates, sent the same
  * way: with it, payments to the leadership team count as Payroll and
- * distributions to them are left off (leadership.ts). The secret is the
+ * distributions to them are left off (leadership.ts). `draws` is the
+ * General Ledger report for the owner's draw accounts: with it, her
+ * monthly pay counts as Payroll too. The secret is the
  * upcoming-closings Zap's, so no new one is needed.
  *
  * Each expense account is sorted into a War Room category
@@ -77,9 +80,13 @@ export async function POST(request: NextRequest) {
     // expenses are stored as the summary sorts them.
     const detail = body.detail === undefined || body.detail === null || body.detail === "" ? null : parseQuickbooksDetail(body.detail);
     if (detail?.error) problems.push(detail.error);
+    // The owner's monthly pay is a draw in QuickBooks, so it comes from her draw accounts' ledger.
+    const ledger = body.draws === undefined || body.draws === null || body.draws === "" ? null : parseQuickbooksLedger(body.draws);
+    if (ledger?.error) problems.push(ledger.error);
     const split = splitLeadershipPay({
       expenses: sorted,
       payments: detail && !detail.error ? detail.payments : null,
+      draws: ledger && !ledger.error ? ledger.draws : null,
       months: [...new Set(sorted.map((e) => e.month))].sort(),
     });
     problems.push(...split.problems);
@@ -115,7 +122,13 @@ export async function POST(request: NextRequest) {
       amounts: rows.length,
       removed,
       income_months: income.length,
-      leadership_pay: { moved_to_payroll: split.moved, distributions_left_off: split.distributions },
+      leadership_pay: {
+        moved_to_payroll: split.moved,
+        distributions_left_off: split.distributions,
+        owner_pay_months: split.ownerPay.length,
+        owner_pay_total: split.ownerPay.reduce((s, p) => s + p.amount, 0),
+        owner_other_draws_not_counted: split.ownerOtherDraws,
+      },
       contractor_payees: split.contractorPayees,
       months: { from: months[0] ?? null, through },
       accounts: parsed.accounts,
