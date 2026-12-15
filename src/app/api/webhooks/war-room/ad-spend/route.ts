@@ -3,12 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { adSpendFeed, recordSyncError, recordSyncSuccess, replaceAdSpend } from "@/lib/war-room/store";
+import { AD_SOURCES, adSpendFeed, recordSyncError, recordSyncSuccess, replaceAdSpend } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  // The ad account, as it names itself ("Life At Lakewood")
+  // The ad platform; Google Ads when left out, as its scripts send it
+  source: z.enum(AD_SOURCES).default("google_ads"),
+  // The ad account, named for its site ("Life At Lakewood")
   account: z.string().trim().min(1).max(120),
   months: z
     .array(
@@ -47,10 +49,11 @@ function keyAccepted(key: string): boolean {
 /**
  * POST /api/webhooks/war-room/ad-spend
  *
- * A Google Ads account's spend by month, sent once a day by a script in
- * the account (Jeff, 2026-12-15): { key, account, months: [{ month:
- * "2026-10", cost: 17368.79 }, …] }, every month from January of last year
- * to the month in progress, zeros included. `key` is this feed's own (see
+ * An ad account's spend by month (Jeff, 2026-12-15): { key, source?,
+ * account, months: [{ month: "2026-10", cost: 17368.79 }, …] }. A script in
+ * each Google Ads account sends it once a day, every month from January of
+ * last year to the month in progress, zeros included; `source` is
+ * "meta_ads" or "microsoft_ads" for the other two platforms. `key` is this feed's own (see
  * KEY_SHA256), so a script in an ad account holds nothing that opens any
  * other door.
  *
@@ -73,20 +76,20 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  const { account, months } = parsed.data;
+  const { source, account, months } = parsed.data;
   // A month named twice: the later one stands.
   const rows = [...new Map(months.map((m) => [m.month, { month: m.month, cost: Math.round(m.cost * 100) / 100 }])).values()];
 
   try {
-    await replaceAdSpend(account, rows);
-    await recordSyncSuccess(adSpendFeed(account), rows.length);
+    await replaceAdSpend(source, account, rows);
+    await recordSyncSuccess(adSpendFeed(source, account), rows.length);
     const sorted = rows.map((r) => r.month).sort();
-    logger.info("War Room: ad spend synced", { account, months: rows.length, from: sorted[0], to: sorted[sorted.length - 1] });
-    return NextResponse.json({ success: true, account, months: rows.length, from: sorted[0], to: sorted[sorted.length - 1] });
+    logger.info("War Room: ad spend synced", { source, account, months: rows.length, from: sorted[0], to: sorted[sorted.length - 1] });
+    return NextResponse.json({ success: true, source, account, months: rows.length, from: sorted[0], to: sorted[sorted.length - 1] });
   } catch (error) {
-    logger.error("War Room: ad spend sync failed", { account, error: describeError(error) });
+    logger.error("War Room: ad spend sync failed", { source, account, error: describeError(error) });
     try {
-      await recordSyncError(adSpendFeed(account), `Saving the spend failed: ${describeError(error)}`);
+      await recordSyncError(adSpendFeed(source, account), `Saving the spend failed: ${describeError(error)}`);
     } catch {
       /* already logged above */
     }

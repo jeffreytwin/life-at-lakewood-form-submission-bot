@@ -1,0 +1,294 @@
+/**
+ * The arithmetic behind the War Room's lower bands (Jeff, 2026-12-15):
+ * what each site spent, drew and booked; what each salesperson booked; and
+ * where the money went, month by month, so the page can add up whichever
+ * period is picked. No database here, and nothing the browser can't run.
+ */
+
+import { daysInMonth, easternParts } from "./sample-metrics";
+import type { BookedFigures, ExpenseCategory, ExpenseEntry, ExpenseProjection, StatusPeriod } from "./metrics";
+
+/** Contracts whose lead source isn't one of the sites ("Personal Network"). */
+export const OTHER_SOURCES = "Other sources";
+
+/** "Life At Lakewood" and "Life at lakewood" are the same site. */
+const siteKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+// ============================================================
+// SITES
+// ============================================================
+
+/** One site's month: what it spent on ads, who joined and raised a hand, and what was booked from it. */
+export interface SiteMonth {
+  /** "2026-10" */
+  month: string;
+  site: string;
+  /** Across every ad platform, to date for the month in progress */
+  adSpend: number;
+  joins: number;
+  handRaises: number;
+  contracts: number;
+  preSplit: number;
+  postSplit: number;
+}
+
+export function buildSiteMonths(input: {
+  year: number;
+  /** The sites, by the names they go by, in the order to show them */
+  sites: readonly string[];
+  contracts: BookedFigures[];
+  /** Site joins and hand raises by day */
+  days: { metric: "site_joins" | "hand_raises"; site: string; day: string; count: number }[];
+  /** Ad spend by account and month; an account is named for its site */
+  adSpend: { account: string; month: string; cost: number }[];
+}): SiteMonth[] {
+  const names = new Map(input.sites.map((s) => [siteKey(s), s]));
+  // An ad account for a site not on the list still gets its row.
+  for (const a of input.adSpend) if (!names.has(siteKey(a.account))) names.set(siteKey(a.account), a.account);
+
+  const rows = new Map<string, SiteMonth>();
+  const at = (site: string, month: string): SiteMonth => {
+    const key = `${month}|${site}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = { month, site, adSpend: 0, joins: 0, handRaises: 0, contracts: 0, preSplit: 0, postSplit: 0 };
+      rows.set(key, row);
+    }
+    return row;
+  };
+  const inYear = (month: string) => month.startsWith(`${input.year}-`);
+
+  for (const a of input.adSpend) {
+    if (inYear(a.month)) at(names.get(siteKey(a.account))!, a.month).adSpend += a.cost;
+  }
+  for (const d of input.days) {
+    const month = d.day.slice(0, 7);
+    const site = names.get(siteKey(d.site));
+    if (!site || !inYear(month)) continue;
+    if (d.metric === "site_joins") at(site, month).joins += d.count;
+    else at(site, month).handRaises += d.count;
+  }
+  for (const c of input.contracts) {
+    if (!inYear(c.contractMonth)) continue;
+    const row = at(names.get(siteKey(c.leadSource ?? "")) ?? OTHER_SOURCES, c.contractMonth);
+    row.contracts++;
+    row.preSplit += c.revenue;
+    row.postSplit += c.ownerCommission;
+  }
+  return [...rows.values()]
+    .map((r) => ({ ...r, adSpend: cents(r.adSpend), preSplit: cents(r.preSplit), postSplit: cents(r.postSplit) }))
+    .sort((a, b) => a.month.localeCompare(b.month) || a.site.localeCompare(b.site));
+}
+
+export interface SiteTotals extends Omit<SiteMonth, "month"> {
+  /** adSpend ÷ joins; null with no joins or no spend */
+  costPerJoin: number | null;
+  /** adSpend ÷ handRaises; null with none of either */
+  costPerHandRaise: number | null;
+  /** preSplit ÷ adSpend, as the Mission Status ROAS is; null with no spend */
+  roas: number | null;
+}
+
+const ratios = (r: Omit<SiteMonth, "month">): SiteTotals => ({
+  ...r,
+  costPerJoin: r.adSpend > 0 && r.joins > 0 ? r.adSpend / r.joins : null,
+  costPerHandRaise: r.adSpend > 0 && r.handRaises > 0 ? r.adSpend / r.handRaises : null,
+  roas: r.adSpend > 0 ? r.preSplit / r.adSpend : null,
+});
+
+/**
+ * Each site over `months`, in `order`, then any other site, then the
+ * contracts from other sources; and all of them together.
+ */
+export function sumSites(rows: SiteMonth[], months: string[], order: readonly string[]): { sites: SiteTotals[]; total: SiteTotals } {
+  const wanted = new Set(months);
+  const bySite = new Map<string, Omit<SiteMonth, "month">>();
+  for (const r of rows) {
+    if (!wanted.has(r.month)) continue;
+    const t = bySite.get(r.site) ?? { site: r.site, adSpend: 0, joins: 0, handRaises: 0, contracts: 0, preSplit: 0, postSplit: 0 };
+    t.adSpend += r.adSpend;
+    t.joins += r.joins;
+    t.handRaises += r.handRaises;
+    t.contracts += r.contracts;
+    t.preSplit += r.preSplit;
+    t.postSplit += r.postSplit;
+    bySite.set(r.site, t);
+  }
+  const rank = (site: string) => {
+    if (site === OTHER_SOURCES) return order.length + 1;
+    const i = order.findIndex((s) => siteKey(s) === siteKey(site));
+    return i === -1 ? order.length : i;
+  };
+  // Every site on the list shows, even with nothing yet for the period.
+  for (const site of order) {
+    if (![...bySite.keys()].some((s) => siteKey(s) === siteKey(site))) {
+      bySite.set(site, { site, adSpend: 0, joins: 0, handRaises: 0, contracts: 0, preSplit: 0, postSplit: 0 });
+    }
+  }
+  const sites = [...bySite.values()].sort((a, b) => rank(a.site) - rank(b.site) || a.site.localeCompare(b.site));
+  const total = sites.reduce(
+    (t, r) => ({
+      site: "All sites",
+      adSpend: t.adSpend + r.adSpend,
+      joins: t.joins + r.joins,
+      handRaises: t.handRaises + r.handRaises,
+      contracts: t.contracts + r.contracts,
+      preSplit: t.preSplit + r.preSplit,
+      postSplit: t.postSplit + r.postSplit,
+    }),
+    { site: "All sites", adSpend: 0, joins: 0, handRaises: 0, contracts: 0, preSplit: 0, postSplit: 0 },
+  );
+  return { sites: sites.map(ratios), total: ratios(total) };
+}
+
+// ============================================================
+// PEOPLE
+// ============================================================
+
+export interface PersonMonth {
+  month: string;
+  /** The salesperson; "Not set" when Salesforce has none */
+  name: string;
+  contracts: number;
+  preSplit: number;
+  postSplit: number;
+}
+
+export function buildPeopleMonths(contracts: BookedFigures[], year: number): PersonMonth[] {
+  const rows = new Map<string, PersonMonth>();
+  for (const c of contracts) {
+    if (!c.contractMonth.startsWith(`${year}-`)) continue;
+    const name = c.ownerName?.trim() || "Not set";
+    const key = `${c.contractMonth}|${name}`;
+    const row = rows.get(key) ?? { month: c.contractMonth, name, contracts: 0, preSplit: 0, postSplit: 0 };
+    row.contracts++;
+    row.preSplit += c.revenue;
+    row.postSplit += c.ownerCommission;
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name));
+}
+
+/** Each salesperson over `months`, biggest post-split first. */
+export function sumPeople(rows: PersonMonth[], months: string[]): Omit<PersonMonth, "month">[] {
+  const wanted = new Set(months);
+  const byName = new Map<string, Omit<PersonMonth, "month">>();
+  for (const r of rows) {
+    if (!wanted.has(r.month)) continue;
+    const t = byName.get(r.name) ?? { name: r.name, contracts: 0, preSplit: 0, postSplit: 0 };
+    t.contracts += r.contracts;
+    t.preSplit += r.preSplit;
+    t.postSplit += r.postSplit;
+    byName.set(r.name, t);
+  }
+  return [...byName.values()].sort((a, b) => b.postSplit - a.postSplit || b.contracts - a.contracts || a.name.localeCompare(b.name));
+}
+
+/** The same person however the name is spaced or cased, for lining up Salesforce and the hub. */
+export const personKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
+
+// ============================================================
+// WHERE THE MONEY GOES
+// ============================================================
+
+export interface ExpenseMonth {
+  month: string;
+  category: ExpenseCategory;
+  /** What the War Room counts: QuickBooks' figure, or the estimate standing in for it */
+  amount: number;
+  /** An estimate, while QuickBooks looks behind */
+  estimated: boolean;
+}
+
+/** `expenses` are projectExpenses' adjusted ones; `projections` say which of them are estimates. */
+export function buildExpenseMonths(expenses: ExpenseEntry[], projections: ExpenseProjection[]): ExpenseMonth[] {
+  const estimated = new Set(projections.map((p) => `${p.month}|${p.category}`));
+  return expenses
+    .map((e) => ({ month: e.month, category: e.category, amount: e.amount, estimated: estimated.has(`${e.month}|${e.category}`) }))
+    .sort((a, b) => a.month.localeCompare(b.month) || a.category.localeCompare(b.category));
+}
+
+export interface ExpenseTotal {
+  category: ExpenseCategory;
+  amount: number;
+  /** Part of it is an estimate */
+  estimated: boolean;
+  /** The same category over the period before; null when there is no period before to go by */
+  previous: number | null;
+}
+
+/** Each category over `months`, biggest first, against `previous` months (empty: nothing to compare). */
+export function sumExpenses(rows: ExpenseMonth[], months: string[], previous: string[]): ExpenseTotal[] {
+  const wanted = new Set(months);
+  const before = new Set(previous);
+  const haveBefore = rows.some((r) => before.has(r.month));
+  const byCategory = new Map<ExpenseCategory, ExpenseTotal>();
+  const at = (category: ExpenseCategory) => {
+    let t = byCategory.get(category);
+    if (!t) {
+      t = { category, amount: 0, estimated: false, previous: haveBefore ? 0 : null };
+      byCategory.set(category, t);
+    }
+    return t;
+  };
+  for (const r of rows) {
+    if (wanted.has(r.month)) {
+      const t = at(r.category);
+      t.amount += r.amount;
+      t.estimated = t.estimated || r.estimated;
+    } else if (before.has(r.month)) {
+      const t = at(r.category);
+      t.previous = (t.previous ?? 0) + r.amount;
+    }
+  }
+  return [...byCategory.values()]
+    .filter((t) => t.amount !== 0 || (t.previous ?? 0) !== 0)
+    .sort((a, b) => b.amount - a.amount);
+}
+
+const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+/**
+ * The months a period is held against: last month for this month, the
+ * month before for last month, the quarter before for this quarter.
+ * Nothing for the year to date, or when it would reach into last year.
+ */
+export function previousPeriodMonths(period: StatusPeriod, now: Date): string[] {
+  const { year, month } = easternParts(now);
+  const back = (n: number) => (month - n >= 1 ? [monthKey(year, month - n)] : []);
+  switch (period) {
+    case "month":
+      return back(1);
+    case "last_month":
+      return back(2);
+    case "quarter": {
+      const first = Math.floor((month - 1) / 3) * 3 + 1;
+      return first > 3 ? [monthKey(year, first - 3), monthKey(year, first - 2), monthKey(year, first - 1)] : [];
+    }
+    case "ytd":
+      return [];
+  }
+}
+
+/** How much of the month in progress has gone by, 0–1: a part month held against a whole one needs saying. */
+export function monthElapsed(now: Date): number {
+  const { year, month, day } = easternParts(now);
+  return day / daysInMonth(year, month);
+}
+
+// ============================================================
+// HOW FRESH EACH SOURCE IS
+// ============================================================
+
+export interface FeedFreshness {
+  /** "Salesforce contracts" */
+  label: string;
+  /** When it last came through; null: never */
+  asOf: string | null;
+  /** Why its latest send failed, if it did */
+  error?: string | null;
+  /** "read by hand" for a source with no feed of its own */
+  note?: string;
+}

@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from "next/server";
+import { logger } from "@/lib/shared/logger";
+import { describeError } from "@/lib/shared/describe-error";
+import { dayFeedKey, METRICS, SITES } from "@/lib/site-metrics/parse-metric-report";
+import { getSyncs, listDays } from "@/lib/site-metrics/store";
+import { buildExpenseMonths, buildPeopleMonths, buildSiteMonths, type FeedFreshness } from "@/lib/war-room/bands";
+import { projectExpenses } from "@/lib/war-room/metrics";
+import { easternParts } from "@/lib/war-room/sample-metrics";
+import {
+  AD_SOURCE_LABELS,
+  BOOKED_FEED,
+  EXPENSES_FEED,
+  adSourceSyncs,
+  adSpendForRows,
+  getSync,
+  listAdSpendRows,
+  listContracts,
+  listExpenses,
+  type AdSpendRow,
+} from "@/lib/war-room/store";
+
+export const dynamic = "force-dynamic";
+
+/** The earliest of these times: a band is only as fresh as its stalest source. */
+const earliest = (times: (string | null | undefined)[]): string | null => {
+  const known = times.filter((t): t is string => !!t);
+  return known.length === 0 ? null : known.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+};
+
+/**
+ * GET /api/internal/war-room/bands?year=2026
+ * The War Room's lower bands, month by month so the page can add up the
+ * period picked (Jeff, 2026-12-15):
+ * - `siteMonths`: each site's ad spend (every platform), site joins, hand
+ *   raises and booked contracts;
+ * - `peopleMonths`: each salesperson's booked contracts;
+ * - `expenseMonths`: spending by category, with the estimates that stand
+ *   in while QuickBooks is behind marked;
+ * - `feeds`: when each source last came through.
+ * Heavier than the page's main read (a year of daily site numbers), so the
+ * page asks for it less often. A source that can't be read leaves its part
+ * empty rather than failing the rest.
+ */
+export async function GET(request: NextRequest) {
+  const now = new Date();
+  const year = Number(request.nextUrl.searchParams.get("year")) || easternParts(now).year;
+  try {
+    const quiet = async <T>(what: string, read: Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await read;
+      } catch (error) {
+        logger.warn(`War Room bands: reading ${what} failed`, { error: describeError(error) });
+        return fallback;
+      }
+    };
+    const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs] = await Promise.all([
+      quiet("contracts", listContracts(year), []),
+      quiet("expenses", listExpenses(year), []),
+      quiet("last year's expenses", listExpenses(year - 1), []),
+      quiet("ad spend", listAdSpendRows(`${year - 1}-01`), [] as AdSpendRow[]),
+      quiet("site joins and hand raises", listDays(`${year}-01-01`, `${year}-12-31`), []),
+      quiet("the booked report's sync", getSync(BOOKED_FEED), null),
+      quiet("the QuickBooks report's sync", getSync(EXPENSES_FEED), null),
+      quiet("the site reports' syncs", getSyncs(dayFeeds), new Map()),
+    ]);
+
+    // The same estimates the page's main numbers use, so the bands add up to them.
+    const { expenses, projections } = quickbooks?.syncedAt
+      ? projectExpenses({ year, now, expenses: stored, history, ...adSpendForRows(adRows, now) })
+      : { expenses: stored, projections: [] };
+
+    const feeds: FeedFreshness[] = [
+      { label: "Salesforce contracts", asOf: booked?.syncedAt ?? null, error: booked?.error ?? null },
+      { label: "QuickBooks", asOf: quickbooks?.syncedAt ?? null, error: quickbooks?.error ?? null },
+      {
+        label: "Site joins and hand raises",
+        asOf: earliest(dayFeeds.map((f) => daySyncs.get(f)?.syncedAt)),
+      },
+      ...adSourceSyncs(adRows).map((s) => ({ label: AD_SOURCE_LABELS[s.source], asOf: s.syncedAt })),
+    ];
+
+    return NextResponse.json({
+      year,
+      sites: SITES,
+      siteMonths: buildSiteMonths({ year, sites: SITES, contracts, days, adSpend: adRows }),
+      peopleMonths: buildPeopleMonths(contracts, year),
+      expenseMonths: buildExpenseMonths(expenses, projections),
+      feeds,
+    });
+  } catch (error) {
+    logger.error("War Room bands: loading failed", { year, error: describeError(error) });
+    return NextResponse.json({ error: describeError(error) }, { status: 500 });
+  }
+}

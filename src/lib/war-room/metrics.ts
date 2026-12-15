@@ -163,6 +163,8 @@ export interface PeriodTotals {
   preSplit: number;
   postSplit: number;
   adSpend: number;
+  /** Ad spend and every other expense, over the period's months with expenses entered */
+  expenses: number;
   /**
    * postSplit less spending, over the period's months with expenses
    * entered; null when none of them has expenses yet.
@@ -233,6 +235,7 @@ export function periodTotals(months: MonthMetrics[], expensesThrough?: string | 
     preSplit: sum("preSplit"),
     postSplit: sum("postSplit"),
     adSpend: sum("adSpend"),
+    expenses: sum("adSpend", counted) + sum("otherExpenses", counted),
     profit: months.length > 0 && counted.length === 0 ? null : sum("profit", counted),
     profitThrough: partial && counted.length > 0 ? counted[counted.length - 1].month : null,
     // Revenue from months with no spend entered yet would flatter it.
@@ -633,7 +636,10 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function buildBriefing(input: {
   goals: GoalProgress[];
   leadsToday: number | null;
-  tasks: BriefingTask[];
+  /** The to-do list; left out since the War Room dropped it (Jeff, 2026-12-15) */
+  tasks?: BriefingTask[];
+  /** Lines of the page's own to close with: estimates standing in, a source that failed */
+  notes?: BriefingLine[];
   now: Date;
 }): BriefingLine[] {
   const lines: BriefingLine[] = [];
@@ -661,6 +667,8 @@ export function buildBriefing(input: {
     );
   }
 
+  if (!input.tasks) return [...lines, ...(input.notes ?? [])];
+
   const today = easternDate(input.now);
   const weekEnd = addDays(today, 6);
   const open = input.tasks.filter((t) => !t.done);
@@ -684,5 +692,5 @@ export function buildBriefing(input: {
     lines.push({ tone: "next", text: `${when}: ${next.title}` });
   }
 
-  return lines;
+  return [...lines, ...(input.notes ?? [])];
 }
