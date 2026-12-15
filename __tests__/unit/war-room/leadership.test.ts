@@ -1,0 +1,121 @@
+import { describe, it, expect } from "vitest";
+import { leaderFor, splitLeadershipPay } from "@/lib/war-room/leadership";
+import type { ExpenseEntry } from "@/lib/war-room/metrics";
+import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
+
+const column = (title: string, key: string) => ({ ColTitle: title, ColType: "String", MetaData: [{ Name: "ColKey", Value: key }] });
+const line = (date: string, name: string, amount: string) => ({
+  ColData: [{ value: date }, { value: "Expense", id: "1" }, { value: name, id: name ? "9" : "" }, { value: amount }],
+  type: "Data",
+});
+const account = (name: string, rows: unknown[]) => ({
+  Header: { ColData: [{ value: name, id: "5" }, { value: "" }, { value: "" }, { value: "" }] },
+  Rows: { Row: rows },
+  Summary: { ColData: [{ value: `Total for ${name}` }, { value: "" }, { value: "" }, { value: "0" }] },
+  type: "Section",
+});
+
+// Made-up payments in the shape QuickBooks' API returns the detail report.
+const detail = () => ({
+  Header: { ReportName: "ProfitAndLossDetail", StartPeriod: "2026-01-01", EndPeriod: "2026-12-31" },
+  Columns: {
+    Column: [column("Date", "tx_date"), column("Transaction Type", "txn_type"), column("Name", "name"), column("Amount", "subt_nat_amount")],
+  },
+  Rows: {
+    Row: [
+      {
+        Header: { ColData: [{ value: "Ordinary Income/Expenses" }] },
+        Rows: {
+          Row: [
+            { Header: { ColData: [{ value: "Income" }] }, Rows: { Row: [account("Services", [line("2026-01-07", "", "9000.00")])] }, type: "Section" },
+            {
+              Header: { ColData: [{ value: "Expenses" }] },
+              Rows: {
+                Row: [
+                  account("Contractors", [
+                    line("2026-01-01", "Jeff Brown", "5000.00"),
+                    line("2026-01-03", "Jeff Brown", "5000.00"),
+                    line("2026-01-05", "Steve Example", "4000.00"),
+                    line("2026-01-20", "Pixel Studio", "750.00"),
+                    line("2026-02-01", "Jeffrey Brown", "10000.00"),
+                    line("2026-02-05", "Steve Example", "4000.00"),
+                    line("2026-02-06", "Lynn Brown", "5000.00"),
+                  ]),
+                  account("Car & Truck", [account("Vehicle Insurance", [line("2026-01-09", "Steve Example", "120.00")])]),
+                ],
+              },
+              type: "Section",
+            },
+          ],
+        },
+        type: "Section",
+      },
+    ],
+  },
+});
+
+describe("parseQuickbooksDetail", () => {
+  it("reads each expense payment with its account and payee, and no income", () => {
+    const parsed = parseQuickbooksDetail(detail());
+    expect(parsed.error).toBeNull();
+    expect(parsed.payments).toHaveLength(8);
+    expect(parsed.payments[0]).toEqual({
+      month: "2026-01",
+      date: "2026-01-01",
+      account: ["Contractors"],
+      sorting: "contractors",
+      payee: "Jeff Brown",
+      amount: 5000,
+    });
+    expect(parsed.payments.find((p) => p.account.length === 2)).toMatchObject({ account: ["Car & Truck", "Vehicle Insurance"], sorting: "auto" });
+  });
+
+  it("finds the report as text inside a Zap's envelope, and refuses anything else", () => {
+    expect(parseQuickbooksDetail({ response: { body: JSON.stringify(detail()) } }).payments).toHaveLength(8);
+    expect(parseQuickbooksDetail({ Header: { ReportName: "ProfitAndLoss" }, Rows: {}, Columns: {} }).error).toContain("No QuickBooks");
+  });
+});
+
+describe("splitLeadershipPay", () => {
+  const expenses: ExpenseEntry[] = [
+    { month: "2026-01", category: "contractors", amount: 14750 },
+    { month: "2026-01", category: "payroll", amount: 300 },
+    { month: "2026-01", category: "auto", amount: 120 },
+    { month: "2026-02", category: "contractors", amount: 19000 },
+  ];
+  const months = ["2026-01", "2026-02"];
+  const amount = (list: ExpenseEntry[], month: string, category: string) => list.find((e) => e.month === month && e.category === category)?.amount;
+
+  it("knows the leadership team by the name on the payment", () => {
+    expect(leaderFor("Jeffrey Brown")).toBe("Jeff");
+    expect(leaderFor("Beverly Lynn Brown")).toBe("Lynn");
+    expect(leaderFor("Steven Example")).toBe("Steve");
+    expect(leaderFor("Pixel Studio")).toBeNull();
+  });
+
+  it("moves their contractor payments to payroll and leaves other contractors alone", () => {
+    const split = splitLeadershipPay({ expenses, payments: parseQuickbooksDetail(detail()).payments, months });
+    // January: Jeff 10,000 and Steve 4,000 move; Pixel Studio's 750 stays. Lynn isn't in the expenses, so 5,000 is added.
+    expect(amount(split.expenses, "2026-01", "contractors")).toBe(750);
+    expect(amount(split.expenses, "2026-01", "payroll")).toBe(300 + 14000 + 5000);
+    // February: all three are in Contractors, so 19,000 moves and nothing is added.
+    expect(amount(split.expenses, "2026-02", "contractors")).toBeUndefined();
+    expect(amount(split.expenses, "2026-02", "payroll")).toBe(19000);
+    // A payment to Steve from another account is not pay.
+    expect(amount(split.expenses, "2026-01", "auto")).toBe(120);
+    expect(split.moved).toEqual([
+      { person: "Jeff", amount: 20000 },
+      { person: "Steve", amount: 8000 },
+      { person: "Lynn", amount: 5000 },
+    ]);
+    expect(split.added).toEqual([{ person: "Lynn", months: 1, amount: 5000 }]);
+    expect(split.contractorPayees[0]).toEqual({ payee: "Jeff Brown", total: 10000, person: "Jeff" });
+  });
+
+  it("moves nothing, and says so, when the detail didn't come", () => {
+    const split = splitLeadershipPay({ expenses, payments: null, months });
+    const inOrder = (list: ExpenseEntry[]) => [...list].sort((x, y) => `${x.month}${x.category}`.localeCompare(`${y.month}${y.category}`));
+    expect(inOrder(split.expenses)).toEqual(inOrder(expenses));
+    expect(split.problems[0]).toContain("still under Contractors");
+  });
+});

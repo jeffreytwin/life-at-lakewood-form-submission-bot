@@ -21,7 +21,7 @@ import type { ExpenseCategory, ExpenseEntry } from "./metrics";
 import { monthOf } from "./parse-booked-report";
 
 /** Where an account's spending goes: a category, or off the dashboard. */
-type Sorting = ExpenseCategory | "left_off";
+export type Sorting = ExpenseCategory | "left_off";
 
 /**
  * QuickBooks account names (lower case, punctuation as spaces) and where
@@ -56,6 +56,18 @@ const ACCOUNT_SORTING: Record<string, Sorting> = {
   "client gifts": "gifts",
   "closing gifts": "gifts",
 };
+
+/**
+ * Where an account goes, given it and its parents (["Car & Truck", "Vehicle
+ * Insurance"]): its own entry, else the nearest parent's, else Misc.
+ */
+export function sortingForAccount(path: string[]): Sorting {
+  for (let i = path.length - 1; i >= 0; i--) {
+    const own = ACCOUNT_SORTING[norm(path[i])];
+    if (own) return own;
+  }
+  return "misc";
+}
 
 /** The report's sections that are money in. */
 const INCOME_GROUPS = new Set(["income", "otherincome"]);
