@@ -8,7 +8,8 @@
  * its parent account's (Vehicle Insurance under Car & Truck is Auto); one
  * with none anywhere goes to Misc and is named in `unmapped`, so a new
  * QuickBooks account is counted from its first day and can be sorted
- * properly later. Taxes are left off the dashboard on purpose.
+ * properly later. Taxes and charitable contributions are left off the
+ * dashboard on purpose.
  *
  * Every dollar is accounted for: what is sorted plus what is left off has
  * to add up to QuickBooks' own "Total Expenses" for each month. If it
@@ -25,8 +26,8 @@ export type Sorting = ExpenseCategory | "left_off";
 
 /**
  * QuickBooks account names (lower case, punctuation as spaces) and where
- * each goes. Sorted with Jeff 2026-12-15: Gifts is closing gifts only, so
- * charitable contributions have their own line, and no taxes are shown.
+ * each goes. Sorted with Jeff 2026-12-15: Gifts is closing gifts only, no
+ * taxes are shown, and charitable contributions don't count toward profit.
  */
 const ACCOUNT_SORTING: Record<string, Sorting> = {
   "advertising marketing": "marketing",
@@ -35,7 +36,8 @@ const ACCOUNT_SORTING: Record<string, Sorting> = {
   travel: "travel",
   meals: "travel",
   "car truck": "auto",
-  "charitable contributions": "charity",
+  // Giving comes out of profit; it is not a cost of running the business (Jeff, 2026-12-15).
+  "charitable contributions": "left_off",
   // Dental and health sit under it: what the business pays for its people.
   insurance: "payroll",
   "taxes paid": "left_off",
