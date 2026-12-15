@@ -78,7 +78,8 @@ export default function WarRoomPage() {
   const [bands, setBands] = useState<Bands | null>(null);
   const [bandsFailed, setBandsFailed] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [period, setPeriod] = useState<StatusPeriod>("month");
+  // The year so far is the leadership view; the shorter periods are a click away (Jeff, 2026-12-15).
+  const [period, setPeriod] = useState<StatusPeriod>("ytd");
   const [bannerHidden, setBannerHidden] = useState(false);
   const [now, setNow] = useState(() => new Date());
 

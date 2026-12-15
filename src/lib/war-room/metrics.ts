@@ -25,7 +25,8 @@ export const GOAL_LABELS: Record<GoalMetric, string> = {
   transactions: "Booked Contracts",
   pre_split: "Pre-Split Revenue",
   post_split: "Post-Split Revenue",
-  profit: "Profit",
+  // Measured on booked numbers; realized profit sits beside it in Mission Status (Jeff, 2026-12-15).
+  profit: "Booked Profit",
 };
 
 /**
