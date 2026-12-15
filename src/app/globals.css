@@ -1557,55 +1557,6 @@ table tbody tr.fp-fold > td > div {
 
 .wr-banner-toggle:hover { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
 
-/* Live lines on the art's briefing screen: the box the art's own text
-   filled, as shares of the 1920x780 picture. */
-.wr-briefing-over {
-  position: absolute;
-  left: 75.42%;
-  top: 25.77%;
-  width: 19.95%;
-  height: 22.31%;
-  display: flex;
-  align-items: center;
-  line-height: 1.25;
-  font-size: 1.12cqw;
-  padding: 0 0.3cqw;
-}
-
-.wr-briefing-over .wr-briefing-list { gap: 0.75cqw; width: 100%; }
-.wr-briefing-over .wr-briefing-list li { color: #eef1f6; }
-
-.wr-briefing-list {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.wr-briefing-list li {
-  display: flex;
-  align-items: center;
-  gap: 0.6em;
-  min-width: 0;
-}
-
-.wr-briefing-list li svg { flex-shrink: 0; }
-
-.wr-briefing-list li span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Below the art when the art's screen is too small to read. */
-.wr-briefing-card {
-  display: none;
-  margin-bottom: 20px;
-  font-size: 14px;
-}
-
-.wr-briefing-card-always { display: block; }
-
 .wr-card-title {
   font-family: var(--wr-mono);
   font-size: 13px;
@@ -1614,13 +1565,6 @@ table tbody tr.fp-fold > td > div {
   text-transform: uppercase;
   color: var(--wr-green);
   margin-bottom: 12px;
-}
-
-/* Under about 900px of art (the sidebar takes 240px above 768px), the
-   screen's lines are too small to read: they move to the card. */
-@media (max-width: 1140px) {
-  .wr-briefing-over { display: none; }
-  .wr-briefing-card { display: block; }
 }
 
 @media (max-width: 600px) {
@@ -1975,6 +1919,22 @@ table tbody tr.fp-fold > td > div {
   padding: 0 5px;
   cursor: help;
 }
+
+/* Below the line: money out that isn't an expense. */
+.wr-aside th {
+  padding-top: 18px;
+  text-align: left;
+  font-family: var(--wr-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: transparent;
+  border-top: 1px solid var(--border);
+}
+
+.wr-aside td { color: var(--text-muted); }
 
 .wr-share {
   height: 4px;

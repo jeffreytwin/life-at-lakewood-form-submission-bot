@@ -248,6 +248,45 @@ export function sumExpenses(rows: ExpenseMonth[], months: string[], previous: st
     .sort((a, b) => b.amount - a.amount);
 }
 
+// ============================================================
+// SET ASIDE: NOT A COST OF RUNNING THE BUSINESS
+// ============================================================
+
+/** Money out that doesn't count toward expenses or profit (Jeff, 2026-12-15), in the order shown. */
+export const SET_ASIDE_KINDS = ["distributions", "taxes", "charity"] as const;
+export type SetAsideKind = (typeof SET_ASIDE_KINDS)[number];
+
+export const SET_ASIDE_LABELS: Record<SetAsideKind, string> = {
+  distributions: "Distributions to leadership",
+  taxes: "Taxes",
+  charity: "Charitable giving",
+};
+
+export interface SetAsideMonth {
+  month: string;
+  kind: SetAsideKind;
+  amount: number;
+}
+
+export interface SetAsideTotal {
+  kind: SetAsideKind;
+  amount: number;
+  /** The same kind over the period before; null when there is no period before to go by */
+  previous: number | null;
+}
+
+/** Each kind over `months`, in the order shown, against `previous` months; kinds with nothing in either are left out. */
+export function sumSetAside(rows: SetAsideMonth[], months: string[], previous: string[]): SetAsideTotal[] {
+  const wanted = new Set(months);
+  const before = new Set(previous);
+  return SET_ASIDE_KINDS.map((kind) => {
+    const of = rows.filter((r) => r.kind === kind);
+    const amount = of.filter((r) => wanted.has(r.month)).reduce((s, r) => s + r.amount, 0);
+    const prior = of.filter((r) => before.has(r.month)).reduce((s, r) => s + r.amount, 0);
+    return { kind, amount, previous: previous.length === 0 ? null : prior };
+  }).filter((t) => t.amount !== 0 || (t.previous ?? 0) !== 0);
+}
+
 const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 
 /**

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { splitLeadershipPay } from "@/lib/war-room/leadership";
+import type { SetAsideMonth } from "@/lib/war-room/bands";
+import { isLeadershipPayment, splitLeadershipPay } from "@/lib/war-room/leadership";
 import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
 import { parseQuickbooksLedger } from "@/lib/war-room/parse-quickbooks-ledger";
 import { parseQuickbooksPnl } from "@/lib/war-room/parse-quickbooks-pnl";
+import { sortMarketingByPayee } from "@/lib/war-room/payee-sorting";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import {
   EXPENSES_FEED,
@@ -13,6 +15,7 @@ import {
   recordSyncSuccess,
   replaceIncome,
   replaceQuickbooksExpenses,
+  replaceSetAside,
 } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
@@ -90,7 +93,26 @@ export async function POST(request: NextRequest) {
       months: [...new Set(sorted.map((e) => e.month))].sort(),
     });
     problems.push(...split.problems);
-    const rows = split.expenses;
+    // What is left in Advertising & Marketing is sorted by who was paid, so
+    // the Marketing line is ad spend only (payee-sorting.ts).
+    const marketing = sortMarketingByPayee({
+      expenses: split.expenses,
+      payments: detail && !detail.error ? detail.payments : null,
+      months: [...new Set(sorted.map((e) => e.month))].sort(),
+      skip: isLeadershipPayment,
+    });
+    const rows = marketing.expenses;
+
+    // Giving, taxes and distributions: out of expenses and profit, shown in their own section.
+    const aside = new Map<string, number>();
+    for (const l of parsed.leftOff) if (l.month <= thisMonth) aside.set(`${l.month}|${l.kind}`, (aside.get(`${l.month}|${l.kind}`) ?? 0) + l.amount);
+    for (const d of split.distributions) {
+      const key = `${d.date.slice(0, 7)}|distributions`;
+      aside.set(key, (aside.get(key) ?? 0) + d.amount);
+    }
+    const setAside: SetAsideMonth[] = [...aside.entries()]
+      .map(([key, n]) => ({ month: key.split("|")[0], kind: key.split("|")[1] as SetAsideMonth["kind"], amount: Math.round(n * 100) / 100 }))
+      .filter((r) => r.amount !== 0);
 
     let refusal = parsed.error;
     if (!refusal && rows.length === 0 && months.length > 0) {
@@ -114,6 +136,12 @@ export async function POST(request: NextRequest) {
       logger.error("War Room: saving QuickBooks income failed", { error: describeError(error) });
       problems.push(`The income couldn't be saved (${describeError(error)}); realized profit keeps its last figures`);
     }
+    try {
+      await replaceSetAside(months, setAside);
+    } catch (error) {
+      logger.error("War Room: saving giving, taxes and distributions failed", { error: describeError(error) });
+      problems.push(`Giving, taxes and distributions couldn't be saved (${describeError(error)}); that section keeps its last figures`);
+    }
     await recordSyncSuccess(EXPENSES_FEED, rows.length);
     const through = rows.reduce<string | null>((last, r) => (last === null || r.month > last ? r.month : last), null);
     logger.info("War Room: QuickBooks expenses synced", { amounts: rows.length, removed, through, problems });
@@ -132,6 +160,12 @@ export async function POST(request: NextRequest) {
         owner_other_draws_not_counted: split.ownerOtherDraws,
       },
       contractor_payees: split.contractorPayees,
+      marketing_moved: marketing.moved,
+      marketing_payees: marketing.payees,
+      set_aside: ["distributions", "taxes", "charity"].map((kind) => ({
+        kind,
+        total: Math.round(setAside.filter((r) => r.kind === kind).reduce((s, r) => s + r.amount, 0) * 100) / 100,
+      })),
       months: { from: months[0] ?? null, through },
       accounts: parsed.accounts,
       problems,

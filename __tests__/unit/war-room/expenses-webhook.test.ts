@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   successes: [] as number[],
   errors: [] as string[],
   income: null as { month: string; amount: number }[] | null,
+  setAside: null as { month: string; kind: string; amount: number }[] | null,
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
@@ -22,6 +23,9 @@ vi.mock("@/lib/war-room/store", () => ({
   ),
   replaceIncome: vi.fn(async (_months: string[], rows: { month: string; amount: number }[]) => {
     state.income = rows;
+  }),
+  replaceSetAside: vi.fn(async (_months: string[], rows: { month: string; kind: string; amount: number }[]) => {
+    state.setAside = rows;
   }),
   recordSyncSuccess: vi.fn(async (_feed: string, n: number) => {
     state.successes.push(n);
@@ -87,6 +91,9 @@ describe("POST /api/webhooks/war-room/expenses", () => {
     expect(state.replaced?.rows.find((r) => r.month === "2026-01" && r.category === "marketing")?.amount).toBe(30000.1);
     // Charitable contributions are left off the dashboard.
     expect(state.replaced?.rows.some((r) => r.category === "charity")).toBe(false);
+    // They are kept apart instead, with the taxes: January's 5,000 of giving and 9,100 of taxes.
+    expect(state.setAside?.find((r) => r.month === "2026-01" && r.kind === "charity")?.amount).toBe(5000);
+    expect(state.setAside?.find((r) => r.month === "2026-01" && r.kind === "taxes")?.amount).toBe(9100);
     expect(state.successes).toEqual([state.replaced?.rows.length]);
     expect(state.errors).toEqual([]);
     // The same report's income is kept for realized profit.
