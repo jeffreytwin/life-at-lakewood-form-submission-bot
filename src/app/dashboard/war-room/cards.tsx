@@ -67,6 +67,10 @@ export interface NumbersSource {
   sample: boolean;
   syncedAt: string | null;
   syncError: string | null;
+  /** When QuickBooks' expenses last came through; null or absent: never */
+  expensesSyncedAt?: string | null;
+  /** Why QuickBooks' latest send was refused */
+  expensesSyncError?: string | null;
 }
 
 // ============================================================
@@ -506,6 +510,8 @@ export function StatusCard({
   onExpensesSaved: () => void;
 }) {
   const { sample, syncedAt, syncError } = source;
+  const expensesSyncedAt = source.expensesSyncedAt ?? null;
+  const expensesSyncError = source.expensesSyncError ?? null;
   const [editingExpenses, setEditingExpenses] = useState(false);
   const tiles: { label: string; value: string; tone?: string; title?: string }[] = totals
     ? [
@@ -566,9 +572,10 @@ export function StatusCard({
             {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
             {sample
               ? " Real numbers arrive with the Salesforce Zap."
-              : syncedAt && ` Booked numbers from Salesforce as of ${asOf(syncedAt)}.`}{" "}
+              : syncedAt && ` Booked numbers from Salesforce as of ${asOf(syncedAt)}.`}
+            {!sample && expensesSyncedAt && ` Expenses from QuickBooks as of ${asOf(expensesSyncedAt)}.`}{" "}
             <button className="wr-link" onClick={() => setEditingExpenses(true)}>
-              Enter expenses
+              {expensesSyncedAt ? "View expenses" : "Enter expenses"}
             </button>
           </div>
         </>
@@ -579,10 +586,17 @@ export function StatusCard({
           {!sample && syncedAt && ` Showing the numbers from ${asOf(syncedAt)}.`}
         </div>
       )}
+      {expensesSyncError && (
+        <div className="wr-error" style={{ marginTop: 12, marginBottom: 0 }}>
+          The QuickBooks report&apos;s last send was refused: {expensesSyncError.replace(/\.?$/, ".")}
+          {expensesSyncedAt && ` Showing the expenses from ${asOf(expensesSyncedAt)}.`}
+        </div>
+      )}
       {editingExpenses && (
         <EditExpensesModal
           year={year}
           now={now}
+          fromQuickbooks={!!expensesSyncedAt}
           onClose={() => setEditingExpenses(false)}
           onSaved={() => {
             setEditingExpenses(false);
@@ -605,11 +619,14 @@ function monthsBegun(year: number, now: Date): string[] {
 function EditExpensesModal({
   year,
   now,
+  fromQuickbooks,
   onClose,
   onSaved,
 }: {
   year: number;
   now: Date;
+  /** The expenses come from QuickBooks: a change made here lasts until its next send. */
+  fromQuickbooks: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -660,7 +677,8 @@ function EditExpensesModal({
         continue;
       }
       const n = num(v);
-      if (!Number.isFinite(n) || n < 0) {
+      // Below zero is a refund, as QuickBooks shows one.
+      if (!Number.isFinite(n)) {
         setError(`${EXPENSE_LABELS[c]}: enter a dollar amount, or leave it blank`);
         return;
       }
@@ -690,8 +708,9 @@ function EditExpensesModal({
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} expenses`}>
         <h3>Expenses</h3>
         <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 16 }}>
-          Whole dollars for the month. Marketing is the ad spend. Leave a category blank if it has nothing yet:
-          profit counts through the last month with any expense entered.
+          {fromQuickbooks
+            ? "These come from QuickBooks every morning, sorted by account. Taxes are left off. A change made here lasts until the next QuickBooks pull: to change a number for good, change it in QuickBooks."
+            : "Whole dollars for the month. Marketing is the ad spend. Leave a category blank if it has nothing yet: profit counts through the last month with any expense entered."}
         </p>
         {months.length === 0 ? (
           <div className="wr-empty">{year} hasn&apos;t begun.</div>

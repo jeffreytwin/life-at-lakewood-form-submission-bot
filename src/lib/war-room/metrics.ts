@@ -4,8 +4,8 @@
  * to, and the lines of the Mission Briefing. No database here.
  *
  * Since 2026-12-14 the months are built from booked contracts (the
- * Salesforce report) and the expenses entered by month; see
- * buildMonthMetrics. Expenses lag, so profit only counts the months up to
+ * Salesforce report) and the month's expenses, which come from QuickBooks
+ * since 2026-12-15 (parse-quickbooks-pnl.ts); see buildMonthMetrics. Expenses lag, so profit only counts the months up to
  * the last one with expenses entered.
  */
 
@@ -219,6 +219,7 @@ export const EXPENSE_CATEGORIES = [
   "payroll",
   "travel",
   "gifts",
+  "charity",
   "auto",
   "recruitment",
   "misc",
@@ -232,7 +233,8 @@ export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
   contractors: "Contractors",
   payroll: "Payroll",
   travel: "Travel",
-  gifts: "Gifts",
+  gifts: "Closing Gifts",
+  charity: "Charitable Giving",
   auto: "Auto",
   recruitment: "Recruitment",
   misc: "Misc",
