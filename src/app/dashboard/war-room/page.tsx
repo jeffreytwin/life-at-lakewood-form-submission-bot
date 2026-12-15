@@ -7,29 +7,26 @@ import {
   type ExpenseMonth,
   type FeedFreshness,
   type PersonMonth,
+  type SetAsideMonth,
   type SiteMonth,
 } from "@/lib/war-room/bands";
 import {
   PERIOD_LABELS,
-  buildBriefing,
   goalProgress,
-  monthRangeLabel,
   monthsInPeriod,
   periodTotals,
   yearElapsed,
   type BreakdownRow,
-  type BriefingLine,
   type GoalTarget,
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { ExpensesBand, FreshnessLine, MoneyChart, PeopleBand, SitesBand } from "./bands";
-import { GoalsCard, StatusCard, money } from "./cards";
-import { ToneIcon } from "./icons";
+import { GoalsCard, StatusCard } from "./cards";
 
 /**
  * War Room (Jeff, 2026-11-07), laid out as a leadership dashboard since
- * 2026-12-15, top to bottom: the day's briefing; the year against its
+ * 2026-12-15, top to bottom: the art; the year against its
  * goals; the period's money, booked and realized, with the months charted;
  * what each site spent and brought in; what each salesperson booked; where
  * the money went; and how fresh each source is. The to-do list (Current
@@ -47,6 +44,7 @@ interface Bands {
   siteMonths: SiteMonth[];
   peopleMonths: PersonMonth[];
   expenseMonths: ExpenseMonth[];
+  setAsideMonths: SetAsideMonth[];
   feeds: FeedFreshness[];
 }
 
@@ -170,35 +168,6 @@ export default function WarRoomPage() {
   );
   const previousMonths = useMemo(() => previousPeriodMonths(period, now), [period, now]);
 
-  const briefing = useMemo<BriefingLine[]>(() => {
-    if (!summary) return [];
-    const notes: BriefingLine[] = [];
-    if (!summary.sample) {
-      // Estimates standing in for QuickBooks, over the year so far.
-      const year = periodTotals(summary.months, summary.expensesThrough);
-      if (year.projectedExpenses > 0) {
-        notes.push({
-          tone: "warn",
-          text: `QuickBooks behind for ${monthRangeLabel(year.projectedMonths)}: ${money(year.projectedExpenses)} estimated`,
-        });
-      }
-      if (summary.syncError) notes.push({ tone: "danger", text: "The Salesforce report's last send failed" });
-      if (summary.expensesSyncError) notes.push({ tone: "danger", text: "The QuickBooks report's last send failed" });
-    }
-    return buildBriefing({ goals, leadsToday: summary.leadsToday, notes, now });
-  }, [summary, goals, now]);
-
-  const briefingList = (
-    <ul className="wr-briefing-list">
-      {briefing.map((line, i) => (
-        <li key={i} className={`wr-tone-${line.tone}`}>
-          <ToneIcon tone={line.tone} />
-          <span title={line.text}>{line.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-
   return (
     <div className="wr">
       {bannerHidden ? (
@@ -222,10 +191,10 @@ export default function WarRoomPage() {
         <section className="wr-banner" aria-label="War Room">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/war-room/war-room-banner.webp"
-            alt="The team around a map table of Lakewood Ranch, Wellen Park and Parrish"
-            width={1920}
-            height={780}
+            src="/war-room/war-room-banner-v2.jpg"
+            alt="The team around a map table, with Parrish, Lakewood Ranch and Wellen Park marked on a map of Florida"
+            width={2000}
+            height={813}
           />
           <div className="wr-title wr-title-over">
             <h2>
@@ -241,17 +210,8 @@ export default function WarRoomPage() {
               Hide art
             </button>
           </div>
-          {/* Written onto the art's own briefing screen; below the banner on narrow screens. */}
-          <div className="wr-briefing-over" aria-live="polite">
-            {briefingList}
-          </div>
         </section>
       )}
-
-      <div className={`card wr-briefing-card${bannerHidden ? " wr-briefing-card-always" : ""}`}>
-        <div className="wr-card-title">Mission Briefing</div>
-        {briefingList}
-      </div>
 
       <div className="wr-stack">
         <div className="wr-goals-wide">
@@ -305,6 +265,7 @@ export default function WarRoomPage() {
               />
               <ExpensesBand
                 rows={bands?.expenseMonths ?? null}
+                setAside={bands?.setAsideMonths ?? null}
                 months={periodMonths}
                 previous={previousMonths}
                 periodLabel={PERIOD_LABELS[period]}

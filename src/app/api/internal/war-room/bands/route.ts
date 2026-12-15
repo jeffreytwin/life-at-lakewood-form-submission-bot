@@ -16,6 +16,7 @@ import {
   listAdSpendRows,
   listContracts,
   listExpenses,
+  listSetAside,
   type AdSpendRow,
 } from "@/lib/war-room/store";
 
@@ -36,6 +37,8 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  * - `peopleMonths`: each salesperson's booked contracts;
  * - `expenseMonths`: spending by category, with the estimates that stand
  *   in while QuickBooks is behind marked;
+ * - `setAsideMonths`: giving, taxes and distributions, which are not
+ *   expenses;
  * - `feeds`: when each source last came through.
  * Heavier than the page's main read (a year of daily site numbers), so the
  * page asks for it less often. A source that can't be read leaves its part
@@ -54,7 +57,7 @@ export async function GET(request: NextRequest) {
       }
     };
     const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
-    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs] = await Promise.all([
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside] = await Promise.all([
       quiet("contracts", listContracts(year), []),
       quiet("expenses", listExpenses(year), []),
       quiet("last year's expenses", listExpenses(year - 1), []),
@@ -63,6 +66,7 @@ export async function GET(request: NextRequest) {
       quiet("the booked report's sync", getSync(BOOKED_FEED), null),
       quiet("the QuickBooks report's sync", getSync(EXPENSES_FEED), null),
       quiet("the site reports' syncs", getSyncs(dayFeeds), new Map()),
+      listSetAside(year),
     ]);
 
     // The same estimates the page's main numbers use, so the bands add up to them.
@@ -86,6 +90,7 @@ export async function GET(request: NextRequest) {
       siteMonths: buildSiteMonths({ year, sites: SITES, contracts, days, adSpend: adRows }),
       peopleMonths: buildPeopleMonths(contracts, year),
       expenseMonths: buildExpenseMonths(expenses, projections),
+      setAsideMonths: setAside,
       feeds,
     });
   } catch (error) {

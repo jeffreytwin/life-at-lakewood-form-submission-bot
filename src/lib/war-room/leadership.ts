@@ -22,6 +22,11 @@
  *   A distribution is told from pay by its size: a single payment larger
  *   than the person's whole monthly pay. A smaller one that Jeff has named
  *   as a distribution is listed in NAMED_DISTRIBUTIONS.
+ * - The owner's larger draws are mostly her commission splits as an agent,
+ *   paid to the cent, and post-split revenue is already net of those. One
+ *   that is a round number of thousands is a distribution to her (Jeff
+ *   named a $50,000 one). Distributions are shown on the War Room in their
+ *   own section, outside expenses and profit.
  */
 
 import type { ExpenseEntry } from "./metrics";
@@ -61,6 +66,10 @@ const leaderFromMemo = (memo: string | undefined) => {
 
 export const leaderFor = (payee: string): string | null => leader(payee)?.person ?? null;
 
+/** Whether a payment went to one of them, by its name or, with no name, its memo. */
+export const isLeadershipPayment = (p: { payee: string; memo?: string }): boolean =>
+  !!(leader(p.payee) ?? (p.payee ? null : leaderFromMemo(p.memo)));
+
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 export interface LeadershipSplit {
@@ -68,7 +77,7 @@ export interface LeadershipSplit {
   expenses: ExpenseEntry[];
   /** What moved to Payroll, by person, over every month */
   moved: { person: string; amount: number }[];
-  /** Distributions found among those payments and left off the dashboard */
+  /** Distributions: found among those payments and left out of expenses, and the owner's round-thousand draws */
   distributions: { person: string; date: string; amount: number }[];
   /** Every payment to the leadership team by where QuickBooks filed it, moved or not, for checking */
   byAccount: { person: string; sorting: string; count: number; amount: number; moved: boolean }[];
@@ -151,6 +160,8 @@ export function splitLeadershipPay(input: {
       if (d.amount > owner.monthlyPay) {
         ownerOtherDraws.count++;
         ownerOtherDraws.amount += d.amount;
+        // A round number of thousands is a distribution; a commission split is paid to the cent.
+        if (d.amount % 1000 === 0) distributions.push({ person: owner.person, date: d.date, amount: cents(d.amount) });
       } else {
         byMonth.set(d.month, (byMonth.get(d.month) ?? 0) + d.amount);
       }

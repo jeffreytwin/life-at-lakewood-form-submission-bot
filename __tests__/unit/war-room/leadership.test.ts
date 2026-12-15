@@ -260,6 +260,20 @@ describe("the owner's pay, from her draws", () => {
     expect(payroll("2026-03")).toBe(500);
     expect(split.ownerPay.map((p) => p.amount)).toEqual([5000, 5000, 500]);
     expect(split.ownerOtherDraws).toEqual({ count: 1, amount: 10203 });
+    // Not a round number of thousands: a commission split, not a distribution.
+    expect(split.distributions).toEqual([]);
+  });
+
+  it("takes a larger draw of a round number of thousands as a distribution to her", () => {
+    const draws = [
+      { month: "2026-04", date: "2026-04-10", account: "Owner's Pay", memo: "", amount: 5000 },
+      { month: "2026-04", date: "2026-04-18", account: "Owner's Pay", memo: "", amount: 30000 },
+      { month: "2026-04", date: "2026-04-22", account: "Owner's Pay", memo: "", amount: 7411.36 },
+    ];
+    const split = splitLeadershipPay({ expenses: [], payments: [], draws, months: ["2026-04"] });
+    expect(split.distributions).toEqual([{ person: "Lynn", date: "2026-04-18", amount: 30000 }]);
+    // It is not an expense: only her monthly pay is.
+    expect(split.expenses).toEqual([{ month: "2026-04", category: "payroll", amount: 5000 }]);
   });
 
   it("counts nothing for her, and says so, when the draws didn't come", () => {

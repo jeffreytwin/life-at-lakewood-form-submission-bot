@@ -71,6 +71,10 @@ export function sortingForAccount(path: string[]): Sorting {
   return "misc";
 }
 
+/** What a left-off account is: giving or taxes. Both are shown apart from expenses. */
+export type LeftOffKind = "charity" | "taxes";
+const leftOffKind = (account: string): LeftOffKind => (/charit|donat/i.test(account) ? "charity" : "taxes");
+
 /** The report's sections that are money in. */
 const INCOME_GROUPS = new Set(["income", "otherincome"]);
 /** The report's sections that are spending. */
@@ -96,6 +100,8 @@ export interface ParsedPnl {
    * and other income if there is some): the money in behind realized profit.
    */
   income: { month: string; amount: number }[];
+  /** What the left-off accounts hold, by month: giving and taxes, shown apart from expenses. */
+  leftOff: { month: string; kind: LeftOffKind; amount: number }[];
   /** Every account with any amount, and where it went. */
   accounts: PnlAccount[];
   /** Accounts not in the list, counted under Misc. */
@@ -110,6 +116,7 @@ const failed = (error: string, problems: string[] = []): ParsedPnl => ({
   months: [],
   expenses: [],
   income: [],
+  leftOff: [],
   accounts: [],
   unmapped: [],
   problems,
@@ -193,6 +200,8 @@ export function parseQuickbooksPnl(input: unknown): ParsedPnl {
   /** month → category → dollars */
   const sorted = new Map<string, Map<ExpenseCategory, number>>();
   const accounts: PnlAccount[] = [];
+  /** "month|kind" → dollars left off */
+  const leftOff = new Map<string, number>();
   let unreadable = 0;
 
   /** The row's dollars by month. */
@@ -225,7 +234,11 @@ export function parseQuickbooksPnl(input: unknown): ParsedPnl {
     for (const [month, n] of byMonth) {
       total += n;
       counted.set(month, (counted.get(month) ?? 0) + n);
-      if (sorting === "left_off") continue;
+      if (sorting === "left_off") {
+        const key = `${month}|${leftOffKind(account)}`;
+        leftOff.set(key, (leftOff.get(key) ?? 0) + n);
+        continue;
+      }
       const categories = sorted.get(month) ?? new Map<ExpenseCategory, number>();
       categories.set(sorting, (categories.get(sorting) ?? 0) + n);
       sorted.set(month, categories);
@@ -324,6 +337,10 @@ export function parseQuickbooksPnl(input: unknown): ParsedPnl {
       .map(([month, n]) => ({ month, amount: cents(n) }))
       .filter((i) => i.amount !== 0)
       .sort((a, b) => a.month.localeCompare(b.month)),
+    leftOff: [...leftOff.entries()]
+      .map(([key, n]) => ({ month: key.split("|")[0], kind: key.split("|")[1] as LeftOffKind, amount: cents(n) }))
+      .filter((l) => l.amount !== 0)
+      .sort((a, b) => a.month.localeCompare(b.month) || a.kind.localeCompare(b.kind)),
     accounts,
     unmapped,
     problems,

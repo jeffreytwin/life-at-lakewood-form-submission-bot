@@ -7,6 +7,7 @@ import {
   previousPeriodMonths,
   sumExpenses,
   sumPeople,
+  sumSetAside,
   sumSites,
 } from "@/lib/war-room/bands";
 import type { BookedFigures } from "@/lib/war-room/metrics";
@@ -119,6 +120,29 @@ describe("where the money goes", () => {
     expect(previousPeriodMonths("quarter", now)).toEqual(["2026-07", "2026-08", "2026-09"]);
     expect(previousPeriodMonths("ytd", now)).toEqual([]);
     expect(previousPeriodMonths("month", new Date("2026-01-10T15:00:00Z"))).toEqual([]);
+  });
+});
+
+describe("what is set aside", () => {
+  const rows = [
+    { month: "2026-10", kind: "taxes" as const, amount: 3000 },
+    { month: "2026-11", kind: "taxes" as const, amount: 1200 },
+    { month: "2026-11", kind: "distributions" as const, amount: 20000 },
+    { month: "2026-06", kind: "charity" as const, amount: 800 },
+  ];
+
+  it("adds up each kind for the period, distributions first, and leaves out a kind with nothing", () => {
+    expect(sumSetAside(rows, ["2026-11"], [])).toEqual([
+      { kind: "distributions", amount: 20000, previous: null },
+      { kind: "taxes", amount: 1200, previous: null },
+    ]);
+  });
+
+  it("holds each kind against the period before when there is one", () => {
+    expect(sumSetAside(rows, ["2026-11"], ["2026-10"])).toEqual([
+      { kind: "distributions", amount: 20000, previous: 0 },
+      { kind: "taxes", amount: 1200, previous: 3000 },
+    ]);
   });
 });
 

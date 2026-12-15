@@ -48,6 +48,11 @@ describe("parseQuickbooksPnl", () => {
     const leftOff = parsed.accounts.filter((a) => a.sorting === "left_off");
     expect(leftOff.map((a) => a.account).sort()).toEqual(["Charitable Contributions", "Taxes & Licenses", "Taxes Paid"]);
     expect(parsed.expenses.some((e) => e.category === "gifts" || e.category === "charity")).toBe(false);
+    // What is left off is kept by month, as giving or taxes, to be shown apart from expenses.
+    expect(parsed.leftOff.filter((l) => l.month === "2026-01")).toEqual([
+      { month: "2026-01", kind: "charity", amount: 5000 },
+      { month: "2026-01", kind: "taxes", amount: 9100 },
+    ]);
     // What is sorted is QuickBooks' total less the taxes (9,100) and the giving (5,000).
     const january = parsed.expenses.filter((e) => e.month === "2026-01").reduce((s, e) => s + e.amount, 0);
     expect(Math.round(january * 100)).toBe(Math.round((68705.85 - 9100 - 5000) * 100));

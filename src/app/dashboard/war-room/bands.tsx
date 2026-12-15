@@ -13,6 +13,9 @@ import {
   OTHER_SOURCES,
   personKey,
   sumExpenses,
+  sumSetAside,
+  SET_ASIDE_LABELS,
+  type SetAsideMonth,
   sumPeople,
   sumSites,
   type ExpenseMonth,
@@ -414,8 +417,12 @@ export function PeopleBand({
 // WHERE THE MONEY GOES
 // ============================================================
 
+/** Whether the expenses have a period before to be held against: the set-aside rows compare only when they do. */
+const compared0 = (previous: string[], rows: ExpenseMonth[] | null) => previous.length > 0 && (rows ?? []).some((r) => previous.includes(r.month));
+
 export function ExpensesBand({
   rows,
+  setAside,
   months,
   previous,
   periodLabel,
@@ -423,6 +430,8 @@ export function ExpensesBand({
   loading,
 }: {
   rows: ExpenseMonth[] | null;
+  /** Giving, taxes and distributions: shown apart, not counted as expenses */
+  setAside: SetAsideMonth[] | null;
   months: string[];
   /** The period it is held against; empty: nothing to compare */
   previous: string[];
@@ -432,6 +441,8 @@ export function ExpensesBand({
   loading: boolean;
 }) {
   const totals = useMemo(() => sumExpenses(rows ?? [], months, previous), [rows, months, previous]);
+  const aside = useMemo(() => sumSetAside(setAside ?? [], months, compared0(previous, rows) ? previous : []), [setAside, months, previous, rows]);
+  const asideSum = aside.reduce((s, t) => s + t.amount, 0);
   const largest = Math.max(0, ...totals.map((t) => t.amount));
   const sum = totals.reduce((s, t) => s + t.amount, 0);
   const before = totals.every((t) => t.previous === null) ? null : totals.reduce((s, t) => s + (t.previous ?? 0), 0);
@@ -498,12 +509,38 @@ export function ExpensesBand({
                   {compared && <td style={NUM}>{change(sum, before)}</td>}
                 </tr>
               </tbody>
+              {aside.length > 0 && (
+                <tbody className="wr-aside">
+                  <tr>
+                    <th colSpan={compared ? 5 : 3} scope="colgroup">
+                      Not counted as expenses
+                    </th>
+                  </tr>
+                  {aside.map((t) => (
+                    <tr key={t.kind}>
+                      <td style={{ whiteSpace: "nowrap" }}>{SET_ASIDE_LABELS[t.kind]}</td>
+                      <td />
+                      <td style={NUM}>{money(t.amount)}</td>
+                      {compared && <td style={NUM}>{t.previous === null ? "—" : money(t.previous)}</td>}
+                      {compared && <td style={NUM}>{change(t.amount, t.previous)}</td>}
+                    </tr>
+                  ))}
+                  <tr style={{ fontWeight: 600, color: "var(--text-heading)" }}>
+                    <td>All set aside</td>
+                    <td />
+                    <td style={NUM}>{money(asideSum)}</td>
+                    {compared && <td style={NUM}>{money(aside.reduce((s, t) => s + (t.previous ?? 0), 0))}</td>}
+                    {compared && <td style={NUM} />}
+                  </tr>
+                </tbody>
+              )}
             </table>
           </div>
           <p className="wr-status-foot">
-            From QuickBooks, by account. Payroll is leadership pay, which QuickBooks books as contractor payments
-            and, for Lynn, as a monthly draw. Taxes, charitable contributions and distributions to the leadership
-            team are left off.
+            From QuickBooks. Marketing is the ad platforms only; anything else filed under Advertising &amp;
+            Marketing is sorted by who was paid. Payroll is leadership pay, which QuickBooks books as contractor
+            payments and, for Lynn, as a monthly draw. Distributions, taxes and charitable giving are not costs of
+            running the business, so they sit below the line and don&apos;t count toward expenses or profit.
             {compared && partMonth && " The month in progress is held against a full one, so it reads low until the month ends."}
           </p>
         </>

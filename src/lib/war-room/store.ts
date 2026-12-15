@@ -7,6 +7,7 @@
  */
 
 import { supabase } from "@/lib/supabase/client";
+import type { SetAsideMonth } from "./bands";
 import {
   EXPENSE_CATEGORIES,
   GOAL_METRICS,
@@ -544,6 +545,46 @@ export async function listIncome(year: number): Promise<IncomeMonth[]> {
       .lte("month", `${year}-12`);
     if (error) throw error;
     return (data ?? []).map((r) => ({ month: r.month, amount: Number(r.amount) }));
+  } catch {
+    return [];
+  }
+}
+
+// ============================================================
+// SET ASIDE: GIVING, TAXES, DISTRIBUTIONS (migration 106)
+// ============================================================
+
+/** The pull's set-aside amounts for its months: written, and one of those months' amounts no longer in it is dropped. */
+export async function replaceSetAside(months: string[], rows: SetAsideMonth[]): Promise<void> {
+  const now = new Date().toISOString();
+  if (rows.length > 0) {
+    const { error } = await supabase
+      .from("wr_set_aside")
+      .upsert(rows.map((r) => ({ month: r.month, kind: r.kind, amount: r.amount, source: "quickbooks", updated_at: now })), {
+        onConflict: "month,kind",
+      });
+    if (error) throw error;
+  }
+  if (months.length === 0) return;
+  const { data, error } = await supabase.from("wr_set_aside").select("month, kind").in("month", months);
+  if (error) throw error;
+  const keep = new Set(rows.map((r) => `${r.month}|${r.kind}`));
+  for (const gone of (data ?? []).filter((r) => !keep.has(`${r.month}|${r.kind}`))) {
+    const { error: failed } = await supabase.from("wr_set_aside").delete().eq("month", gone.month).eq("kind", gone.kind);
+    if (failed) throw failed;
+  }
+}
+
+/** The year's set-aside amounts by month; empty (and no error) when they can't be read, so the page still loads. */
+export async function listSetAside(year: number): Promise<SetAsideMonth[]> {
+  try {
+    const { data, error } = await supabase
+      .from("wr_set_aside")
+      .select("month, kind, amount")
+      .gte("month", `${year}-01`)
+      .lte("month", `${year}-12`);
+    if (error) throw error;
+    return (data ?? []).map((r) => ({ month: r.month, kind: r.kind as SetAsideMonth["kind"], amount: Number(r.amount) }));
   } catch {
     return [];
   }
