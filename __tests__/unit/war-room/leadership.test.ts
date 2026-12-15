@@ -96,10 +96,10 @@ describe("splitLeadershipPay", () => {
 
   it("moves their contractor payments to payroll and leaves other contractors alone", () => {
     const split = splitLeadershipPay({ expenses, payments: parseQuickbooksDetail(detail()).payments, months });
-    // January: Jeff 10,000 and Steve 4,000 move; Pixel Studio's 750 stays. Lynn isn't in the expenses, so 5,000 is added.
+    // January: Jeff's two 5,000s and Steve's 4,000 move; Pixel Studio's 750 stays.
     expect(amount(split.expenses, "2026-01", "contractors")).toBe(750);
-    expect(amount(split.expenses, "2026-01", "payroll")).toBe(300 + 14000 + 5000);
-    // February: all three are in Contractors, so 19,000 moves and nothing is added.
+    expect(amount(split.expenses, "2026-01", "payroll")).toBe(300 + 14000);
+    // February: Jeff's single 10,000 is his month's pay, Steve's 4,000 and Lynn's 5,000 move too.
     expect(amount(split.expenses, "2026-02", "contractors")).toBeUndefined();
     expect(amount(split.expenses, "2026-02", "payroll")).toBe(19000);
     // A payment to Steve from another account is not pay.
@@ -109,8 +109,28 @@ describe("splitLeadershipPay", () => {
       { person: "Steve", amount: 8000 },
       { person: "Lynn", amount: 5000 },
     ]);
-    expect(split.added).toEqual([{ person: "Lynn", months: 1, amount: 5000 }]);
+    expect(split.distributions).toEqual([]);
     expect(split.contractorPayees[0]).toEqual({ payee: "Jeff Brown", total: 10000, person: "Jeff" });
+  });
+
+  it("adds nothing QuickBooks' expenses don't have", () => {
+    const split = splitLeadershipPay({ expenses, payments: parseQuickbooksDetail(detail()).payments, months });
+    const total = (list: ExpenseEntry[]) => list.reduce((s, e) => s + e.amount, 0);
+    // Lynn isn't among January's expenses: nothing is put there for her.
+    expect(total(split.expenses)).toBe(total(expenses));
+  });
+
+  it("leaves a distribution to someone on the team off the dashboard", () => {
+    const payments = [
+      ...parseQuickbooksDetail(detail()).payments,
+      { month: "2026-02", date: "2026-02-20", account: ["Contractors"], sorting: "contractors" as const, payee: "Stephan Example", amount: 20000 },
+    ];
+    const withBonus = expenses.map((e) => (e.month === "2026-02" && e.category === "contractors" ? { ...e, amount: 39000 } : e));
+    const split = splitLeadershipPay({ expenses: withBonus, payments, months });
+    // The 20,000 is neither a contractor cost nor payroll.
+    expect(amount(split.expenses, "2026-02", "contractors")).toBeUndefined();
+    expect(amount(split.expenses, "2026-02", "payroll")).toBe(19000);
+    expect(split.distributions).toEqual([{ person: "Steve", date: "2026-02-20", amount: 20000 }]);
   });
 
   it("moves nothing, and says so, when the detail didn't come", () => {
