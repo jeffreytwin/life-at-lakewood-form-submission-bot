@@ -71,6 +71,17 @@ describe("parseQuickbooksDetail", () => {
     expect(parsed.payments.find((p) => p.account.length === 2)).toMatchObject({ account: ["Car & Truck", "Vehicle Insurance"], sorting: "auto" });
   });
 
+  it("reads the memo when the report carries one", () => {
+    const withMemo = detail();
+    withMemo.Columns.Column.splice(3, 0, column("Memo/Description", "memo"));
+    const contractors = (withMemo.Rows.Row[0].Rows.Row[1].Rows.Row[0] as { Rows: { Row: { ColData: { value: string }[] }[] } }).Rows.Row;
+    for (const r of contractors) r.ColData.splice(3, 0, { value: "Zelle payment to someone 123" });
+    const parsed = parseQuickbooksDetail(withMemo);
+    expect(parsed.payments[0]).toMatchObject({ payee: "Jeff Brown", memo: "Zelle payment to someone 123", amount: 5000 });
+    // Without the column there is no memo, and nothing else changes.
+    expect(parseQuickbooksDetail(detail()).payments[0].memo).toBeUndefined();
+  });
+
   it("finds the report as text inside a Zap's envelope, and refuses anything else", () => {
     expect(parseQuickbooksDetail({ response: { body: JSON.stringify(detail()) } }).payments).toHaveLength(8);
     expect(parseQuickbooksDetail({ Header: { ReportName: "ProfitAndLoss" }, Rows: {}, Columns: {} }).error).toContain("No QuickBooks");
@@ -159,6 +170,22 @@ describe("splitLeadershipPay", () => {
     expect(amount(split.expenses, month, "contractors")).toBeUndefined();
     expect(amount(split.expenses, month, "payroll")).toBe(5000);
     expect(split.distributions).toEqual([{ person: "Jeff", date: named.date, amount: 3000 }]);
+  });
+
+  it("knows a payment with no payee name by the memo that says who it went to", () => {
+    const pay = (payee: string, memo: string, amount: number, date: string) => ({ month: "2026-03", date, account: ["Contractors"], sorting: "contractors" as const, payee, memo, amount });
+    const payments = [
+      pay("", "Zelle payment to Jeffrey Example 99887766", 5000, "2026-03-01"),
+      // No name and a memo that names nobody: stays a contractor cost.
+      pay("", "CHECK # 1001", 400, "2026-03-09"),
+      // A named payee is never overridden by the memo.
+      pay("Pixel Studio", "Invoice sent to Jeff", 750, "2026-03-12"),
+    ];
+    const split = splitLeadershipPay({ expenses: [{ month: "2026-03", category: "contractors", amount: 6150 }], payments, months: ["2026-03"] });
+    expect(amount(split.expenses, "2026-03", "payroll")).toBe(5000);
+    expect(amount(split.expenses, "2026-03", "contractors")).toBe(1150);
+    expect(split.namedByMemo).toEqual([{ person: "Jeff", date: "2026-03-01", amount: 5000 }]);
+    expect(split.contractorPayees.find((p) => p.payee === "(no name)")).toEqual({ payee: "(no name)", total: 400, person: null });
   });
 
   it("moves nothing, and says so, when the detail didn't come", () => {

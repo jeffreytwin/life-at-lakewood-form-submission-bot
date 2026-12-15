@@ -1,6 +1,6 @@
 /**
  * Reads QuickBooks' Profit and Loss Detail report as its API returns it
- * (columns tx_date, txn_type, name, subt_nat_amount): every transaction
+ * (columns tx_date, txn_type, name, memo, subt_nat_amount): every transaction
  * under its account, with who it was paid to. The War Room uses it for one
  * thing the summary report can't tell: which payments in an account went to
  * the leadership team (Jeff, 2026-12-15). QuickBooks books their pay as
@@ -26,6 +26,8 @@ export interface PnlPayment {
   sorting: Sorting;
   /** Who it was paid to; "" when QuickBooks has no name on it */
   payee: string;
+  /** The bank's line for it ("Zelle payment to ..."), when the report carries the memo column */
+  memo?: string;
   amount: number;
 }
 
@@ -95,6 +97,8 @@ export function parseQuickbooksDetail(input: unknown): ParsedPnlDetail {
   const dateAt = find("tx_date", /^date$/i);
   const nameAt = find("name", /^name$/i);
   const amountAt = find("subt_nat_amount", /^amount$/i);
+  // Optional: an older pull doesn't ask for it.
+  const memoAt = find("memo", /^memo/i);
   if (dateAt === -1 || nameAt === -1 || amountAt === -1) {
     return { payments: [], error: "The detail report is missing its Date, Name or Amount column" };
   }
@@ -121,6 +125,7 @@ export function parseQuickbooksDetail(input: unknown): ParsedPnlDetail {
         account: path,
         sorting: sortingForAccount(path),
         payee: text(cells[nameAt]?.value),
+        ...(memoAt === -1 ? {} : { memo: text(cells[memoAt]?.value) }),
         amount,
       });
     }

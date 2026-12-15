@@ -6,6 +6,10 @@
  * count under Payroll instead. So do payments to them that QuickBooks filed
  * under Advertising & Marketing (Jeff, about one to Steve).
  *
+ * People are known by the payee name on the payment. One saved without a
+ * name is known by the bank's memo instead ("Zelle payment to ..."), which
+ * is how one of Jeff's own went missing from Payroll (2026-12-15).
+ *
  * Rules from Jeff the same day:
  * - Nothing goes on the dashboard that QuickBooks doesn't hold. Lynn owns
  *   the company, so QuickBooks books her monthly pay as a draw, not an
@@ -49,6 +53,12 @@ export const OWNER = "Lynn";
 
 const leader = (payee: string) => LEADERSHIP.find((l) => l.payee.test(payee)) ?? null;
 
+/** Who a nameless payment went to, from a memo that says who it was paid to. */
+const leaderFromMemo = (memo: string | undefined) => {
+  const to = /\bto\s+(.+)$/i.exec(memo ?? "");
+  return to ? leader(to[1]) : null;
+};
+
 export const leaderFor = (payee: string): string | null => leader(payee)?.person ?? null;
 
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -62,6 +72,8 @@ export interface LeadershipSplit {
   distributions: { person: string; date: string; amount: number }[];
   /** Every payment to the leadership team by where QuickBooks filed it, moved or not, for checking */
   byAccount: { person: string; sorting: string; count: number; amount: number; moved: boolean }[];
+  /** Payments with no payee name whose memo named one of them, for checking */
+  namedByMemo: { person: string; date: string; amount: number }[];
   /** The owner's monthly pay counted from her draw account, by month */
   ownerPay: { person: string; month: string; amount: number }[];
   /** The owner's larger draws in those months, which are not pay and not counted: how many, and their total */
@@ -91,17 +103,21 @@ export function splitLeadershipPay(input: {
   const distributions: LeadershipSplit["distributions"] = [];
   const payees = new Map<string, { total: number; person: string | null }>();
   const byAccount = new Map<string, { person: string; sorting: string; count: number; amount: number; moved: boolean }>();
+  const namedByMemo: LeadershipSplit["namedByMemo"] = [];
   const wanted = new Set(input.months);
 
   if (input.payments) {
     for (const p of input.payments) {
-      const who = leader(p.payee);
+      const byMemo = p.payee ? null : leaderFromMemo(p.memo);
+      const who = leader(p.payee) ?? byMemo;
       if (p.sorting === "contractors") {
-        const held = payees.get(p.payee || "(no name)") ?? { total: 0, person: who?.person ?? null };
+        const label = p.payee || (byMemo ? `(no name; the memo names ${byMemo.person})` : "(no name)");
+        const held = payees.get(label) ?? { total: 0, person: who?.person ?? null };
         held.total += p.amount;
-        payees.set(p.payee || "(no name)", held);
+        payees.set(label, held);
       }
       if (!who || !wanted.has(p.month)) continue;
+      if (byMemo) namedByMemo.push({ person: byMemo.person, date: p.date, amount: cents(p.amount) });
       const isPay = PAY_ACCOUNTS.has(p.sorting);
       const seen = byAccount.get(`${who.person}|${p.sorting}`) ?? { person: who.person, sorting: p.sorting, count: 0, amount: 0, moved: isPay };
       seen.count++;
@@ -161,6 +177,7 @@ export function splitLeadershipPay(input: {
     expenses,
     moved: [...moved.entries()].map(([person, amount]) => ({ person, amount: cents(amount) })),
     distributions: distributions.sort((a, b) => a.date.localeCompare(b.date)),
+    namedByMemo: namedByMemo.sort((a, b) => a.date.localeCompare(b.date)),
     byAccount: [...byAccount.values()]
       .map((a) => ({ ...a, amount: cents(a.amount) }))
       .sort((a, b) => a.person.localeCompare(b.person) || b.amount - a.amount),
