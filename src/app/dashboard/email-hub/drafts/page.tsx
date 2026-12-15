@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { emitLeadEvent } from "@/lib/lead-events";
 import { stripQuotedText } from "@/lib/gmail/quote";
 import { formatDateET } from "@/lib/shared/format-date";
+import LeadDistributionCard from "../../lead-distribution-card";
 
 type EmailDraftStatus = "drafted" | "approved" | "sent" | "discarded";
 type TrainingCategory =
@@ -2366,6 +2367,9 @@ function EmailDraftsPageInner() {
           ))}
         </div>
       )}
+
+      {/* Who has had how many hand raises this month, for choosing an agent to CC (Jeff, 2026-12-15). */}
+      {statusFilter === "drafted" && <LeadDistributionCard style={{ marginTop: 20 }} />}
     </>
   );
 }

@@ -3,15 +3,16 @@
 /**
  * Site joins and positive hand raises on the Overview page (Jeff,
  * 2026-12-14): one card per number, each site's count and all sites
- * together for the dates picked in the dropdown above them (today,
+ * together for the dates picked in the dropdown above them on the right (today,
  * yesterday, the last 7 or 30 days, this month, last month, this year or
  * a custom range), from the Salesforce reports the Zap sends daily
  * (/api/internal/site-metrics). The page first asks with no range and
  * takes the one it is answered with: Today once the daily reports are
  * connected, This month before then. Each site carries its color from
  * across the hub. Until a number's first report arrives, its card says so
- * rather than showing zeros. Refresh asks Salesforce for all of them now
- * (/api/internal/site-metrics/refresh).
+ * rather than showing zeros. Refresh, in each card's lower right, asks
+ * Salesforce for all of them now (/api/internal/site-metrics/refresh). The
+ * cards sit below the hand raise distribution chart (Jeff, 2026-12-15).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -55,16 +56,19 @@ function SiteMetricCard({
   data,
   failed,
   rangeName,
+  refreshButton,
 }: {
   label: string;
   data: MetricSummary | undefined;
   failed: boolean;
   rangeName: string;
+  /** Sits in the card's lower right, whichever card is taller. */
+  refreshButton: React.ReactNode;
 }) {
   // Bars are each site's share of the card's largest count.
   const largest = Math.max(0, ...(data?.sites ?? []).map((s) => s.count ?? 0));
   return (
-    <div className="card">
+    <div className="card" style={{ display: "flex", flexDirection: "column" }}>
       <div className="card-header">
         <h3>{label}</h3>
         {data?.ready && data.syncedAt && <span className="text-muted text-sm">As of {asOf(data.syncedAt)}</span>}
@@ -140,6 +144,7 @@ function SiteMetricCard({
           the last good numbers.
         </p>
       )}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "auto", paddingTop: 12 }}>{refreshButton}</div>
     </div>
   );
 }
@@ -230,14 +235,59 @@ export default function SiteMetricsCards() {
   const byMetric = (metric: MetricSummary["metric"]) => summary?.metrics.find((m) => m.metric === metric);
   // The numbers on screen are for other dates while the new ones load.
   const behind = choice !== null && query !== null && summary !== null && loaded !== query;
+  // One pull refreshes both numbers, so either card's button does the same thing.
+  const refreshButton = (
+    <button
+      className="btn btn-secondary btn-sm"
+      onClick={pullNow}
+      disabled={pull === "asking"}
+      title="Ask Salesforce for the latest site joins and hand raises now"
+    >
+      {pull === "asking" ? "Refreshing..." : pull === "failed" ? "Refresh failed, try again" : "Refresh"}
+    </button>
+  );
   // The count column's heading: the range's name, or plain "Count" for a custom one.
   const rangeName = !summary ? "" : summary.range === "custom" ? "Count" : RANGE_LABELS[summary.range];
   return (
     <div className="mb-4">
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 12,
+          flexWrap: "wrap",
+          marginBottom: 8,
+        }}
+      >
+        {summary && <span className="text-muted text-sm">{summary.label}</span>}
+        {choice === "custom" && (
+          <>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: "auto", fontSize: 12, padding: "4px 8px" }}
+              aria-label="From"
+              value={custom.from}
+              max={custom.to || undefined}
+              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
+            />
+            <span className="text-muted text-sm">to</span>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: "auto", fontSize: 12, padding: "4px 8px" }}
+              aria-label="To"
+              value={custom.to}
+              min={custom.from || undefined}
+              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
+            />
+          </>
+        )}
+        {/* Sized and placed like the Overview's own dates dropdown above. */}
         <select
           className="form-input"
-          style={{ width: "auto" }}
+          style={{ width: "auto", fontSize: 12, padding: "4px 8px" }}
           aria-label="Dates for site joins and hand raises"
           value={choice ?? ""}
           disabled={choice === null}
@@ -250,47 +300,21 @@ export default function SiteMetricsCards() {
             </option>
           ))}
         </select>
-        {choice === "custom" && (
-          <>
-            <input
-              type="date"
-              className="form-input"
-              style={{ width: "auto" }}
-              aria-label="From"
-              value={custom.from}
-              max={custom.to || undefined}
-              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
-            />
-            <span className="text-muted text-sm">to</span>
-            <input
-              type="date"
-              className="form-input"
-              style={{ width: "auto" }}
-              aria-label="To"
-              value={custom.to}
-              min={custom.from || undefined}
-              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
-            />
-          </>
-        )}
-        {summary && <span className="text-muted text-sm">{summary.label}</span>}
-        <button
-          className="btn btn-secondary btn-sm"
-          style={{ marginLeft: "auto" }}
-          onClick={pullNow}
-          disabled={pull === "asking"}
-          title="Ask Salesforce for the latest site joins and hand raises now"
-        >
-          {pull === "asking" ? "Refreshing..." : pull === "failed" ? "Refresh failed, try again" : "Refresh"}
-        </button>
       </div>
       <div className="grid-2" style={{ opacity: behind ? 0.6 : 1, transition: "opacity 0.15s" }}>
-        <SiteMetricCard label="Site Joins" data={byMetric("site_joins")} failed={failed} rangeName={rangeName} />
+        <SiteMetricCard
+          label="Site Joins"
+          data={byMetric("site_joins")}
+          failed={failed}
+          rangeName={rangeName}
+          refreshButton={refreshButton}
+        />
         <SiteMetricCard
           label="Positive Hand Raises"
           data={byMetric("hand_raises")}
           failed={failed}
           rangeName={rangeName}
+          refreshButton={refreshButton}
         />
       </div>
     </div>
