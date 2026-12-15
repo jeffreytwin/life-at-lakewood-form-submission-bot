@@ -260,7 +260,6 @@ export default function SiteMetricsCards() {
           marginBottom: 8,
         }}
       >
-        {summary && <span className="text-muted text-sm">{summary.label}</span>}
         {choice === "custom" && (
           <>
             <input
