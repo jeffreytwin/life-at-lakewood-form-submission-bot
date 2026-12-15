@@ -21,7 +21,6 @@ describe("parseQuickbooksPnl", () => {
     expect(amount(parsed, "2026-01", "software")).toBe(3600.25);
     expect(amount(parsed, "2026-01", "contractors")).toBe(18000);
     expect(amount(parsed, "2026-01", "travel")).toBe(800);
-    expect(amount(parsed, "2026-01", "charity")).toBe(5000);
     // Ask My Accountant, bank charges, legal, and a utilities refund.
     expect(amount(parsed, "2026-01", "misc")).toBe(985);
     // Meals count as travel.
@@ -44,14 +43,14 @@ describe("parseQuickbooksPnl", () => {
     expect(amount(parsed, "2026-02", "auto")).toBe(-3145.57);
   });
 
-  it("leaves taxes off, and nothing is closing gifts", () => {
+  it("leaves taxes and charitable contributions off, and nothing is closing gifts", () => {
     const parsed = parseQuickbooksPnl(report());
     const leftOff = parsed.accounts.filter((a) => a.sorting === "left_off");
-    expect(leftOff.map((a) => a.account).sort()).toEqual(["Taxes & Licenses", "Taxes Paid"]);
-    expect(parsed.expenses.some((e) => e.category === "gifts")).toBe(false);
-    // What is sorted is QuickBooks' total less the taxes.
+    expect(leftOff.map((a) => a.account).sort()).toEqual(["Charitable Contributions", "Taxes & Licenses", "Taxes Paid"]);
+    expect(parsed.expenses.some((e) => e.category === "gifts" || e.category === "charity")).toBe(false);
+    // What is sorted is QuickBooks' total less the taxes (9,100) and the giving (5,000).
     const january = parsed.expenses.filter((e) => e.month === "2026-01").reduce((s, e) => s + e.amount, 0);
-    expect(Math.round(january * 100)).toBe(Math.round((68705.85 - 9100) * 100));
+    expect(Math.round(january * 100)).toBe(Math.round((68705.85 - 9100 - 5000) * 100));
   });
 
   it("has no amounts for a month with nothing in QuickBooks yet", () => {

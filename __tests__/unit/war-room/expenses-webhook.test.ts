@@ -85,7 +85,8 @@ describe("POST /api/webhooks/war-room/expenses", () => {
     expect(data.months).toEqual({ from: "2026-01", through: "2026-02" });
     expect(state.replaced?.months).toEqual(["2026-01", "2026-02", "2026-03"]);
     expect(state.replaced?.rows.find((r) => r.month === "2026-01" && r.category === "marketing")?.amount).toBe(30000.1);
-    expect(state.replaced?.rows.some((r) => r.category === "charity")).toBe(true);
+    // Charitable contributions are left off the dashboard.
+    expect(state.replaced?.rows.some((r) => r.category === "charity")).toBe(false);
     expect(state.successes).toEqual([state.replaced?.rows.length]);
     expect(state.errors).toEqual([]);
     // The same report's income is kept for realized profit.

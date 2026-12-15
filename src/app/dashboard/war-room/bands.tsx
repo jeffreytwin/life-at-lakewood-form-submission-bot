@@ -502,7 +502,8 @@ export function ExpensesBand({
           </div>
           <p className="wr-status-foot">
             From QuickBooks, by account. Payroll is leadership pay, which QuickBooks books as contractor payments
-            and, for Lynn, as a monthly draw. Taxes and distributions to the leadership team are left off.
+            and, for Lynn, as a monthly draw. Taxes, charitable contributions and distributions to the leadership
+            team are left off.
             {compared && partMonth && " The month in progress is held against a full one, so it reads low until the month ends."}
           </p>
         </>
