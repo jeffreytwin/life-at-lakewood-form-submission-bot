@@ -14,15 +14,20 @@
  * name, its Lead Source filter), so the Zap can send any of the ten, alone or
  * together, and each lands in its place.
  *
+ * The same ten again grouped by calendar day ("Site Joins by Day - <site>",
+ * "Hand Raises by Day - <site>"), for the homepage's Today and other date
+ * ranges, are read the same way; a day group's value is "2026-12-14". Which
+ * kind a report is goes by its date grouping, Month or Day, not its name.
+ *
  * Shapes this assumes and has not yet been checked against the real
  * responses: aggregates in the order of reportMetadata.aggregates, each
  * { label: "1,163", value: 1163 }; a month group's value "2026-01-01";
  * group keys "0", "0_1" (a group inside another), as in the booked report.
  *
- * A changed report has to fail loudly: no month grouping, a grouping by
- * week or quarter, no record count, a site or number it can't tell, and the
- * result is an error and no months, so the homepage keeps its last good
- * numbers rather than taking zeros.
+ * A changed report has to fail loudly: no month or day grouping, a grouping
+ * by week or quarter, no record count, a site or number it can't tell, and
+ * the result is an error and no months or days, so the homepage keeps its
+ * last good numbers rather than taking zeros.
  */
 
 import { asRecord, norm, unwrapReport } from "@/lib/reviews/parse-closings-report";
@@ -46,12 +51,27 @@ export const METRIC_LABELS: Record<Metric, string> = {
   hand_raises: "Positive Hand Raises",
 };
 
-/** The report's feed in wr_syncs: "site_joins:Life At Lakewood". */
+/** The monthly report's feed in wr_syncs: "site_joins:Life At Lakewood". */
 export const feedKey = (metric: Metric, site: Site) => `${metric}:${site}`;
+
+/**
+ * The daily report's feed in wr_syncs, apart from the monthly one's:
+ * "site_joins_days:Life At Lakewood".
+ */
+export const dayFeedKey = (metric: Metric, site: Site) => `${metric}_days:${site}`;
+
+/** How a report groups its dates: by calendar month or by calendar day. */
+export type Granularity = "month" | "day";
 
 export interface MonthCount {
   /** "2026-03" */
   month: string;
+  count: number;
+}
+
+export interface DayCount {
+  /** "2026-12-14" */
+  day: string;
   count: number;
 }
 
@@ -60,17 +80,28 @@ export interface ParsedMetricReport {
   metric: Metric | null;
   /** Null when the report doesn't say which site it is for. */
   site: Site | null;
-  /** The months the report has a group for, sorted. */
+  /** Month or day, from the report's date grouping; null when it can't be used. */
+  granularity: Granularity | null;
+  /** A month report's months that have a group, sorted; empty for a day report. */
   months: MonthCount[];
   /**
-   * Every month from the report's first group to its last, sorted. A month
-   * stored inside this span and not in the report has no records any more.
-   * Empty when the report has no groups.
+   * Every month from a month report's first group to its last, sorted. A
+   * month stored inside this span and not in the report has no records any
+   * more. Empty when the report has no groups, and for a day report.
    */
   window: string[];
+  /** A day report's days that have a group, sorted; empty for a month report. */
+  days: DayCount[];
+  /**
+   * A day report's first and last day ("2026-12-01", "2026-12-14"): as with
+   * a month report's window, a day stored inside it and not in the report
+   * has no records any more. Null when it has no groups, and for a month
+   * report.
+   */
+  dayWindow: { from: string; to: string } | null;
   /** Things worth knowing that didn't stop the report being read. */
   problems: string[];
-  /** Why the report can't be used; months and window are empty when set. */
+  /** Why the report can't be used; months, window and days are empty when set. */
   error: string | null;
   /** The report's name, to say which one a result is about. */
   reportName: string | null;
@@ -97,6 +128,24 @@ function metricFromName(name: string): Metric | null {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * "2026-12-14" from a day group: its value ("2026-12-14"), else a label
+ * like "12/14/2026". Null for Salesforce's "-" group of leads with no date,
+ * or anything that isn't a real day.
+ */
+export function dayOf(value: unknown, label: unknown): string | null {
+  let y: number, m: number, d: number;
+  const iso = typeof value === "string" ? value.trim().match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
+  const us = typeof label === "string" ? label.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) : null;
+  if (iso) [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else if (us) [y, m, d] = [Number(us[3]), Number(us[1]), Number(us[2])];
+  else return null;
+  // February 30th and the like are refused, not rolled on into March.
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
 
 /** "2025-11", "2025-12", "2026-01" for "2025-11" to "2026-01". */
 export function monthsBetween(first: string, last: string): string[] {
@@ -137,8 +186,11 @@ export function parseMetricReport(input: unknown): ParsedMetricReport {
   ): ParsedMetricReport => ({
     metric: null,
     site: null,
+    granularity: null,
     months: [],
     window: [],
+    days: [],
+    dayWindow: null,
     problems: [],
     reportName: null,
     ...fields,
@@ -232,25 +284,35 @@ export function parseMetricReport(input: unknown): ParsedMetricReport {
     });
   }
 
-  // The month grouping: the field this number groups by, else the one
+  // The date grouping: the field this number groups by, else the one
   // grouping by a date.
-  let monthDepth = groupNames.findIndex((g) => MONTH_FIELD[metric].test(g));
-  if (monthDepth === -1) {
-    monthDepth = groupingsDown.findIndex((g) => {
+  let dateDepth = groupNames.findIndex((g) => MONTH_FIELD[metric].test(g));
+  if (dateDepth === -1) {
+    dateDepth = groupingsDown.findIndex((g) => {
       const granularity = asRecord(g)?.dateGranularity;
       return typeof granularity === "string" && granularity.toLowerCase() !== "none";
     });
   }
   const dateName = metric === "site_joins" ? "Date of Site Join" : "Date of Positive Response";
-  if (monthDepth === -1) {
-    return result({ ...known, problems, error: `${who} isn't grouped down by ${dateName}: group it by calendar month` });
-  }
-  const granularity = asRecord(groupingsDown[monthDepth])?.dateGranularity;
-  if (typeof granularity !== "string" || granularity.toLowerCase() !== "month") {
+  if (dateDepth === -1) {
     return result({
       ...known,
       problems,
-      error: `${who} groups ${dateName} by ${typeof granularity === "string" ? granularity : "no date period"}: group it by calendar month`,
+      error: `${who} isn't grouped down by ${dateName}: group it by calendar month or day`,
+    });
+  }
+  const period = asRecord(groupingsDown[dateDepth])?.dateGranularity;
+  const granularity: Granularity | null =
+    typeof period === "string" && period.toLowerCase() === "month"
+      ? "month"
+      : typeof period === "string" && period.toLowerCase() === "day"
+        ? "day"
+        : null;
+  if (!granularity) {
+    return result({
+      ...known,
+      problems,
+      error: `${who} groups ${dateName} by ${typeof period === "string" ? period : "no date period"}: group it by calendar month or day`,
     });
   }
 
@@ -261,9 +323,9 @@ export function parseMetricReport(input: unknown): ParsedMetricReport {
     return result({ ...known, problems, error: `${who} doesn't show the Record Count: add it back as a summary` });
   }
 
-  // Every group at the month's depth, by its key ("0", or "1_3" for the
+  // Every group at the date's depth, by its key ("0", or "1_3" for the
   // fourth group inside the second).
-  const atMonthDepth: { key: string; group: Record<string, unknown> }[] = [];
+  const atDateDepth: { key: string; group: Record<string, unknown> }[] = [];
   const walk = (level: unknown, path: string[]) => {
     if (!Array.isArray(level)) return;
     level.forEach((g, i) => {
@@ -271,16 +333,16 @@ export function parseMetricReport(input: unknown): ParsedMetricReport {
       if (!group) return;
       const key = typeof group.key === "string" ? group.key : [...path, String(i)].join("_");
       const depth = key.split("_").length - 1;
-      if (depth === monthDepth) atMonthDepth.push({ key, group });
-      else if (depth < monthDepth) walk(group.groupings, key.split("_"));
+      if (depth === dateDepth) atDateDepth.push({ key, group });
+      else if (depth < dateDepth) walk(group.groupings, key.split("_"));
     });
   };
   walk(asRecord(report.groupingsDown)?.groupings, []);
 
   const factMap = asRecord(report.factMap) ?? {};
-  const byMonth = new Map<string, number>();
-  let noMonth = 0;
-  for (const { key, group } of atMonthDepth) {
+  const byDate = new Map<string, number>();
+  let undated = 0;
+  for (const { key, group } of atDateDepth) {
     const aggregates = asRecord(factMap[`${key}!T`])?.aggregates;
     const count = Array.isArray(aggregates) ? countOf(aggregates[countAt]) : null;
     if (count === null || count < 0 || !Number.isInteger(count)) {
@@ -290,31 +352,35 @@ export function parseMetricReport(input: unknown): ParsedMetricReport {
         error: `${who} has no record count for its group "${String(group.label ?? key)}"`,
       });
     }
-    const month = monthOf(group.value, group.label);
-    if (!month) {
-      // Leads with no date (Salesforce's "-" group) belong to no month.
-      noMonth += count;
+    const date = granularity === "month" ? monthOf(group.value, group.label) : dayOf(group.value, group.label);
+    if (!date) {
+      // Leads with no date (Salesforce's "-" group) belong to no month or day.
+      undated += count;
       continue;
     }
-    // Grouped by something else first, a month can come up more than once.
-    byMonth.set(month, (byMonth.get(month) ?? 0) + count);
+    // Grouped by something else first, a month or day can come up more than once.
+    byDate.set(date, (byDate.get(date) ?? 0) + count);
   }
-  if (noMonth > 0) problems.push(`${plural(noMonth, "lead")} with no ${dateName} left out`);
+  if (undated > 0) problems.push(`${plural(undated, "lead")} with no ${dateName} left out`);
 
-  const months = [...byMonth.entries()]
-    .map(([month, count]) => ({ month, count }))
-    .sort((a, b) => a.month.localeCompare(b.month));
+  const counted = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 
-  // The grand total should be the months and the undated added up.
+  // The grand total should be the months (or days) and the undated added up.
   const grand = asRecord(factMap["T!T"])?.aggregates;
   const grandCount = Array.isArray(grand) ? countOf(grand[countAt]) : null;
-  const sum = months.reduce((n, m) => n + m.count, 0) + noMonth;
+  const sum = counted.reduce((n, [, count]) => n + count, 0) + undated;
   if (grandCount !== null && grandCount !== sum) {
-    problems.push(`The report's grand total is ${grandCount}, its months add up to ${sum}`);
+    problems.push(`The report's grand total is ${grandCount}, its ${granularity}s add up to ${sum}`);
   }
 
+  if (granularity === "day") {
+    const days = counted.map(([day, count]) => ({ day, count }));
+    const dayWindow = days.length > 0 ? { from: days[0].day, to: days[days.length - 1].day } : null;
+    return result({ ...known, granularity, days, dayWindow, problems, error: null });
+  }
+  const months = counted.map(([month, count]) => ({ month, count }));
   const window = months.length > 0 ? monthsBetween(months[0].month, months[months.length - 1].month) : [];
-  return { metric, site, months, window, problems, error: null, reportName };
+  return result({ ...known, granularity, months, window, problems, error: null });
 }
 
 /** One report from a send, or why an item of the send isn't one. */

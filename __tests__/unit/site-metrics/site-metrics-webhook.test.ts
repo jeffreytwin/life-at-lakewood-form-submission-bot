@@ -2,10 +2,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// What the stores were asked to do, and how many months they say are held.
+// What the stores were asked to do, and how many months (and days) they say are held.
 const state = vi.hoisted(() => ({
   held: 0,
+  heldDays: 0,
   replaced: [] as { metric: string; site: string; window: string[]; months: string[] }[],
+  replacedDays: [] as {
+    metric: string;
+    site: string;
+    dayWindow: { from: string; to: string } | null;
+    days: string[];
+  }[],
   successes: [] as { feed: string; n: number }[],
   errors: [] as { feed: string; message: string }[],
   failSave: false,
@@ -13,7 +20,16 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/lib/site-metrics/store", () => ({
   feedKey: (metric: string, site: string) => `${metric}:${site}`,
+  dayFeedKey: (metric: string, site: string) => `${metric}_days:${site}`,
   countStoredMonths: vi.fn(async () => state.held),
+  countStoredDays: vi.fn(async () => state.heldDays),
+  replaceDays: vi.fn(
+    async (metric: string, site: string, dayWindow: { from: string; to: string } | null, days: { day: string }[]) => {
+      if (state.failSave) throw new Error("database is down");
+      state.replacedDays.push({ metric, site, dayWindow, days: days.map((d) => d.day) });
+      return { removed: 0 };
+    },
+  ),
   replaceMonths: vi.fn(async (metric: string, site: string, window: string[], months: { month: string }[]) => {
     if (state.failSave) throw new Error("database is down");
     state.replaced.push({ metric, site, window, months: months.map((m) => m.month) });
@@ -38,6 +54,8 @@ const fixture = (name: string) =>
   JSON.parse(readFileSync(path.resolve(__dirname, `../../fixtures/site-metrics/${name}`), "utf8"));
 const joins = () => fixture("site-joins-report.json");
 const raises = () => fixture("hand-raises-report.json");
+const joinsByDay = () => fixture("site-joins-by-day-report.json");
+const raisesByDay = () => fixture("hand-raises-by-day-report.json");
 
 function emptyRaises() {
   const r = raises();
@@ -59,7 +77,7 @@ function send(body: unknown) {
 
 beforeEach(() => {
   process.env.ZAPIER_UPCOMING_CLOSINGS_WEBHOOK_SECRET = ` ${SECRET} `;
-  Object.assign(state, { held: 0, replaced: [], successes: [], errors: [], failSave: false });
+  Object.assign(state, { held: 0, heldDays: 0, replaced: [], replacedDays: [], successes: [], errors: [], failSave: false });
 });
 
 describe("POST /api/webhooks/site-metrics", () => {
@@ -77,13 +95,16 @@ describe("POST /api/webhooks/site-metrics", () => {
     const res = await send({ webhook_secret: SECRET, report: joins() });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      results: [{ metric: "site_joins", site: "Life At Lakewood", months: 4, total: 1050, error: null }],
+      results: [
+        { metric: "site_joins", site: "Life At Lakewood", granularity: "month", months: 4, days: 0, total: 1050, error: null },
+      ],
     });
     expect(state.replaced).toHaveLength(1);
     expect(state.replaced[0].window).toHaveLength(14);
     expect(state.replaced[0].months).toEqual(["2025-11", "2026-01", "2026-11", "2026-12"]);
     expect(state.successes).toEqual([{ feed: "site_joins:Life At Lakewood", n: 4 }]);
     expect(state.errors).toEqual([]);
+    expect(state.replacedDays).toEqual([]);
   });
 
   it("takes a list of reports, as JSON or as text", async () => {
@@ -123,8 +144,15 @@ describe("POST /api/webhooks/site-metrics", () => {
     const res = await send({ webhook_secret: SECRET, reports: [weekly, joins()] });
     expect(res.status).toBe(200);
     const { results } = await res.json();
-    expect(results[0]).toMatchObject({ metric: "hand_raises", site: "Life At Parrish", months: 0, total: 0 });
-    expect(results[0].error).toMatch(/by Week: group it by calendar month/);
+    expect(results[0]).toMatchObject({
+      metric: "hand_raises",
+      site: "Life At Parrish",
+      granularity: null,
+      months: 0,
+      days: 0,
+      total: 0,
+    });
+    expect(results[0].error).toMatch(/by Week: group it by calendar month or day/);
     expect(results[1].error).toBeNull();
     expect(state.errors).toEqual([{ feed: "hand_raises:Life At Parrish", message: results[0].error }]);
     expect(state.replaced.map((r) => r.site)).toEqual(["Life At Lakewood"]);
@@ -134,7 +162,15 @@ describe("POST /api/webhooks/site-metrics", () => {
     const res = await send({ webhook_secret: SECRET, reports: [{ hello: "there" }] });
     expect(res.status).toBe(422);
     expect((await res.json()).results).toEqual([
-      { metric: null, site: null, months: 0, total: 0, error: "Something was sent with no Salesforce report in it" },
+      {
+        metric: null,
+        site: null,
+        granularity: null,
+        months: 0,
+        days: 0,
+        total: 0,
+        error: "Something was sent with no Salesforce report in it",
+      },
     ]);
   });
 
@@ -160,5 +196,81 @@ describe("POST /api/webhooks/site-metrics", () => {
     const res = await send({ webhook_secret: SECRET, report: joins() });
     expect(res.status).toBe(422);
     expect(state.errors).toEqual([{ feed: "site_joins:Life At Lakewood", message: "Saving the report failed: database is down" }]);
+  });
+
+  describe("a report grouped by day", () => {
+    it("is stored day by day under its own feed, the months untouched", async () => {
+      const res = await send({ webhook_secret: SECRET, report: joinsByDay() });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        results: [
+          { metric: "site_joins", site: "Life At Lakewood", granularity: "day", months: 0, days: 4, total: 14, error: null },
+        ],
+      });
+      expect(state.replacedDays).toEqual([
+        {
+          metric: "site_joins",
+          site: "Life At Lakewood",
+          dayWindow: { from: "2026-11-30", to: "2026-12-14" },
+          days: ["2026-11-30", "2026-12-01", "2026-12-13", "2026-12-14"],
+        },
+      ]);
+      expect(state.replaced).toEqual([]);
+      expect(state.successes).toEqual([{ feed: "site_joins_days:Life At Lakewood", n: 4 }]);
+    });
+
+    it("goes alongside the monthly reports in one send", async () => {
+      const res = await send({ webhook_secret: SECRET, reports: [joins(), raisesByDay()] });
+      expect(res.status).toBe(200);
+      const { results } = await res.json();
+      expect(results.map((r: { granularity: string }) => r.granularity)).toEqual(["month", "day"]);
+      expect(state.successes.map((s) => s.feed)).toEqual(["site_joins:Life At Lakewood", "hand_raises_days:Life At Parrish"]);
+    });
+
+    it("won't let an empty report wipe a site's days", async () => {
+      // Months held don't count: it's the days that would be lost.
+      state.held = 12;
+      state.heldDays = 40;
+      const r = raisesByDay();
+      r.groupingsDown.groupings = [];
+      r.groupingsAcross.groupings = [];
+      r.factMap = { "T!T": { aggregates: [{ label: "0", value: 0 }] } };
+      const res = await send({ webhook_secret: SECRET, report: r });
+      expect(res.status).toBe(422);
+      expect(state.replacedDays).toEqual([]);
+      expect(state.errors).toEqual([
+        { feed: "hand_raises_days:Life At Parrish", message: "The report has no days, but 40 are held for Life At Parrish; kept them" },
+      ]);
+    });
+
+    it("takes an empty report for a site with no days held yet", async () => {
+      state.held = 12;
+      const r = raisesByDay();
+      r.groupingsDown.groupings = [];
+      r.factMap = { "T!T": { aggregates: [{ label: "0", value: 0 }] } };
+      const res = await send({ webhook_secret: SECRET, report: r });
+      expect(res.status).toBe(200);
+      expect(state.replacedDays).toEqual([{ metric: "hand_raises", site: "Life At Parrish", dayWindow: null, days: [] }]);
+      expect(state.successes).toEqual([{ feed: "hand_raises_days:Life At Parrish", n: 0 }]);
+    });
+
+    it("keeps a refused daily report's error on the daily feed", async () => {
+      const r = joinsByDay();
+      r.reportMetadata.groupingsDown[0].dateGranularity = "Week";
+      const res = await send({ webhook_secret: SECRET, report: r });
+      expect(res.status).toBe(422);
+      expect(state.errors).toEqual([
+        { feed: "site_joins_days:Life At Lakewood", message: expect.stringMatching(/by Week/) },
+      ]);
+    });
+
+    it("notes a failed save for the daily feed", async () => {
+      state.failSave = true;
+      const res = await send({ webhook_secret: SECRET, report: joinsByDay() });
+      expect(res.status).toBe(422);
+      expect(state.errors).toEqual([
+        { feed: "site_joins_days:Life At Lakewood", message: "Saving the report failed: database is down" },
+      ]);
+    });
   });
 });
