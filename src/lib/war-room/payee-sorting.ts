@@ -22,13 +22,13 @@ const PAYEE_RULES: { to: ExpenseCategory; payee: RegExp }[] = [
   { to: "marketing", payee: /\b(google|adwords|microsoft|bing|facebook|facebk|meta|instagram)\b/i },
   {
     to: "software",
-    payee: /active\s*campaign|salesforce|\bwix\b|zapier|adobe|canva|mailchimp|hubspot|semrush|openai|anthropic|twilio|callrail|godaddy|dropbox|zoom|slack|calendly|docusign|norton/i,
+    payee: /active\s*campaign|salesforce|\bwix\b|zapier|adobe|canva|mailchimp|hubspot|semrush|openai|anthropic|twilio|callrail|godaddy|dropbox|zoom|slack|calendly|docusign|norton|shutterstock|github|foursquare/i,
   },
   { to: "recruitment", payee: /linkedin|indeed|ziprecruiter/i },
   // Meals sit with travel on the War Room.
   {
     to: "travel",
-    payee: /osteria|bistro|grill|caf[eé]|coffee|restaurant|pizz|kitchen|steak|sushi|taco|burger|diner|bakery|brew|tavern|cantina|eatery|doordash|uber\s*eats|grubhub/i,
+    payee: /osteria|bistro|grill|caf[eé]|coffee|restaurant|pizz|kitchen|steak|sushi|taco|burger|diner|bakery|brew|tavern|cantina|eatery|doordash|uber\s*eats|grubhub|starbucks|bagel|fish\s*camp/i,
   },
 ];
 

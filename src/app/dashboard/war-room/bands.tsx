@@ -47,6 +47,68 @@ const asOf = (iso: string) =>
     minute: "2-digit",
   });
 
+// ============================================================
+// SORTING A TABLE BY A COLUMN
+// ============================================================
+
+type SortDir = "asc" | "desc";
+interface Sort<K extends string> {
+  key: K;
+  dir: SortDir;
+}
+
+/** A column heading sorts by it; again turns it round; a third time goes back to the table's own order. */
+function useSort<K extends string>() {
+  const [sort, setSort] = useState<Sort<K> | null>(null);
+  const toggle = (key: K, first: SortDir) =>
+    setSort((s) => (s?.key !== key ? { key, dir: first } : s.dir === first ? { key, dir: first === "asc" ? "desc" : "asc" } : null));
+  return [sort, toggle] as const;
+}
+
+/** `rows` in the order picked; a row with nothing in that column (null) goes last either way. */
+function inOrder<T, K extends string>(rows: T[], sort: Sort<K> | null, value: (row: T, key: K) => number | string | null): T[] {
+  if (!sort) return rows;
+  return [...rows].sort((a, b) => {
+    const x = value(a, sort.key);
+    const y = value(b, sort.key);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    const c = typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y)) : x - y;
+    return sort.dir === "asc" ? c : -c;
+  });
+}
+
+function SortTh<K extends string>({
+  k,
+  sort,
+  onSort,
+  first = "desc",
+  text = false,
+  title,
+  children,
+}: {
+  k: K;
+  sort: Sort<K> | null;
+  onSort: (key: K, first: SortDir) => void;
+  /** Which way the first click sorts: biggest first, or for a cost or a time, smallest first */
+  first?: SortDir;
+  /** A column of names: left-aligned */
+  text?: boolean;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  const on = sort?.key === k;
+  return (
+    <th style={text ? undefined : NUM} title={title} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" className={`wr-sort${on ? " wr-sort-on" : ""}`} onClick={() => onSort(k, first)}>
+        {children}
+        <span className="wr-sort-mark" aria-hidden="true">
+          {on ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 /** A site's color across the hub, by its domain (as the Overview's site cards do it). */
 const siteColor = (name: string) => siteColors(`${name.toLowerCase().replace(/[^a-z]/g, "")}.com`)?.solid ?? null;
 
@@ -70,6 +132,22 @@ function axisTop(n: number): number {
   return 10 * step;
 }
 
+/** "Booked profit +$40K" in green, "Booked loss −$12K" in red: the words and the sign say it as well as the color. */
+function Result({ label, amount }: { label: string; amount: number }) {
+  const tone = amount > 0 ? "wr-good" : amount < 0 ? "wr-bad" : "";
+  return (
+    <div className="wr-chart-tip-row">
+      <span>
+        {label} {amount < 0 ? "loss" : "profit"}
+      </span>
+      <b className={tone}>
+        {amount > 0 ? "+" : ""}
+        {money(amount)}
+      </b>
+    </div>
+  );
+}
+
 export function MoneyChart({ months }: { months: MonthMetrics[] }) {
   const [hover, setHover] = useState<string | null>(null);
   const hasReceived = months.some((m) => m.realizedIncome !== undefined);
@@ -80,6 +158,8 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
       booked: m.postSplit,
       received: m.realizedIncome ?? 0,
       spent,
+      adSpend: m.adSpend,
+      other: m.otherExpenses,
       estimated: Math.min(spent, Math.max(0, m.projectedExpenses ?? 0)),
     };
   });
@@ -87,7 +167,6 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
   const series = SERIES.filter((s) => s.key !== "received" || hasReceived);
   const top = axisTop(Math.max(...data.flatMap((d) => [d.booked, d.received, d.spent])));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * top);
-  const shown = data.find((d) => d.month === hover) ?? null;
   const anyEstimate = data.some((d) => d.estimated > 0);
   const height = 170;
 
@@ -108,12 +187,7 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
             </span>
           )}
         </div>
-        {/* What the bars under the pointer stand for, in the page's own text color. */}
-        <div className="wr-chart-readout" aria-live="polite">
-          {shown
-            ? `${monthLabel(shown.month)}: booked ${money(shown.booked)}${hasReceived ? `, received ${money(shown.received)}` : ""}, spent ${money(shown.spent)}${shown.estimated > 0 ? ` (${money(shown.estimated)} estimated)` : ""}`
-            : "Point at a month for its numbers"}
-        </div>
+        <div>Point at a month for its numbers</div>
       </div>
       <div className="wr-chart-plot" style={{ height }}>
         {ticks.map((t) => (
@@ -122,7 +196,7 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
           </div>
         ))}
         <div className="wr-chart-months">
-          {data.map((d) => (
+          {data.map((d, i) => (
             <div
               key={d.month}
               className={`wr-chart-month${hover === d.month ? " wr-chart-month-on" : ""}`}
@@ -148,6 +222,39 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
                 })}
               </div>
               <span className="wr-chart-label">{monthLabel(d.month).slice(0, 3)}</span>
+              {hover === d.month && (
+                // Beside the month, on whichever side has the room.
+                <div className={`wr-chart-tip ${i < data.length / 2 ? "wr-chart-tip-after" : "wr-chart-tip-before"}`} role="tooltip">
+                  <div className="wr-chart-tip-title">{monthLabel(d.month)}</div>
+                  {series.map((s) => (
+                    <div key={s.key} className="wr-chart-tip-row">
+                      <span>
+                        <i style={{ background: s.color }} aria-hidden="true" />
+                        {s.label}
+                      </span>
+                      <b>{money(d[s.key])}</b>
+                    </div>
+                  ))}
+                  <div className="wr-chart-tip-row wr-chart-tip-sub">
+                    <span>Ad spend</span>
+                    <b>{money(d.adSpend)}</b>
+                  </div>
+                  <div className="wr-chart-tip-row wr-chart-tip-sub">
+                    <span>Other expenses</span>
+                    <b>{money(d.other)}</b>
+                  </div>
+                  {d.estimated > 0 && (
+                    <div className="wr-chart-tip-row wr-chart-tip-sub">
+                      <span>Of which estimated</span>
+                      <b>{money(d.estimated)}</b>
+                    </div>
+                  )}
+                  <div className="wr-chart-tip-result">
+                    <Result label="Booked" amount={d.booked - d.spent} />
+                    {hasReceived && <Result label="Realized" amount={d.received - d.spent} />}
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -202,6 +309,9 @@ export function SitesBand({
   loading: boolean;
 }) {
   const { sites, total } = useMemo(() => sumSites(rows ?? [], months, order), [rows, months, order]);
+  type SiteKey = "site" | "adSpend" | "joins" | "costPerJoin" | "handRaises" | "costPerHandRaise" | "contracts" | "postSplit" | "roas";
+  const [sort, onSort] = useSort<SiteKey>();
+  const listed = inOrder(sites, sort, (s, key) => s[key]);
   const line = (s: SiteTotals, isTotal = false) => {
     const color = isTotal || s.site === OTHER_SOURCES ? null : siteColor(s.site);
     return (
@@ -251,29 +361,37 @@ export function SitesBand({
             <table>
               <thead>
                 <tr>
-                  <th>Site</th>
-                  <th style={NUM} title="Google, Meta and Microsoft ads together">
+                  <SortTh k="site" sort={sort} onSort={onSort} first="asc" text>
+                    Site
+                  </SortTh>
+                  <SortTh k="adSpend" sort={sort} onSort={onSort} title="Google, Meta and Microsoft ads together">
                     Ad Spend
-                  </th>
-                  <th style={NUM} title="New members: each person counted once, on the day they first joined">
+                  </SortTh>
+                  <SortTh k="joins" sort={sort} onSort={onSort} title="New members: each person counted once, on the day they first joined">
                     Site Joins
-                  </th>
-                  <th style={NUM}>Cost / Join</th>
-                  <th style={NUM} title="Positive hand raises">
+                  </SortTh>
+                  <SortTh k="costPerJoin" sort={sort} onSort={onSort} first="asc">
+                    Cost / Join
+                  </SortTh>
+                  <SortTh k="handRaises" sort={sort} onSort={onSort} title="Positive hand raises">
                     Hand Raises
-                  </th>
-                  <th style={NUM}>Cost / Hand Raise</th>
-                  <th style={NUM} title="Contracts booked from the site">
+                  </SortTh>
+                  <SortTh k="costPerHandRaise" sort={sort} onSort={onSort} first="asc">
+                    Cost / Hand Raise
+                  </SortTh>
+                  <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked from the site">
                     Contracts
-                  </th>
-                  <th style={NUM}>Post-Split</th>
-                  <th style={NUM} title="Pre-split revenue ÷ ad spend">
+                  </SortTh>
+                  <SortTh k="postSplit" sort={sort} onSort={onSort}>
+                    Post-Split
+                  </SortTh>
+                  <SortTh k="roas" sort={sort} onSort={onSort} title="Pre-split revenue ÷ ad spend">
                     ROAS
-                  </th>
+                  </SortTh>
                 </tr>
               </thead>
               <tbody>
-                {sites.map((s) => line(s))}
+                {listed.map((s) => line(s))}
                 {line(total, true)}
               </tbody>
             </table>
@@ -357,6 +475,11 @@ export function PeopleBand({
       response: times.get(personKey(p.name)) ?? null,
     }));
   }, [rows, months, handRaises, responses]);
+  type PersonKey = "name" | "contracts" | "postSplit" | "handRaises" | "response";
+  const [sort, onSort] = useSort<PersonKey>();
+  const listed = inOrder(people, sort, (p, key) =>
+    key === "response" ? (p.response && p.response.responseCount > 0 ? p.response.avgMinutes : null) : p[key],
+  );
 
   return (
     <section className="card wr-card">
@@ -377,21 +500,25 @@ export function PeopleBand({
             <table>
               <thead>
                 <tr>
-                  <th>Salesperson</th>
-                  <th style={NUM} title="Contracts booked in the period">
+                  <SortTh k="name" sort={sort} onSort={onSort} first="asc" text>
+                    Salesperson
+                  </SortTh>
+                  <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked in the period">
                     Contracts
-                  </th>
-                  <th style={NUM}>Post-Split</th>
-                  <th style={NUM} title="Hand raises received this month, from Salesforce">
+                  </SortTh>
+                  <SortTh k="postSplit" sort={sort} onSort={onSort}>
+                    Post-Split
+                  </SortTh>
+                  <SortTh k="handRaises" sort={sort} onSort={onSort} title="Hand raises received this month, from Salesforce">
                     Hand Raises
-                  </th>
-                  <th style={NUM} title="Average time to accept a form submission, last 30 days">
+                  </SortTh>
+                  <SortTh k="response" sort={sort} onSort={onSort} first="asc" title="Average time to accept a form submission, last 30 days">
                     Response
-                  </th>
+                  </SortTh>
                 </tr>
               </thead>
               <tbody>
-                {people.map((p) => (
+                {listed.map((p) => (
                   <tr key={p.name}>
                     <td>{p.name}</td>
                     <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
@@ -448,6 +575,17 @@ export function ExpensesBand({
   const before = totals.every((t) => t.previous === null) ? null : totals.reduce((s, t) => s + (t.previous ?? 0), 0);
   const compared = before !== null;
   const beforeLabel = previous.length === 0 ? "" : previous.length === 1 ? monthLabel(previous[0]) : "The quarter before";
+  type ExpenseKey = "category" | "amount" | "previous" | "change";
+  const [sort, onSort] = useSort<ExpenseKey>();
+  const listed = inOrder(totals, sort, (t, key) =>
+    key === "category"
+      ? EXPENSE_LABELS[t.category]
+      : key === "change"
+        ? t.previous === null || t.previous === 0
+          ? null
+          : (t.amount - t.previous) / Math.abs(t.previous)
+        : t[key],
+  );
   const change = (now: number, then: number | null) => {
     if (then === null) return "—";
     if (then === 0) return now === 0 ? "—" : "new";
@@ -473,15 +611,27 @@ export function ExpensesBand({
             <table>
               <thead>
                 <tr>
-                  <th>Category</th>
+                  <SortTh k="category" sort={sort} onSort={onSort} first="asc" text>
+                    Category
+                  </SortTh>
                   <th style={{ width: "30%" }} aria-hidden="true" />
-                  <th style={NUM}>Spent</th>
-                  {compared && <th style={NUM}>{beforeLabel}</th>}
-                  {compared && <th style={NUM}>Change</th>}
+                  <SortTh k="amount" sort={sort} onSort={onSort}>
+                    Spent
+                  </SortTh>
+                  {compared && (
+                    <SortTh k="previous" sort={sort} onSort={onSort}>
+                      {beforeLabel}
+                    </SortTh>
+                  )}
+                  {compared && (
+                    <SortTh k="change" sort={sort} onSort={onSort}>
+                      Change
+                    </SortTh>
+                  )}
                 </tr>
               </thead>
               <tbody>
-                {totals.map((t) => (
+                {listed.map((t) => (
                   <tr key={t.category}>
                     <td style={{ whiteSpace: "nowrap" }}>
                       {EXPENSE_LABELS[t.category]}
