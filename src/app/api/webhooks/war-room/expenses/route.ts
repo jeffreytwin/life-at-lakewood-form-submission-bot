@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
+import { splitLeadershipPay } from "@/lib/war-room/leadership";
+import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
 import { parseQuickbooksPnl } from "@/lib/war-room/parse-quickbooks-pnl";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import {
@@ -28,8 +30,11 @@ async function noteFailure(message: string): Promise<void> {
  *
  * QuickBooks' Profit and Loss with a column per month, sent by a Zap
  * exactly as the QuickBooks API returns it (Jeff, 2026-12-15):
- * { webhook_secret, report }. `report` may be the report's JSON as text,
- * or inside the envelope Zapier's API step wraps it in. The secret is the
+ * { webhook_secret, report, detail? }. `report` may be the report's JSON
+ * as text, or inside the envelope Zapier's API step wraps it in. `detail`
+ * is the Profit and Loss Detail report for the same dates, sent the same
+ * way: with it, payments to the leadership team count as Payroll
+ * (leadership.ts). The secret is the
  * upcoming-closings Zap's, so no new one is needed.
  *
  * Each expense account is sorted into a War Room category
@@ -61,10 +66,24 @@ export async function POST(request: NextRequest) {
     const today = easternParts(new Date());
     const thisMonth = `${today.year}-${String(today.month).padStart(2, "0")}`;
     const months = parsed.months.filter((m) => m <= thisMonth);
-    const rows = parsed.expenses.filter((e) => e.month <= thisMonth);
+    const sorted = parsed.expenses.filter((e) => e.month <= thisMonth);
     const problems = [...parsed.problems];
-    const ahead = parsed.expenses.length - rows.length;
+    const ahead = parsed.expenses.length - sorted.length;
     if (ahead > 0) problems.push(`${ahead} amount${ahead === 1 ? "" : "s"} dated after this month left out until then`);
+
+    // Leadership pay moves from Contractors to Payroll, going by who each
+    // payment was to (leadership.ts). That needs the detail report: without
+    // it the expenses are stored as the summary sorts them.
+    const detail = body.detail === undefined || body.detail === null || body.detail === "" ? null : parseQuickbooksDetail(body.detail);
+    if (detail?.error) problems.push(detail.error);
+    const split = splitLeadershipPay({
+      expenses: sorted,
+      payments: detail && !detail.error ? detail.payments : null,
+      // Pay outside the expenses is added for the months QuickBooks has spending in.
+      months: [...new Set(sorted.map((e) => e.month))].sort(),
+    });
+    problems.push(...split.problems);
+    const rows = split.expenses;
 
     let refusal = parsed.error;
     if (!refusal && rows.length === 0 && months.length > 0) {
@@ -96,6 +115,8 @@ export async function POST(request: NextRequest) {
       amounts: rows.length,
       removed,
       income_months: income.length,
+      leadership_pay: { moved_to_payroll: split.moved, added_to_payroll: split.added },
+      contractor_payees: split.contractorPayees,
       months: { from: months[0] ?? null, through },
       accounts: parsed.accounts,
       problems,
