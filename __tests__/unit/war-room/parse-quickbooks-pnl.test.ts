@@ -23,8 +23,9 @@ describe("parseQuickbooksPnl", () => {
     expect(amount(parsed, "2026-01", "travel")).toBe(800);
     // Ask My Accountant, bank charges, legal, and a utilities refund.
     expect(amount(parsed, "2026-01", "misc")).toBe(985);
-    // Meals count as travel.
-    expect(amount(parsed, "2026-02", "travel")).toBe(55.96);
+    // Meals are their own line, not travel.
+    expect(amount(parsed, "2026-02", "meals")).toBe(55.96);
+    expect(amount(parsed, "2026-02", "travel")).toBeUndefined();
     expect(parsed.unmapped).toEqual([]);
     expect(parsed.problems).toEqual([]);
   });

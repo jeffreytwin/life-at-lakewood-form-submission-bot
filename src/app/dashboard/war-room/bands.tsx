@@ -148,6 +148,15 @@ function Result({ label, amount }: { label: string; amount: number }) {
   );
 }
 
+/** A month's profit in green with a plus, or its loss in red with a minus; nothing for a month with no money either way. */
+function ResultCell({ amount }: { amount: number }) {
+  return (
+    <td style={NUM} className={amount > 0 ? "wr-good" : amount < 0 ? "wr-bad" : undefined}>
+      {amount === 0 ? "—" : `${amount > 0 ? "+" : ""}${money(amount)}`}
+    </td>
+  );
+}
+
 export function MoneyChart({ months }: { months: MonthMetrics[] }) {
   const [hover, setHover] = useState<string | null>(null);
   const hasReceived = months.some((m) => m.realizedIncome !== undefined);
@@ -270,6 +279,14 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
                 {hasReceived && <th style={NUM}>Income received</th>}
                 <th style={NUM}>Spent</th>
                 {anyEstimate && <th style={NUM}>Of which estimated</th>}
+                <th style={NUM} title="Booked (post-split) less spent">
+                  Booked Profit / Loss
+                </th>
+                {hasReceived && (
+                  <th style={NUM} title="Income received less spent">
+                    Realized Profit / Loss
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -280,6 +297,8 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
                   {hasReceived && <td style={NUM}>{money(d.received)}</td>}
                   <td style={NUM}>{money(d.spent)}</td>
                   {anyEstimate && <td style={NUM}>{dash(d.estimated, money(d.estimated))}</td>}
+                  <ResultCell amount={d.booked - d.spent} />
+                  {hasReceived && <ResultCell amount={d.received - d.spent} />}
                 </tr>
               ))}
             </tbody>
@@ -385,7 +404,7 @@ export function SitesBand({
                   <SortTh k="postSplit" sort={sort} onSort={onSort}>
                     Post-Split
                   </SortTh>
-                  <SortTh k="roas" sort={sort} onSort={onSort} title="Pre-split revenue ÷ ad spend">
+                  <SortTh k="roas" sort={sort} onSort={onSort} title="Post-split revenue ÷ ad spend">
                     ROAS
                   </SortTh>
                 </tr>
@@ -398,7 +417,7 @@ export function SitesBand({
           </div>
           <p className="wr-status-foot">
             Ad spend is Google, Meta and Microsoft ads together, as each platform reports it. Site joins are new members
-            only. ROAS is pre-split revenue ÷ ad spend. A contract counts for the site its client came from.
+            only. ROAS is post-split revenue ÷ ad spend. A contract counts for the site its client came from.
           </p>
         </>
       )}
@@ -687,10 +706,12 @@ export function ExpensesBand({
             </table>
           </div>
           <p className="wr-status-foot">
-            From QuickBooks. Marketing is the ad platforms only; anything else filed under Advertising &amp;
-            Marketing is sorted by who was paid. Payroll is leadership pay, which QuickBooks books as contractor
+            From QuickBooks. Marketing is the ad platforms and yard signs; anything else filed under Advertising
+            &amp; Marketing is sorted by who was paid. Meals are food while working or travelling. Payroll is leadership pay, which QuickBooks books as contractor
             payments and, for Lynn, as a monthly draw. Distributions, taxes and charitable giving are not costs of
-            running the business, so they sit below the line and don&apos;t count toward expenses or profit.
+            running the business, so they sit below the line and don&apos;t count toward expenses or profit. A
+            recurring 2026 entry in QuickBooks that is not a real payment is left out until it is removed from the
+            books.
             {compared && partMonth && " The month in progress is held against a full one, so it reads low until the month ends."}
           </p>
         </>

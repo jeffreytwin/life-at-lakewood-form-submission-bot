@@ -24,8 +24,19 @@ describe("sortingForMarketingPayee", () => {
     expect(sortingForMarketingPayee("Active Campaign Inc").to).toBe("software");
     expect(sortingForMarketingPayee("Google Workspace").to).toBe("software");
     expect(sortingForMarketingPayee("Microsoft 365").to).toBe("software");
-    expect(sortingForMarketingPayee("Corner Bistro").to).toBe("travel");
+    expect(sortingForMarketingPayee("Corner Bistro").to).toBe("meals");
     expect(sortingForMarketingPayee("LinkedIn").to).toBe("recruitment");
+  });
+
+  it("knows the payees Jeff sorted himself", () => {
+    expect(sortingForMarketingPayee("Tickets On Sale").to).toBe("gifts");
+    expect(sortingForMarketingPayee("Crate & Barrel").to).toBe("gifts");
+    expect(sortingForMarketingPayee("Total Wine & More").to).toBe("gifts");
+    expect(sortingForMarketingPayee("CB Listing Concierge").to).toBe("real_estate");
+    expect(sortingForMarketingPayee("PIXA").to).toBe("software");
+    expect(sortingForMarketingPayee("SnapHouss").to).toBe("meals");
+    // Yard signs are marketing, though not an ad platform.
+    expect(sortingForMarketingPayee("Signs 4R Times")).toEqual({ to: "marketing", known: true });
   });
 
   it("puts a payee it doesn't know under misc, and says it didn't know", () => {
@@ -60,7 +71,7 @@ describe("sortMarketingByPayee", () => {
     const sorted = sortMarketingByPayee({ expenses, payments, months: ["2026-01", "2026-02"], skip: (p) => /stephan/i.test(p.payee) });
     expect(amount(sorted.expenses, "2026-01", "marketing")).toBe(20000);
     expect(amount(sorted.expenses, "2026-01", "software")).toBe(1000 + 9000);
-    expect(amount(sorted.expenses, "2026-01", "travel")).toBe(300);
+    expect(amount(sorted.expenses, "2026-01", "meals")).toBe(300);
     expect(amount(sorted.expenses, "2026-01", "misc")).toBe(700);
     // The payment something else deals with is left alone.
     expect(amount(sorted.expenses, "2026-02", "marketing")).toBe(20000);
@@ -69,7 +80,7 @@ describe("sortMarketingByPayee", () => {
     expect(sorted.moved).toEqual([
       { to: "software", amount: 9000 },
       { to: "misc", amount: 700 },
-      { to: "travel", amount: 300 },
+      { to: "meals", amount: 300 },
     ]);
     expect(sorted.payees[0]).toEqual({ payee: "Google Ads", total: 38000, to: "marketing", known: true });
     expect(sorted.payees.find((p) => p.payee === "Yard Sign Depot")).toEqual({ payee: "Yard Sign Depot", total: 700, to: "misc", known: false });

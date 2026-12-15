@@ -183,7 +183,8 @@ describe("booked months", () => {
     expect(t.preSplit).toBe(22000 + 10000 + 10000);
     expect(t.profit).toBe(months[0].profit + months[1].profit);
     expect(t.profitThrough).toBe("2026-02");
-    expect(t.roas).toBeCloseTo((22000 + 10000) / 3000);
+    // ROAS is on post-split: the revenue that reaches the business.
+    expect(t.roas).toBeCloseTo((months[0].postSplit + months[1].postSplit) / 3000);
     // A period wholly after the last expenses has no profit to show.
     expect(periodTotals(months.slice(5), "2026-02")).toMatchObject({ profit: null, profitThrough: null, roas: null });
     // One wholly before it is complete.
@@ -220,7 +221,7 @@ describe("periods", () => {
 
   it("works out ROAS, and none with no spend", () => {
     const t = periodTotals(monthsInPeriod(months, "last_month", NOW));
-    expect(t.roas).toBeCloseTo(t.preSplit / t.adSpend);
+    expect(t.roas).toBeCloseTo(t.postSplit / t.adSpend);
     expect(t.profitThrough).toBeNull();
     expect(periodTotals([]).roas).toBeNull();
   });

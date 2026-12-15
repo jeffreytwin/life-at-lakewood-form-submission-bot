@@ -177,7 +177,11 @@ export interface PeriodTotals {
    * whole period.
    */
   profitThrough: string | null;
-  /** preSplit ÷ adSpend over the months with expenses entered, null with no spend */
+  /**
+   * postSplit ÷ adSpend over the months with expenses entered, null with no
+   * spend. Post-split, since that is the revenue that reaches the business
+   * (Jeff, 2026-12-15: the 50/50 split isn't changing).
+   */
   roas: number | null;
   /** The part of the counted months' ad spend that is projected (projectExpenses); 0 when none */
   projectedAdSpend: number;
@@ -227,7 +231,7 @@ type MonthFigure = "contracts" | "closings" | "preSplit" | "postSplit" | "adSpen
 export function periodTotals(months: MonthMetrics[], expensesThrough?: string | null): PeriodTotals {
   const sum = (k: MonthFigure, of = months) => of.reduce((s, m) => s + m[k], 0);
   const counted = expensesThrough === undefined ? months : monthsWithExpenses(months, expensesThrough);
-  const countedPreSplit = sum("preSplit", counted);
+  const countedPostSplit = sum("postSplit", counted);
   const countedAdSpend = sum("adSpend", counted);
   const partial = counted.length < months.length;
   return {
@@ -240,7 +244,7 @@ export function periodTotals(months: MonthMetrics[], expensesThrough?: string | 
     profit: months.length > 0 && counted.length === 0 ? null : sum("profit", counted),
     profitThrough: partial && counted.length > 0 ? counted[counted.length - 1].month : null,
     // Revenue from months with no spend entered yet would flatter it.
-    roas: countedAdSpend > 0 ? countedPreSplit / countedAdSpend : null,
+    roas: countedAdSpend > 0 ? countedPostSplit / countedAdSpend : null,
     projectedAdSpend: counted.reduce((s, m) => s + (m.projectedAdSpend ?? 0), 0),
     projectedExpenses: counted.reduce((s, m) => s + (m.projectedExpenses ?? 0), 0),
     projectedMonths: counted.filter((m) => (m.projectedExpenses ?? 0) > 0).map((m) => m.month),
@@ -268,10 +272,14 @@ export const EXPENSE_CATEGORIES = [
   "contractors",
   "payroll",
   "travel",
+  // Food while working or travelling: its own line, not travel (Jeff, 2026-12-15).
+  "meals",
   "gifts",
   "charity",
   "auto",
   "recruitment",
+  // What a brokerage service charges for a listing (Jeff, 2026-12-15).
+  "real_estate",
   "misc",
 ] as const;
 
@@ -283,10 +291,12 @@ export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
   contractors: "Contractors",
   payroll: "Payroll",
   travel: "Travel",
+  meals: "Meals",
   gifts: "Closing Gifts",
   charity: "Charitable Giving",
   auto: "Auto",
   recruitment: "Recruitment",
+  real_estate: "Real Estate Services",
   misc: "Misc",
 };
 
@@ -333,7 +343,7 @@ export function lastExpenseMonth(expenses: ExpenseEntry[], year: number): string
 /**
  * The categories steady enough from month to month that a figure far below
  * usual means the books are behind, not that spending stopped. Travel,
- * gifts, charity, auto, recruitment and misc come and go, so they are
+ * meals, real estate services, gifts, charity, auto, recruitment and misc come and go, so they are
  * always taken as QuickBooks has them. So are contractors, since
  * leadership pay moved out of them to Payroll (leadership.ts): what is left
  * is occasional work, a few hundred dollars one month and thousands the
