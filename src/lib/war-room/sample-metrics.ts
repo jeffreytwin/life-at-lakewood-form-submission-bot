@@ -26,6 +26,13 @@ export interface MonthMetrics {
   otherExpenses: number;
   /** postSplit − adSpend − otherExpenses */
   profit: number;
+  /**
+   * The part of adSpend that is an estimate, because QuickBooks looks
+   * behind for the month (metrics.ts, projectExpenses). Absent when none.
+   */
+  projectedAdSpend?: number;
+  /** The part of adSpend + otherExpenses that is an estimate. Absent when none. */
+  projectedExpenses?: number;
 }
 
 // One typical full month for January through December.

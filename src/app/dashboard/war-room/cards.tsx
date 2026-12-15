@@ -11,10 +11,12 @@ import {
   addDays,
   easternDate,
   monthLabel,
+  monthRangeLabel,
   shortDate,
   type BreakdownRow,
   type ExpenseCategory,
   type ExpenseEntry,
+  type ExpenseProjection,
   type GoalMetric,
   type GoalProgress,
   type GoalTarget,
@@ -36,6 +38,9 @@ export function money(n: number): string {
   if (a >= 1_000) return `${sign}$${Math.round(a / 1_000)}K`;
   return `${sign}$${Math.round(a)}`;
 }
+
+/** $40,347: every dollar, for the expenses window. */
+const dollars = (n: number) => `${n < 0 ? "−" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
 
 const isMoney = (m: GoalMetric) => m !== "transactions";
 const fmtGoal = (m: GoalMetric, n: number) => (isMoney(m) ? money(n) : Math.round(n).toLocaleString());
@@ -152,6 +157,8 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
       : g.countedThrough === null
         ? " · No expenses entered yet"
         : ` · Expenses entered through ${monthLabel(g.countedThrough)}`;
+  // Some of those expenses are estimates while QuickBooks is behind (metrics.ts, projectExpenses).
+  const projectedNote = g.projectedExpenses ? ` · includes ${money(g.projectedExpenses)} of projected expenses` : "";
   return (
     <li className={`wr-goal wr-pace-${g.pace}`}>
       <span className="wr-goal-icon">
@@ -165,6 +172,7 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
               Goal {fmtGoal(g.metric, g.target)}
               {stretchNote}
               {expensesNote}
+              {projectedNote}
             </div>
           </div>
           <div className="wr-goal-nums">
@@ -513,20 +521,28 @@ export function StatusCard({
   const expensesSyncedAt = source.expensesSyncedAt ?? null;
   const expensesSyncError = source.expensesSyncError ?? null;
   const [editingExpenses, setEditingExpenses] = useState(false);
+  // Estimates stand in while QuickBooks is behind (metrics.ts, projectExpenses): say so wherever they count.
+  const projected = !sample && totals && totals.projectedExpenses > 0 ? totals : null;
+  const projectedMonths = projected ? monthRangeLabel(projected.projectedMonths) : "";
+  const adSpendProjected = projected !== null && projected.projectedAdSpend > 0;
+  const adSpendNote = adSpendProjected
+    ? `Includes ${money(projected.projectedAdSpend)} projected for ${projectedMonths}: QuickBooks looks behind there, so the usual monthly figure is used until it catches up`
+    : undefined;
   const tiles: { label: string; value: string; tone?: string; title?: string }[] = totals
     ? [
         { label: "Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
         { label: "Closings", value: totals.closings.toLocaleString() },
         { label: "Pre-Split", value: money(totals.preSplit), tone: "green" },
         { label: "Post-Split", value: money(totals.postSplit), tone: "green" },
-        { label: "Ad Spend", value: money(totals.adSpend), tone: "violet" },
+        { label: adSpendProjected ? "Ad Spend · est." : "Ad Spend", value: money(totals.adSpend), tone: "violet", title: adSpendNote },
         {
-          label: "ROAS",
+          label: adSpendProjected ? "ROAS · est." : "ROAS",
           value: totals.roas === null ? "—" : `${totals.roas.toFixed(1)}x`,
           tone: "green",
-          title: totals.profitThrough
-            ? `Pre-split revenue ÷ ad spend, through ${monthLabel(totals.profitThrough)} (the last month with expenses entered)`
-            : "Pre-split revenue ÷ ad spend for the period",
+          title:
+            (totals.profitThrough
+              ? `Pre-split revenue ÷ ad spend, through ${monthLabel(totals.profitThrough)} (the last month with expenses entered)`
+              : "Pre-split revenue ÷ ad spend for the period") + (adSpendProjected ? ". Part of the ad spend is projected" : ""),
         },
       ]
     : [];
@@ -569,6 +585,8 @@ export function StatusCard({
             {totals.profit === null
               ? "No expenses entered for the period yet, so no profit to show."
               : `Profit ${money(totals.profit)} for the period, after ad spend and other expenses.`}
+            {projected &&
+              ` Includes ${money(projected.projectedExpenses)} of projected expenses for ${projectedMonths}, where QuickBooks looks behind.`}
             {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
             {sample
               ? " Real numbers arrive with the Salesforce Zap."
@@ -634,6 +652,7 @@ function EditExpensesModal({
   // A month's expenses are known once it's over: last month to start with.
   const [month, setMonth] = useState(months[Math.max(0, months.length - 2)] ?? "");
   const [entries, setEntries] = useState<ExpenseEntry[] | null>(null);
+  const [projections, setProjections] = useState<ExpenseProjection[]>([]);
   const [values, setValues] = useState<Record<ExpenseCategory, string> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -644,7 +663,10 @@ function EditExpensesModal({
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
-        if (live) setEntries(data.expenses ?? []);
+        if (live) {
+          setEntries(data.expenses ?? []);
+          setProjections(data.projections ?? []);
+        }
       })
       .catch((e) => live && setError(`Couldn't load expenses: ${e instanceof Error ? e.message : String(e)}`));
     return () => {
@@ -702,6 +724,7 @@ function EditExpensesModal({
   }
 
   const total = values ? EXPENSE_CATEGORIES.reduce((s, c) => s + (num(values[c]) || 0), 0) : 0;
+  const monthProjections = projections.filter((p) => p.month === month);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -746,6 +769,16 @@ function EditExpensesModal({
               </div>
             )}
             {values && <p className="text-muted text-sm">Total {money(total)}</p>}
+            {values && monthProjections.length > 0 && (
+              <p className="text-muted text-sm">
+                QuickBooks looks behind for {monthLabel(month)}. Until it catches up, the War Room uses the usual figure
+                for{" "}
+                {monthProjections
+                  .map((p) => `${EXPENSE_LABELS[p.category]}: ${dollars(p.estimate)} instead of ${dollars(p.actual)}`)
+                  .join("; ")}
+                . The numbers above are what QuickBooks has.
+              </p>
+            )}
           </>
         )}
         {error && <div className="wr-error">{error}</div>}
