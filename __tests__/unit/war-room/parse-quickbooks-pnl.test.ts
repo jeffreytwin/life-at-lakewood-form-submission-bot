@@ -135,3 +135,25 @@ describe("parseQuickbooksPnl", () => {
     expect(amount(parsed, "2026-01", "misc")).toBe(985);
   });
 });
+
+describe("parseQuickbooksPnl income", () => {
+  it("takes QuickBooks' total income for each month that has any", () => {
+    const parsed = parseQuickbooksPnl(report());
+    expect(parsed.income).toEqual([
+      { month: "2026-01", amount: 90000 },
+      { month: "2026-02", amount: 85000 },
+    ]);
+  });
+
+  it("adds other income to it", () => {
+    const r = report();
+    r.Rows.Row.push({
+      Header: { ColData: [{ value: "Other Income" }] },
+      Rows: { Row: [{ ColData: [{ value: "Interest Earned" }, { value: "12.50" }, { value: "" }, { value: "" }, { value: "12.50" }], type: "Data" }] },
+      Summary: { ColData: [{ value: "Total Other Income" }, { value: "12.50" }, { value: "" }, { value: "" }, { value: "12.50" }] },
+      type: "Section",
+      group: "OtherIncome",
+    });
+    expect(parseQuickbooksPnl(r).income[0]).toEqual({ month: "2026-01", amount: 90012.5 });
+  });
+});

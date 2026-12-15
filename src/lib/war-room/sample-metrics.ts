@@ -27,6 +27,12 @@ export interface MonthMetrics {
   /** postSplit − adSpend − otherExpenses */
   profit: number;
   /**
+   * The income QuickBooks records for the month: money in, as against
+   * postSplit, which is booked when the contract is signed. Absent until
+   * QuickBooks' income has come through.
+   */
+  realizedIncome?: number;
+  /**
    * The part of adSpend that is an estimate, because QuickBooks looks
    * behind for the month (metrics.ts, projectExpenses). Absent when none.
    */

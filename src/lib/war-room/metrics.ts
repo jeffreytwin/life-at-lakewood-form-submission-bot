@@ -182,6 +182,17 @@ export interface PeriodTotals {
   projectedExpenses: number;
   /** The counted months with any projected expense, in order */
   projectedMonths: string[];
+  /**
+   * The income QuickBooks records over the counted months: money in. Null
+   * until QuickBooks' income has come through (and for the sample figures).
+   */
+  realizedIncome: number | null;
+  /**
+   * realizedIncome less the same expenses that profit takes off. Profit is
+   * booked: it counts a contract when it is signed. This counts the money
+   * when QuickBooks has it. Null when realizedIncome is.
+   */
+  realizedProfit: number | null;
 }
 
 /** The months a period covers, for a year in progress up to `now`. */
@@ -229,7 +240,18 @@ export function periodTotals(months: MonthMetrics[], expensesThrough?: string | 
     projectedAdSpend: counted.reduce((s, m) => s + (m.projectedAdSpend ?? 0), 0),
     projectedExpenses: counted.reduce((s, m) => s + (m.projectedExpenses ?? 0), 0),
     projectedMonths: counted.filter((m) => (m.projectedExpenses ?? 0) > 0).map((m) => m.month),
+    ...realized(counted),
   };
+}
+
+/** Money in and what is left of it after expenses, over months that all have income on record. */
+function realized(counted: MonthMetrics[]): Pick<PeriodTotals, "realizedIncome" | "realizedProfit"> {
+  if (counted.length === 0 || counted.every((m) => m.realizedIncome === undefined)) {
+    return { realizedIncome: null, realizedProfit: null };
+  }
+  const income = counted.reduce((s, m) => s + (m.realizedIncome ?? 0), 0);
+  const spent = counted.reduce((s, m) => s + m.adSpend + m.otherExpenses, 0);
+  return { realizedIncome: income, realizedProfit: income - spent };
 }
 
 // ============================================================
@@ -501,6 +523,8 @@ export function buildMonthMetrics(input: {
   expenses: ExpenseEntry[];
   /** What projectExpenses estimated, when `expenses` are its adjusted ones */
   projections?: ExpenseProjection[];
+  /** QuickBooks' income by month, once it has come through: with it, each month carries realizedIncome */
+  income?: { month: string; amount: number }[];
 }): { months: MonthMetrics[]; expensesThrough: string | null } {
   const { year, now } = input;
   const today = easternParts(now);
@@ -527,6 +551,10 @@ export function buildMonthMetrics(input: {
       adSpend,
       otherExpenses,
       profit: postSplit - adSpend - otherExpenses,
+      // A month QuickBooks has no income for, once income is coming through, had none.
+      ...(input.income && input.income.length > 0
+        ? { realizedIncome: input.income.filter((i) => i.month === key).reduce((s, i) => s + i.amount, 0) }
+        : {}),
       ...(estimated.length > 0
         ? {
             projectedAdSpend: added(estimated.filter((p) => p.category === "marketing")),

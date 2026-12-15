@@ -57,6 +57,8 @@ const ACCOUNT_SORTING: Record<string, Sorting> = {
   "closing gifts": "gifts",
 };
 
+/** The report's sections that are money in. */
+const INCOME_GROUPS = new Set(["income", "otherincome"]);
 /** The report's sections that are spending. */
 const EXPENSE_GROUPS = new Set(["expenses", "otherexpenses"]);
 /** Cost of goods sold: agent splits would sit here, and post-split revenue is already net of them. */
@@ -75,6 +77,11 @@ export interface ParsedPnl {
   months: string[];
   /** One amount per month and category, in cents-rounded dollars; zero amounts left out. */
   expenses: ExpenseEntry[];
+  /**
+   * QuickBooks' total income for each month that has any ("Total Income",
+   * and other income if there is some): the money in behind realized profit.
+   */
+  income: { month: string; amount: number }[];
   /** Every account with any amount, and where it went. */
   accounts: PnlAccount[];
   /** Accounts not in the list, counted under Misc. */
@@ -88,6 +95,7 @@ export interface ParsedPnl {
 const failed = (error: string, problems: string[] = []): ParsedPnl => ({
   months: [],
   expenses: [],
+  income: [],
   accounts: [],
   unmapped: [],
   problems,
@@ -231,6 +239,8 @@ export function parseQuickbooksPnl(input: unknown): ParsedPnl {
 
   let sections = 0;
   let cogs = 0;
+  /** QuickBooks' own income totals, by month. */
+  const income = new Map<string, number>();
   /** QuickBooks' own totals for the spending sections, by month. */
   const stated = new Map<string, number>();
   let statedSections = 0;
@@ -240,6 +250,10 @@ export function parseQuickbooksPnl(input: unknown): ParsedPnl {
     const group = text(section.group).toLowerCase() || norm(text(colData(section.Header)[0]?.value)).replace(/ /g, "");
     if (COGS_GROUPS.has(group)) {
       for (const n of amounts(colData(section.Summary)).values()) cogs += n;
+      continue;
+    }
+    if (INCOME_GROUPS.has(group)) {
+      for (const [month, n] of amounts(colData(section.Summary))) income.set(month, (income.get(month) ?? 0) + n);
       continue;
     }
     if (!EXPENSE_GROUPS.has(group)) continue;
@@ -292,6 +306,10 @@ export function parseQuickbooksPnl(input: unknown): ParsedPnl {
   return {
     months: [...monthAt.values()].sort(),
     expenses,
+    income: [...income.entries()]
+      .map(([month, n]) => ({ month, amount: cents(n) }))
+      .filter((i) => i.amount !== 0)
+      .sort((a, b) => a.month.localeCompare(b.month)),
     accounts,
     unmapped,
     problems,

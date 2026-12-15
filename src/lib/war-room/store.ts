@@ -449,3 +449,45 @@ export async function adSpendForEstimates(
     return { adSpend: [], adSpendCurrent: false };
   }
 }
+
+// ============================================================
+// INCOME FROM QUICKBOOKS (migration 104)
+// ============================================================
+
+export interface IncomeMonth {
+  /** "2026-10" */
+  month: string;
+  /** Dollars of income QuickBooks has for the month */
+  amount: number;
+}
+
+/** The report's income for its months: written, and a month of the report with none left is dropped. */
+export async function replaceIncome(months: string[], rows: IncomeMonth[]): Promise<void> {
+  const now = new Date().toISOString();
+  if (rows.length > 0) {
+    const { error } = await supabase
+      .from("wr_income")
+      .upsert(rows.map((r) => ({ month: r.month, amount: r.amount, source: "quickbooks", updated_at: now })), { onConflict: "month" });
+    if (error) throw error;
+  }
+  const gone = months.filter((m) => !rows.some((r) => r.month === m));
+  if (gone.length > 0) {
+    const { error } = await supabase.from("wr_income").delete().in("month", gone);
+    if (error) throw error;
+  }
+}
+
+/** The year's income by month; empty (and no error) when it can't be read, so the page still loads. */
+export async function listIncome(year: number): Promise<IncomeMonth[]> {
+  try {
+    const { data, error } = await supabase
+      .from("wr_income")
+      .select("month, amount")
+      .gte("month", `${year}-01`)
+      .lte("month", `${year}-12`);
+    if (error) throw error;
+    return (data ?? []).map((r) => ({ month: r.month, amount: Number(r.amount) }));
+  } catch {
+    return [];
+  }
+}
