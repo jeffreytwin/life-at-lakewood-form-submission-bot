@@ -1,9 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
-import { formatStatus } from "@/lib/shared/status-display";
-import { formatDateTimeET } from "@/lib/shared/format-date";
 import LeadDistributionCard from "./lead-distribution-card";
 import SiteMetricsCards from "./site-metrics-cards";
 
@@ -47,39 +44,6 @@ interface EmailHubStats {
   }[];
 }
 
-const statusBadge: Record<string, string> = {
-  pending: "badge-warning",
-  routing: "badge-info",
-  accepted: "badge-success",
-  owned_by_other: "badge-muted",
-  failed: "badge-danger",
-  manual: "badge-danger",
-  bad_data: "badge-purple",
-  test: "badge-muted",
-};
-
-const EMAIL_STATUS_COLORS: Record<string, string> = {
-  drafted: "#4f8ff7",
-  approved: "#34d399",
-  sent: "#34d399",
-  discarded: "#f87171",
-};
-
-function formatEmailRelativeDate(dateStr: string): string {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMin = Math.floor(diffMs / 60000);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHr / 24);
-
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHr < 24) return `${diffHr}h ago`;
-  if (diffDay < 7) return `${diffDay}d ago`;
-  return date.toLocaleDateString("en-US", { timeZone: "America/New_York" });
-}
-
 interface QuietHoursState {
   quiet_hours_enabled: boolean;
   quiet_hours_start: string;
@@ -89,7 +53,6 @@ interface QuietHoursState {
 }
 
 export default function DashboardOverview() {
-  const router = useRouter();
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [emailStats, setEmailStats] = useState<EmailHubStats | null>(null);
@@ -307,203 +270,91 @@ SUPABASE_SERVICE_ROLE_KEY=your-key`}
       <SiteMetricsCards />
 
       <div className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <h3>Recent Form Submissions</h3>
+        {/* Night Mode sits where Recent Form Submissions was (Jeff, 2026-12-15). */}
+        {quietHours ? (
+          <div className="card">
+            <div className="card-header">
+              <h3>Night Mode (Quiet Hours)</h3>
+              <button
+                className={`btn btn-sm ${quietHours.quiet_hours_enabled ? "btn-danger" : "btn-primary"}`}
+                onClick={toggleQuietHours}
+                disabled={qhBusy}
+              >
+                {qhBusy ? "..." : quietHours.quiet_hours_enabled ? "Disable" : "Enable"}
+              </button>
+            </div>
+            <div style={{ padding: "16px 20px" }}>
+              <p className="text-muted text-sm" style={{ marginBottom: 12 }}>
+                During quiet hours, form submissions are still assigned and the agent
+                receives an SMS, but the follow-up sequence is deferred until the
+                morning. Agents can still reply YES/NO at any time.
+              </p>
+              <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: quietHours.quiet_hours_enabled ? "var(--success)" : "var(--text-muted)",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-heading)" }}>
+                    {quietHours.quiet_hours_enabled ? "Active" : "Disabled"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <label className="text-sm text-muted" htmlFor="qh-start">Start:</label>
+                  <input
+                    id="qh-start"
+                    type="time"
+                    className="form-input"
+                    style={{ width: "auto", fontSize: 13, padding: "4px 8px" }}
+                    value={quietHours.quiet_hours_start}
+                    onChange={(e) => updateQuietHoursTime("quiet_hours_start", e.target.value)}
+                    disabled={qhBusy}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <label className="text-sm text-muted" htmlFor="qh-end-weekday">End (Mon-Fri):</label>
+                  <input
+                    id="qh-end-weekday"
+                    type="time"
+                    className="form-input"
+                    style={{ width: "auto", fontSize: 13, padding: "4px 8px" }}
+                    value={quietHours.quiet_hours_end_weekday}
+                    onChange={(e) => updateQuietHoursTime("quiet_hours_end_weekday", e.target.value)}
+                    disabled={qhBusy}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <label className="text-sm text-muted" htmlFor="qh-end-weekend">End (Sat-Sun):</label>
+                  <input
+                    id="qh-end-weekend"
+                    type="time"
+                    className="form-input"
+                    style={{ width: "auto", fontSize: 13, padding: "4px 8px" }}
+                    value={quietHours.quiet_hours_end_weekend}
+                    onChange={(e) => updateQuietHoursTime("quiet_hours_end_weekend", e.target.value)}
+                    disabled={qhBusy}
+                  />
+                </div>
+                <span className="text-muted text-sm">(Eastern Time)</span>
+              </div>
+            </div>
           </div>
-          {stats.recentLeads.length === 0 ? (
-            <div className="empty-state">
-              <p>No form submissions yet</p>
+        ) : (
+          <div className="card">
+            <div className="card-header">
+              <h3>Night Mode (Quiet Hours)</h3>
             </div>
-          ) : (
-            <div className="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Assigned To</th>
-                    <th>Status</th>
-                    <th className="hide-mobile">Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.recentLeads.map((lead) => (
-                    <tr
-                      key={lead.id}
-                      onClick={() => router.push("/dashboard/leads")}
-                      style={{ cursor: "pointer" }}
-                    >
-                      <td>
-                        {lead.first_name} {lead.last_name}
-                      </td>
-                      <td className="text-muted text-sm">
-                        {lead.agents?.name ?? "-"}
-                      </td>
-                      <td>
-                        <span
-                          className={`badge ${statusBadge[lead.routing_status] ?? "badge-muted"}`}
-                        >
-                          {formatStatus(lead.routing_status)}
-                        </span>
-                      </td>
-                      <td className="text-muted text-sm font-mono hide-mobile">
-                        {formatDateTimeET(lead.created_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+            <p className="text-muted text-sm">Loading...</p>
+          </div>
+        )}
 
         <ResponseTimeChart />
       </div>
-
-      {/* Recent Emails */}
-      {emailStats && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <div className="card-header">
-            <h3>Recent Emails</h3>
-          </div>
-          {emailStats.recentEmails.length === 0 ? (
-            <div className="empty-state">
-              <p>No recent emails</p>
-            </div>
-          ) : (
-            <div className="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Subject</th>
-                    <th>Status</th>
-                    <th>Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {emailStats.recentEmails.map((email) => (
-                    <tr
-                      key={email.id}
-                      onClick={() => router.push("/dashboard/email-hub/drafts")}
-                      style={{ cursor: "pointer" }}
-                    >
-                      <td style={{ whiteSpace: "nowrap" }}>
-                        {email.sender_name ?? "-"}
-                      </td>
-                      <td
-                        style={{
-                          maxWidth: 300,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {email.subject ?? "Untitled"}
-                      </td>
-                      <td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "2px 8px",
-                            borderRadius: 10,
-                            fontSize: 11,
-                            fontWeight: 600,
-                            background: `${EMAIL_STATUS_COLORS[email.status] ?? "#8b8fa3"}22`,
-                            color: EMAIL_STATUS_COLORS[email.status] ?? "#8b8fa3",
-                            border: `1px solid ${EMAIL_STATUS_COLORS[email.status] ?? "#8b8fa3"}44`,
-                            textTransform: "capitalize",
-                          }}
-                        >
-                          {email.status}
-                        </span>
-                      </td>
-                      <td className="text-muted text-sm">
-                        {formatEmailRelativeDate(email.sent_at ?? email.created_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {quietHours && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <div className="card-header">
-            <h3>Night Mode (Quiet Hours)</h3>
-            <button
-              className={`btn btn-sm ${quietHours.quiet_hours_enabled ? "btn-danger" : "btn-primary"}`}
-              onClick={toggleQuietHours}
-              disabled={qhBusy}
-            >
-              {qhBusy ? "..." : quietHours.quiet_hours_enabled ? "Disable" : "Enable"}
-            </button>
-          </div>
-          <div style={{ padding: "16px 20px" }}>
-            <p className="text-muted text-sm" style={{ marginBottom: 12 }}>
-              During quiet hours, form submissions are still assigned and the agent
-              receives an SMS, but the follow-up sequence is deferred until the
-              morning. Agents can still reply YES/NO at any time.
-            </p>
-            <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    background: quietHours.quiet_hours_enabled ? "var(--success)" : "var(--text-muted)",
-                    flexShrink: 0,
-                  }}
-                />
-                <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-heading)" }}>
-                  {quietHours.quiet_hours_enabled ? "Active" : "Disabled"}
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <label className="text-sm text-muted" htmlFor="qh-start">Start:</label>
-                <input
-                  id="qh-start"
-                  type="time"
-                  className="form-input"
-                  style={{ width: "auto", fontSize: 13, padding: "4px 8px" }}
-                  value={quietHours.quiet_hours_start}
-                  onChange={(e) => updateQuietHoursTime("quiet_hours_start", e.target.value)}
-                  disabled={qhBusy}
-                />
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <label className="text-sm text-muted" htmlFor="qh-end-weekday">End (Mon-Fri):</label>
-                <input
-                  id="qh-end-weekday"
-                  type="time"
-                  className="form-input"
-                  style={{ width: "auto", fontSize: 13, padding: "4px 8px" }}
-                  value={quietHours.quiet_hours_end_weekday}
-                  onChange={(e) => updateQuietHoursTime("quiet_hours_end_weekday", e.target.value)}
-                  disabled={qhBusy}
-                />
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <label className="text-sm text-muted" htmlFor="qh-end-weekend">End (Sat-Sun):</label>
-                <input
-                  id="qh-end-weekend"
-                  type="time"
-                  className="form-input"
-                  style={{ width: "auto", fontSize: 13, padding: "4px 8px" }}
-                  value={quietHours.quiet_hours_end_weekend}
-                  onChange={(e) => updateQuietHoursTime("quiet_hours_end_weekend", e.target.value)}
-                  disabled={qhBusy}
-                />
-              </div>
-              <span className="text-muted text-sm">(Eastern Time)</span>
-            </div>
-          </div>
-        </div>
-      )}
 
     </>
   );
@@ -570,7 +421,7 @@ function ResponseTimeChart() {
   return (
     <div className="card">
       <div className="card-header">
-        <h3>Average Response Time</h3>
+        <h3>Average Form Response Time</h3>
         <select
           className="form-input"
           style={{ width: "auto", fontSize: 12, padding: "4px 8px" }}
