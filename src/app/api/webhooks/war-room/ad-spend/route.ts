@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/shared/logger";
@@ -21,11 +21,27 @@ const bodySchema = z.object({
     .max(60),
 });
 
-/** The same key, compared without leaking where they differ. */
-function sameKey(given: string, expected: string): boolean {
+/**
+ * The SHA-256 of this feed's key (made 2026-12-15, 256 random bits). Only
+ * the fingerprint is kept here: it can't be turned back into the key, which
+ * lives in the Google Ads scripts alone. To change the key, make a new one,
+ * put its fingerprint here and paste the key into each script; or set
+ * AD_SPEND_WEBHOOK_KEY on the hub to the key itself, which is also accepted.
+ */
+const KEY_SHA256 = "a06c060f262a06537ac82db03afffed51d2e1558a2e4e3b323231ba2bd9d4008";
+
+/** The same text, compared without leaking where they differ. */
+function same(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function keyAccepted(key: string): boolean {
+  if (!key) return false;
+  const envKey = String(process.env.AD_SPEND_WEBHOOK_KEY || "").trim();
+  if (envKey && same(key, envKey)) return true;
+  return same(createHash("sha256").update(key).digest("hex"), KEY_SHA256);
 }
 
 /**
@@ -34,9 +50,9 @@ function sameKey(given: string, expected: string): boolean {
  * A Google Ads account's spend by month, sent once a day by a script in
  * the account (Jeff, 2026-12-15): { key, account, months: [{ month:
  * "2026-10", cost: 17368.79 }, …] }, every month from January of last year
- * to the month in progress, zeros included. `key` is this feed's own
- * (AD_SPEND_WEBHOOK_KEY), so a script in an ad account holds nothing that
- * opens any other door.
+ * to the month in progress, zeros included. `key` is this feed's own (see
+ * KEY_SHA256), so a script in an ad account holds nothing that opens any
+ * other door.
  *
  * The account's months are replaced (store.ts, replaceAdSpend). The War
  * Room uses the spend to estimate Marketing where QuickBooks is behind
@@ -45,9 +61,7 @@ function sameKey(given: string, expected: string): boolean {
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
 
-  const key = String(body?.key || "").trim();
-  const envKey = String(process.env.AD_SPEND_WEBHOOK_KEY || "").trim();
-  if (!key || !envKey || !sameKey(key, envKey)) {
+  if (!keyAccepted(String(body?.key || "").trim())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

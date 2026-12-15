@@ -7,8 +7,8 @@
  *
  * It only reads spend. It changes nothing in this account.
  *
- * HUB_KEY is the hub's AD_SPEND_WEBHOOK_KEY: it is pasted into the copy in
- * Google Ads and never saved in this repository.
+ * HUB_KEY is this feed's key: it is pasted into the copy in Google Ads and
+ * never saved in this repository (the hub keeps only its fingerprint).
  */
 var HUB_URL = 'https://life-at-lakewood-form-submission-bo.vercel.app/api/webhooks/war-room/ad-spend';
 var HUB_KEY = 'PASTE_KEY_HERE';

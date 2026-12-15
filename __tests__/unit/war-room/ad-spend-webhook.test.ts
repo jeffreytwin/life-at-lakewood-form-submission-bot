@@ -48,9 +48,11 @@ describe("POST /api/webhooks/war-room/ad-spend", () => {
     expect(state.replaced).toBeNull();
   });
 
-  it("refuses everything when no key is set on the hub", async () => {
+  it("refuses an empty key, and a made-up one when the hub has no key of its own set", async () => {
     delete process.env.AD_SPEND_WEBHOOK_KEY;
     expect((await send({ key: "", account: "Life At Lakewood", months })).status).toBe(401);
+    expect((await send({ key: KEY, account: "Life At Lakewood", months })).status).toBe(401);
+    expect(state.replaced).toBeNull();
   });
 
   it("stores an account's months, zeros included, to the cent", async () => {
