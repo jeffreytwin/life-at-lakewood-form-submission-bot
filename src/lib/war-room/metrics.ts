@@ -326,6 +326,20 @@ export interface ExpenseProjection {
   actual: number;
   /** What the War Room uses instead */
   estimate: number;
+  /**
+   * Set on a Marketing estimate built from the ad platforms' own spend for
+   * the month (plus the usual other marketing): that spend, in dollars.
+   * Absent when the estimate is the recent usual figure.
+   */
+  adSpend?: number;
+}
+
+/** A month's spend across the ad accounts, as the ad platform reports it. */
+export interface AdSpend {
+  /** "2026-10" */
+  month: string;
+  /** Dollars, to date for the month in progress */
+  cost: number;
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -354,12 +368,25 @@ function usual(values: number[]): number {
  * after it, was real and is left alone. `history` is last year's expenses,
  * for the usual figures of a year's first months. Only the year in
  * progress is estimated.
+ *
+ * Marketing has a better guide than its own past (Jeff, 2026-12-15):
+ * Google Ads is most of it and is always up to date. With `adSpend`, a
+ * month's Marketing is expected to be the ad accounts' spend for that month
+ * plus the usual rest of marketing (what QuickBooks had beyond the ad
+ * spend in the last three complete months). For the month in progress that
+ * needs the ad accounts to have reported lately (`adSpendCurrent`), or the
+ * figure to date would read low. Without ad spend for a month, Marketing
+ * falls back to its usual figure like the others.
  */
 export function projectExpenses(input: {
   year: number;
   now: Date;
   expenses: ExpenseEntry[];
   history?: ExpenseEntry[];
+  /** Spend by month across the ad accounts, last year's included */
+  adSpend?: AdSpend[];
+  /** Every ad account has reported recently, so the month in progress can be trusted */
+  adSpendCurrent?: boolean;
 }): { expenses: ExpenseEntry[]; projections: ExpenseProjection[] } {
   const { year, now } = input;
   const today = easternParts(now);
@@ -374,6 +401,7 @@ export function projectExpenses(input: {
   const earlier = [...hasData].filter((m) => m < yearMonths[0]).sort();
   const timeline = [...earlier, ...yearMonths];
   const share = today.day / daysInMonth(year, today.month);
+  const ads = new Map((input.adSpend ?? []).map((a) => [a.month, a.cost]));
 
   /** Estimates for the year's months from `from` on, every month before it taken as it stands. */
   const pass = (from: number): ExpenseProjection[] => {
@@ -382,14 +410,37 @@ export function projectExpenses(input: {
       const estimated = new Set<string>();
       for (let i = from; i < yearMonths.length; i++) {
         const month = yearMonths[i];
+        const inProgress = i === yearMonths.length - 1;
+        const actual = amount.get(`${month}|${category}`) ?? 0;
+
+        // Marketing from the ad accounts' own spend, where there is some to go by.
+        const spent = category === "marketing" && (!inProgress || input.adSpendCurrent) ? ads.get(month) : undefined;
+        if (spent !== undefined) {
+          // The usual rest of marketing: what QuickBooks had beyond the ad spend.
+          const rest: number[] = [];
+          for (let j = timeline.indexOf(month) - 1; j >= 0 && rest.length < USUAL_MONTHS; j--) {
+            const m = timeline[j];
+            if (hasData.has(m) && !estimated.has(m) && ads.has(m)) {
+              rest.push((amount.get(`${m}|${category}`) ?? 0) - ads.get(m)!);
+            }
+          }
+          if (rest.length >= 2) {
+            const expected = spent + Math.max(0, usual(rest)) * (inProgress ? share : 1);
+            if (expected > 0 && actual < expected * BEHIND_SHARE) {
+              estimated.add(month);
+              found.push({ month, category, actual, estimate: cents(expected), adSpend: cents(spent) });
+            }
+            continue;
+          }
+        }
+
         const base: number[] = [];
         for (let j = timeline.indexOf(month) - 1; j >= 0 && base.length < USUAL_MONTHS; j--) {
           const m = timeline[j];
           if (hasData.has(m) && !estimated.has(m)) base.push(amount.get(`${m}|${category}`) ?? 0);
         }
         if (base.length < 2) continue;
-        const expected = usual(base) * (i === yearMonths.length - 1 ? share : 1);
-        const actual = amount.get(`${month}|${category}`) ?? 0;
+        const expected = usual(base) * (inProgress ? share : 1);
         if (expected > 0 && actual < expected * BEHIND_SHARE) {
           estimated.add(month);
           found.push({ month, category, actual, estimate: cents(expected) });

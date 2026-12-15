@@ -198,3 +198,61 @@ describe("monthRangeLabel", () => {
     expect(monthRangeLabel([])).toBe("");
   });
 });
+
+describe("projectExpenses with the ad accounts' spend", () => {
+  // Made-up ad spend: most of marketing through September, then rising while the books fall behind.
+  const ADS = [27000, 29000, 29000, 30000, 30500, 28000, 33000, 35000, 32000, 35000, 39000, 19000];
+  const adSpend = ADS.map((cost, i) => ({ month: `2026-${String(i + 1).padStart(2, "0")}`, cost }));
+  const marketing = (list: { month: string; category: string; estimate: number; adSpend?: number }[]) =>
+    list.filter((p) => p.category === "marketing");
+
+  it("estimates marketing as the ad spend plus the usual rest of marketing", () => {
+    const { projections } = projectExpenses({ year: 2026, now: NOW, expenses: REAL, adSpend, adSpendCurrent: true });
+    const m = marketing(projections);
+    expect(m.map((p) => p.month)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    // The rest of marketing in Jul, Aug, Sep: 7,500, 9,000, 8,000; the middle one is 8,000.
+    expect(m[0]).toMatchObject({ estimate: 43000, adSpend: 35000, actual: 7500 });
+    expect(m[1]).toMatchObject({ estimate: 47000, adSpend: 39000 });
+    // December 15 of 31: the ad spend to date, and that share of the usual rest.
+    expect(m[2].adSpend).toBe(19000);
+    expect(m[2].estimate).toBeCloseTo(19000 + (8000 * 15) / 31, 1);
+  });
+
+  it("falls back to the usual figure for the month in progress when an ad account has gone quiet", () => {
+    const { projections } = projectExpenses({ year: 2026, now: NOW, expenses: REAL, adSpend, adSpendCurrent: false });
+    const m = marketing(projections);
+    expect(m[0].adSpend).toBe(35000);
+    expect(m[2].adSpend).toBeUndefined();
+    expect(m[2].estimate).toBeCloseTo((40500 * 15) / 31, 1);
+  });
+
+  it("leaves marketing alone once QuickBooks has caught up", () => {
+    const caughtUp = REAL.map((e) =>
+      e.category === "marketing" && e.month >= "2026-10"
+        ? { ...e, amount: { "2026-10": 43200, "2026-11": 46500, "2026-12": 23000 }[e.month]! }
+        : e,
+    );
+    const { projections } = projectExpenses({ year: 2026, now: NOW, expenses: caughtUp, adSpend, adSpendCurrent: true });
+    expect(marketing(projections)).toEqual([]);
+  });
+
+  it("uses the usual figure for a month with no ad spend on record", () => {
+    const { projections } = projectExpenses({
+      year: 2026,
+      now: NOW,
+      expenses: REAL,
+      adSpend: adSpend.filter((a) => a.month !== "2026-11"),
+      adSpendCurrent: true,
+    });
+    const november = marketing(projections).find((p) => p.month === "2026-11")!;
+    expect(november.adSpend).toBeUndefined();
+    expect(november.estimate).toBe(40500);
+  });
+
+  it("changes nothing for the other steady expenses", () => {
+    const without = projectExpenses({ year: 2026, now: NOW, expenses: REAL }).projections;
+    const withAds = projectExpenses({ year: 2026, now: NOW, expenses: REAL, adSpend, adSpendCurrent: true }).projections;
+    const others = (list: typeof without) => list.filter((p) => p.category !== "marketing");
+    expect(others(withAds)).toEqual(others(without));
+  });
+});

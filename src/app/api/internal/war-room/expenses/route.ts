@@ -4,7 +4,7 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { EXPENSE_CATEGORIES, projectExpenses } from "@/lib/war-room/metrics";
 import { easternParts } from "@/lib/war-room/sample-metrics";
-import { EXPENSES_FEED, getSync, listExpenses, saveExpenses } from "@/lib/war-room/store";
+import { EXPENSES_FEED, adSpendForEstimates, getSync, listExpenses, saveExpenses } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
@@ -24,14 +24,21 @@ const bodySchema = z.object({
  * The year's expenses as stored: [{ month, category, amount }], one per
  * category entered for a month. `projections` lists the ones the War Room
  * is estimating while QuickBooks looks behind (metrics.ts,
- * projectExpenses): [{ month, category, actual, estimate }].
+ * projectExpenses): [{ month, category, actual, estimate, adSpend? }].
  */
 export async function GET(request: NextRequest) {
   const year = Number(request.nextUrl.searchParams.get("year")) || easternParts(new Date()).year;
   try {
     const [expenses, sync] = await Promise.all([listExpenses(year), getSync(EXPENSES_FEED).catch(() => null)]);
+    const now = new Date();
     const projections = sync?.syncedAt
-      ? projectExpenses({ year, now: new Date(), expenses, history: await listExpenses(year - 1) }).projections
+      ? projectExpenses({
+          year,
+          now,
+          expenses,
+          history: await listExpenses(year - 1),
+          ...(await adSpendForEstimates(year, now)),
+        }).projections
       : [];
     return NextResponse.json({ year, expenses, projections });
   } catch (error) {

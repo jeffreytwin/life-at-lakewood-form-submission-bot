@@ -771,10 +771,17 @@ function EditExpensesModal({
             {values && <p className="text-muted text-sm">Total {money(total)}</p>}
             {values && monthProjections.length > 0 && (
               <p className="text-muted text-sm">
-                QuickBooks looks behind for {monthLabel(month)}. Until it catches up, the War Room uses the usual figure
+                QuickBooks looks behind for {monthLabel(month)}. Until it catches up, the War Room uses an estimate
                 for{" "}
                 {monthProjections
-                  .map((p) => `${EXPENSE_LABELS[p.category]}: ${dollars(p.estimate)} instead of ${dollars(p.actual)}`)
+                  .map(
+                    (p) =>
+                      `${EXPENSE_LABELS[p.category]}: ${dollars(p.estimate)} instead of ${dollars(p.actual)}${
+                        p.adSpend === undefined
+                          ? " (the usual figure)"
+                          : ` (Google Ads spend of ${dollars(p.adSpend)} plus the usual other marketing)`
+                      }`,
+                  )
                   .join("; ")}
                 . The numbers above are what QuickBooks has.
               </p>
