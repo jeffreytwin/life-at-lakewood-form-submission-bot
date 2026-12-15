@@ -6,6 +6,7 @@ import { easternParts, monthlyMetrics, type MonthMetrics } from "@/lib/war-room/
 import {
   BOOKED_FEED,
   EXPENSES_FEED,
+  adSpendForEstimates,
   countLeadsToday,
   getGoals,
   getSync,
@@ -73,15 +74,17 @@ export async function GET(request: NextRequest) {
     let bySite: BreakdownRow[] = [];
     let bySalesperson: BreakdownRow[] = [];
     if (live) {
-      const [contracts, stored, history] = await Promise.all([
+      const [contracts, stored, history, ads] = await Promise.all([
         listContracts(year),
         listExpenses(year),
         // Last year's, for what is usual in this year's first months.
         expensesSync?.syncedAt ? listExpenses(year - 1) : Promise.resolve([]),
+        // The ad accounts' own spend, a better guide for Marketing than its past.
+        adSpendForEstimates(year, now),
       ]);
       // Estimates only stand in for QuickBooks: figures typed in are taken as they are.
       const { expenses, projections } = expensesSync?.syncedAt
-        ? projectExpenses({ year, now, expenses: stored, history })
+        ? projectExpenses({ year, now, expenses: stored, history, ...ads })
         : { expenses: stored, projections: [] };
       ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections }));
       bySite = breakdown(contracts, year, "leadSource");
