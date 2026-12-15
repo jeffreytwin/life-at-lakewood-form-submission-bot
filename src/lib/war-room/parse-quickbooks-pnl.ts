@@ -34,7 +34,7 @@ const ACCOUNT_SORTING: Record<string, Sorting> = {
   "office supplies software": "software",
   contractors: "contractors",
   travel: "travel",
-  meals: "travel",
+  meals: "meals",
   "car truck": "auto",
   // Giving comes out of profit; it is not a cost of running the business (Jeff, 2026-12-15).
   "charitable contributions": "left_off",

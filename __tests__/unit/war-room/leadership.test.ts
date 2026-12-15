@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { leaderFor, NAMED_DISTRIBUTIONS, splitLeadershipPay } from "@/lib/war-room/leadership";
+import { leaderFor, NAMED_DISTRIBUTIONS, PHANTOM_ENTRIES, splitLeadershipPay } from "@/lib/war-room/leadership";
 import type { ExpenseEntry } from "@/lib/war-room/metrics";
 import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
 import { parseQuickbooksLedger } from "@/lib/war-room/parse-quickbooks-ledger";
@@ -157,6 +157,38 @@ describe("splitLeadershipPay", () => {
     expect(split.byAccount).toContainEqual({ person: "Steve", sorting: "marketing", count: 1, amount: 1500, moved: true });
     // The payment to him from the auto account is seen, and left where it is.
     expect(split.byAccount.find((a) => a.person === "Steve" && a.sorting === "auto")?.moved).toBe(false);
+  });
+
+  it("leaves out an entry that is not a real payment, and keeps a real one of the same size", () => {
+    const phantom = PHANTOM_ENTRIES[0];
+    const month = `${phantom.year}-03`;
+    const entry = (date: string, memo: string, year = phantom.year) => ({
+      month: `${year}-03`,
+      date: `${year}-03-${date}`,
+      account: ["Advertising & Marketing"],
+      sorting: "marketing" as const,
+      payee: "Stephan Example",
+      memo,
+      amount: phantom.amount,
+    });
+    const payments = [entry("01", ""), entry("09", "Zelle payment to Stephan Example 12345678")];
+    const split = splitLeadershipPay({
+      expenses: [{ month, category: "marketing", amount: phantom.amount * 2 + 500 }],
+      payments,
+      months: [month],
+    });
+    // Both leave marketing; only the one with the bank's line is pay.
+    expect(amount(split.expenses, month, "marketing")).toBe(500);
+    expect(amount(split.expenses, month, "payroll")).toBe(phantom.amount);
+    expect(split.phantoms).toEqual([{ person: "Steve", count: 1, amount: phantom.amount }]);
+    // The same entry in another year is not one of them.
+    const other = splitLeadershipPay({
+      expenses: [{ month: "2031-03", category: "marketing", amount: phantom.amount }],
+      payments: [entry("01", "", "2031")],
+      months: ["2031-03"],
+    });
+    expect(amount(other.expenses, "2031-03", "payroll")).toBe(phantom.amount);
+    expect(other.phantoms).toEqual([]);
   });
 
   it("leaves off a smaller payment Jeff has named as a distribution", () => {

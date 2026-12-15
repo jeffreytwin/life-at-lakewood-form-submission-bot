@@ -4,7 +4,10 @@
  * (Jeff, 2026-12-15) what is in that account is sorted by who was paid:
  * the ad platforms stay, and everything else goes to the category it
  * belongs in. A payee no rule knows goes to Misc and is listed in the
- * pull's response, so it can be given a rule.
+ * pull's response, so it can be given a rule. Jeff named where the first
+ * batch of those belong the same day: which are closing gifts, the listing
+ * service, the yard signs (marketing, though not an ad platform), and that
+ * food is Meals, its own line.
  *
  * Only that one account is re-sorted, and only between categories: the
  * total never changes. Payments to the leadership team are left to
@@ -18,17 +21,20 @@ import type { PnlPayment } from "./parse-quickbooks-detail";
 const PAYEE_RULES: { to: ExpenseCategory; payee: RegExp }[] = [
   // Software from the same companies that sell ads.
   { to: "software", payee: /google\s*(workspace|gsuite|g\s*suite|one|cloud|storage|domains|voice)|microsoft\s*(365|office|azure)|\bmsft\b/i },
-  // The ad platforms: what the Marketing line is for.
-  { to: "marketing", payee: /\b(google|adwords|microsoft|bing|facebook|facebk|meta|instagram)\b/i },
+  // The ad platforms: what the Marketing line is for. Yard signs are marketing too (Jeff).
+  { to: "marketing", payee: /\b(google|adwords|microsoft|bing|facebook|facebk|meta|instagram)\b|signs\s*4r/i },
   {
     to: "software",
-    payee: /active\s*campaign|salesforce|\bwix\b|zapier|adobe|canva|mailchimp|hubspot|semrush|openai|anthropic|twilio|callrail|godaddy|dropbox|zoom|slack|calendly|docusign|norton|shutterstock|github|foursquare/i,
+    payee: /active\s*campaign|salesforce|\bwix\b|zapier|adobe|canva|mailchimp|hubspot|semrush|openai|anthropic|twilio|callrail|godaddy|dropbox|zoom|slack|calendly|docusign|norton|shutterstock|github|foursquare|\bpixa\b/i,
   },
   { to: "recruitment", payee: /linkedin|indeed|ziprecruiter/i },
-  // Meals sit with travel on the War Room.
+  // Closing gifts, by where Jeff said they were bought.
+  { to: "gifts", payee: /tickets\s*on\s*sale|crate\s*(&|and)\s*barrel|total\s*wine/i },
+  { to: "real_estate", payee: /listing\s*concierge/i },
+  // Food while working or travelling. SnapHouss was a business dinner (Jeff).
   {
-    to: "travel",
-    payee: /osteria|bistro|grill|caf[eé]|coffee|restaurant|pizz|kitchen|steak|sushi|taco|burger|diner|bakery|brew|tavern|cantina|eatery|doordash|uber\s*eats|grubhub|starbucks|bagel|fish\s*camp/i,
+    to: "meals",
+    payee: /snaphouss|osteria|bistro|grill|caf[eé]|coffee|restaurant|pizz|kitchen|steak|sushi|taco|burger|diner|bakery|brew|tavern|cantina|eatery|doordash|uber\s*eats|grubhub|starbucks|bagel|fish\s*camp/i,
   },
 ];
 

@@ -155,6 +155,7 @@ export async function POST(request: NextRequest) {
         distributions_left_off: split.distributions,
         by_account: split.byAccount,
         named_by_memo: split.namedByMemo,
+        phantom_entries_left_out: split.phantoms,
         owner_pay_months: split.ownerPay.length,
         owner_pay_total: split.ownerPay.reduce((s, p) => s + p.amount, 0),
         owner_other_draws_not_counted: split.ownerOtherDraws,

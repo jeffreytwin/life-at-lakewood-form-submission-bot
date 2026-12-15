@@ -66,7 +66,7 @@ describe("buildSiteMonths and sumSites", () => {
   it("works out cost per join, cost per hand raise and ROAS for the period", () => {
     const { sites, total } = sumSites(siteMonths, ["2026-01", "2026-02"], SITES);
     expect(sites.map((s) => s.site)).toEqual(["Life At Lakewood", "Life in Wellen Park", "Life At Sarasota", OTHER_SOURCES]);
-    expect(sites[0]).toMatchObject({ costPerJoin: 25, costPerHandRaise: 312.5, roas: 24 });
+    expect(sites[0]).toMatchObject({ costPerJoin: 25, costPerHandRaise: 312.5, roas: 10.4 });
     // A site with nothing yet still has its row, with nothing to divide.
     expect(sites[2]).toMatchObject({ adSpend: 0, joins: 0, costPerJoin: null, roas: null });
     expect(total).toMatchObject({ adSpend: 1650, joins: 60, contracts: 4, postSplit: 24000 });

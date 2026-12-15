@@ -87,7 +87,7 @@ export interface SiteTotals extends Omit<SiteMonth, "month"> {
   costPerJoin: number | null;
   /** adSpend ÷ handRaises; null with none of either */
   costPerHandRaise: number | null;
-  /** preSplit ÷ adSpend, as the Mission Status ROAS is; null with no spend */
+  /** postSplit ÷ adSpend: the revenue that reaches the business for each ad dollar; null with no spend */
   roas: number | null;
 }
 
@@ -95,7 +95,7 @@ const ratios = (r: Omit<SiteMonth, "month">): SiteTotals => ({
   ...r,
   costPerJoin: r.adSpend > 0 && r.joins > 0 ? r.adSpend / r.joins : null,
   costPerHandRaise: r.adSpend > 0 && r.handRaises > 0 ? r.adSpend / r.handRaises : null,
-  roas: r.adSpend > 0 ? r.preSplit / r.adSpend : null,
+  roas: r.adSpend > 0 ? r.postSplit / r.adSpend : null,
 });
 
 /**

@@ -2124,6 +2124,8 @@ table tbody tr.fp-fold > td > div {
 .wr-chart-table { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
 .wr-chart-table summary { cursor: pointer; width: fit-content; }
 .wr-chart-table .table-wrapper { margin-top: 8px; }
+.wr-chart-table td.wr-good { color: var(--success); font-weight: 600; }
+.wr-chart-table td.wr-bad { color: var(--danger); font-weight: 600; }
 
 @media (max-width: 1300px) {
   .wr-goals-wide .wr-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }

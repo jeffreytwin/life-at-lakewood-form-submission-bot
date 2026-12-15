@@ -53,6 +53,18 @@ export const NAMED_DISTRIBUTIONS: { person: string; date: string }[] = [
   { person: "Jeff", date: "2026-01-13" },
 ];
 
+/**
+ * Entries QuickBooks holds that are not real payments, left out of the War
+ * Room altogether until they are removed from the books. Jeff, 2026-12-15,
+ * after checking with Lynn and Steve: the entry dated the 1st of every
+ * month of 2026 under Advertising & Marketing in Steve's name is "a phantom
+ * expense". It has no bank memo, where every real payment to him has the
+ * bank's own line, so one with a memo is never taken for it.
+ */
+export const PHANTOM_ENTRIES: { person: string; sorting: string; amount: number; year: string }[] = [
+  { person: "Steve", sorting: "marketing", amount: 2000, year: "2026" },
+];
+
 /** Whose pay the owner's draw accounts hold. */
 export const OWNER = "Lynn";
 
@@ -81,6 +93,8 @@ export interface LeadershipSplit {
   distributions: { person: string; date: string; amount: number }[];
   /** Every payment to the leadership team by where QuickBooks filed it, moved or not, for checking */
   byAccount: { person: string; sorting: string; count: number; amount: number; moved: boolean }[];
+  /** Entries left out as not real payments (PHANTOM_ENTRIES): how many, and their total */
+  phantoms: { person: string; count: number; amount: number }[];
   /** Payments with no payee name whose memo named one of them, for checking */
   namedByMemo: { person: string; date: string; amount: number }[];
   /** The owner's monthly pay counted from her draw account, by month */
@@ -113,6 +127,7 @@ export function splitLeadershipPay(input: {
   const payees = new Map<string, { total: number; person: string | null }>();
   const byAccount = new Map<string, { person: string; sorting: string; count: number; amount: number; moved: boolean }>();
   const namedByMemo: LeadershipSplit["namedByMemo"] = [];
+  const phantoms = new Map<string, { person: string; count: number; amount: number }>();
   const wanted = new Set(input.months);
 
   if (input.payments) {
@@ -135,6 +150,17 @@ export function splitLeadershipPay(input: {
       if (!isPay || p.sorting === "left_off") continue;
       // Out of the account QuickBooks filed it under either way.
       add(p.month, p.sorting, -p.amount);
+      const phantom = PHANTOM_ENTRIES.some(
+        (x) => x.person === who.person && x.sorting === p.sorting && x.amount === p.amount && p.month.startsWith(`${x.year}-`) && !p.memo,
+      );
+      if (phantom) {
+        // Not a real payment: neither pay nor a distribution, counted nowhere.
+        const held = phantoms.get(who.person) ?? { person: who.person, count: 0, amount: 0 };
+        held.count++;
+        held.amount += p.amount;
+        phantoms.set(who.person, held);
+        continue;
+      }
       const named = NAMED_DISTRIBUTIONS.some((d) => d.person === who.person && d.date === p.date);
       if (named || p.amount > who.monthlyPay) {
         // A distribution: a bonus out of profit, not an expense.
@@ -188,6 +214,7 @@ export function splitLeadershipPay(input: {
     expenses,
     moved: [...moved.entries()].map(([person, amount]) => ({ person, amount: cents(amount) })),
     distributions: distributions.sort((a, b) => a.date.localeCompare(b.date)),
+    phantoms: [...phantoms.values()].map((x) => ({ ...x, amount: cents(x.amount) })),
     namedByMemo: namedByMemo.sort((a, b) => a.date.localeCompare(b.date)),
     byAccount: [...byAccount.values()]
       .map((a) => ({ ...a, amount: cents(a.amount) }))
