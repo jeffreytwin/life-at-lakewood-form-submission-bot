@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { leaderFor, splitLeadershipPay } from "@/lib/war-room/leadership";
+import { leaderFor, NAMED_DISTRIBUTIONS, splitLeadershipPay } from "@/lib/war-room/leadership";
 import type { ExpenseEntry } from "@/lib/war-room/metrics";
 import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
 import { parseQuickbooksLedger } from "@/lib/war-room/parse-quickbooks-ledger";
@@ -132,6 +132,33 @@ describe("splitLeadershipPay", () => {
     expect(amount(split.expenses, "2026-02", "contractors")).toBeUndefined();
     expect(amount(split.expenses, "2026-02", "payroll")).toBe(19000);
     expect(split.distributions).toEqual([{ person: "Steve", date: "2026-02-20", amount: 20000 }]);
+  });
+
+  it("moves a payment to one of them filed under marketing to payroll too", () => {
+    const payments = [
+      ...parseQuickbooksDetail(detail()).payments,
+      { month: "2026-02", date: "2026-02-11", account: ["Advertising & Marketing"], sorting: "marketing" as const, payee: "Stephan Example", amount: 1500 },
+    ];
+    const withMarketing = [...expenses, { month: "2026-02", category: "marketing" as const, amount: 9500 }];
+    const split = splitLeadershipPay({ expenses: withMarketing, payments, months });
+    expect(amount(split.expenses, "2026-02", "marketing")).toBe(8000);
+    expect(amount(split.expenses, "2026-02", "payroll")).toBe(19000 + 1500);
+    expect(split.byAccount).toContainEqual({ person: "Steve", sorting: "marketing", count: 1, amount: 1500, moved: true });
+    // The payment to him from the auto account is seen, and left where it is.
+    expect(split.byAccount.find((a) => a.person === "Steve" && a.sorting === "auto")?.moved).toBe(false);
+  });
+
+  it("leaves off a smaller payment Jeff has named as a distribution", () => {
+    const named = NAMED_DISTRIBUTIONS[0];
+    const month = named.date.slice(0, 7);
+    const payments = [
+      { month, date: named.date, account: ["Contractors"], sorting: "contractors" as const, payee: "Jeffrey Example", amount: 3000 },
+      { month, date: `${month}-02`, account: ["Contractors"], sorting: "contractors" as const, payee: "Jeffrey Example", amount: 5000 },
+    ];
+    const split = splitLeadershipPay({ expenses: [{ month, category: "contractors", amount: 8000 }], payments, months: [month] });
+    expect(amount(split.expenses, month, "contractors")).toBeUndefined();
+    expect(amount(split.expenses, month, "payroll")).toBe(5000);
+    expect(split.distributions).toEqual([{ person: "Jeff", date: named.date, amount: 3000 }]);
   });
 
   it("moves nothing, and says so, when the detail didn't come", () => {

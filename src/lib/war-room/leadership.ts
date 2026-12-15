@@ -3,7 +3,8 @@
  * system yet: QuickBooks books what the leadership team is paid as
  * contractor payments, which is right for taxes. Inside the business it is
  * payroll, so payments in the Contractors accounts to the people named here
- * count under Payroll instead.
+ * count under Payroll instead. So do payments to them that QuickBooks filed
+ * under Advertising & Marketing (Jeff, about one to Steve).
  *
  * Rules from Jeff the same day:
  * - Nothing goes on the dashboard that QuickBooks doesn't hold. Lynn owns
@@ -15,7 +16,8 @@
  *   profit, not an expense. One booked among the contractor payments is
  *   left off the dashboard, and the owner's larger draws are never counted.
  *   A distribution is told from pay by its size: a single payment larger
- *   than the person's whole monthly pay.
+ *   than the person's whole monthly pay. A smaller one that Jeff has named
+ *   as a distribution is listed in NAMED_DISTRIBUTIONS.
  */
 
 import type { ExpenseEntry } from "./metrics";
@@ -30,6 +32,18 @@ export const LEADERSHIP: { person: string; payee: RegExp; monthlyPay: number }[]
   { person: "Steve", payee: /\bstev(e|en)\b|\bsteph[ae]n\b/i, monthlyPay: 4000 },
 ];
 
+/** Where QuickBooks files what the leadership team is paid. A payment to one of them from any other account stays where it is. */
+const PAY_ACCOUNTS = new Set<string>(["contractors", "marketing"]);
+
+/**
+ * Payments Jeff has named as distributions though they are no bigger than
+ * the person's monthly pay, by the date QuickBooks has on them.
+ */
+export const NAMED_DISTRIBUTIONS: { person: string; date: string }[] = [
+  // Jeff, 2026-12-15: this one was a distribution to him, not pay.
+  { person: "Jeff", date: "2026-01-13" },
+];
+
 /** Whose pay the owner's draw accounts hold. */
 export const OWNER = "Lynn";
 
@@ -42,10 +56,12 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 export interface LeadershipSplit {
   /** The expenses with leadership pay under Payroll and distributions left off */
   expenses: ExpenseEntry[];
-  /** What moved from Contractors to Payroll, by person, over every month */
+  /** What moved to Payroll, by person, over every month */
   moved: { person: string; amount: number }[];
-  /** Distributions found among the contractor payments and left off the dashboard */
+  /** Distributions found among those payments and left off the dashboard */
   distributions: { person: string; date: string; amount: number }[];
+  /** Every payment to the leadership team by where QuickBooks filed it, moved or not, for checking */
+  byAccount: { person: string; sorting: string; count: number; amount: number; moved: boolean }[];
   /** The owner's monthly pay counted from her draw account, by month */
   ownerPay: { person: string; month: string; amount: number }[];
   /** The owner's larger draws in those months, which are not pay and not counted: how many, and their total */
@@ -74,19 +90,28 @@ export function splitLeadershipPay(input: {
   const moved = new Map<string, number>();
   const distributions: LeadershipSplit["distributions"] = [];
   const payees = new Map<string, { total: number; person: string | null }>();
+  const byAccount = new Map<string, { person: string; sorting: string; count: number; amount: number; moved: boolean }>();
   const wanted = new Set(input.months);
 
   if (input.payments) {
     for (const p of input.payments) {
-      if (p.sorting !== "contractors") continue;
       const who = leader(p.payee);
-      const held = payees.get(p.payee || "(no name)") ?? { total: 0, person: who?.person ?? null };
-      held.total += p.amount;
-      payees.set(p.payee || "(no name)", held);
+      if (p.sorting === "contractors") {
+        const held = payees.get(p.payee || "(no name)") ?? { total: 0, person: who?.person ?? null };
+        held.total += p.amount;
+        payees.set(p.payee || "(no name)", held);
+      }
       if (!who || !wanted.has(p.month)) continue;
-      // Out of Contractors either way.
-      add(p.month, "contractors", -p.amount);
-      if (p.amount > who.monthlyPay) {
+      const isPay = PAY_ACCOUNTS.has(p.sorting);
+      const seen = byAccount.get(`${who.person}|${p.sorting}`) ?? { person: who.person, sorting: p.sorting, count: 0, amount: 0, moved: isPay };
+      seen.count++;
+      seen.amount += p.amount;
+      byAccount.set(`${who.person}|${p.sorting}`, seen);
+      if (!isPay || p.sorting === "left_off") continue;
+      // Out of the account QuickBooks filed it under either way.
+      add(p.month, p.sorting, -p.amount);
+      const named = NAMED_DISTRIBUTIONS.some((d) => d.person === who.person && d.date === p.date);
+      if (named || p.amount > who.monthlyPay) {
         // A distribution: a bonus out of profit, not an expense.
         distributions.push({ person: who.person, date: p.date, amount: cents(p.amount) });
       } else {
@@ -136,6 +161,9 @@ export function splitLeadershipPay(input: {
     expenses,
     moved: [...moved.entries()].map(([person, amount]) => ({ person, amount: cents(amount) })),
     distributions: distributions.sort((a, b) => a.date.localeCompare(b.date)),
+    byAccount: [...byAccount.values()]
+      .map((a) => ({ ...a, amount: cents(a.amount) }))
+      .sort((a, b) => a.person.localeCompare(b.person) || b.amount - a.amount),
     ownerPay,
     ownerOtherDraws: { count: ownerOtherDraws.count, amount: cents(ownerOtherDraws.amount) },
     contractorPayees: [...payees.entries()]
