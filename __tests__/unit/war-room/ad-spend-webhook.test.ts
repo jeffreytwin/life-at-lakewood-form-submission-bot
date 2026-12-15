@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const state = vi.hoisted(() => ({
-  replaced: null as { account: string; rows: { month: string; cost: number }[] } | null,
+  replaced: null as { source: string; account: string; rows: { month: string; cost: number }[] } | null,
   successes: [] as string[],
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
-  adSpendFeed: (account: string) => `ad_spend:${account}`,
-  replaceAdSpend: vi.fn(async (account: string, rows: { month: string; cost: number }[]) => {
-    state.replaced = { account, rows };
+  AD_SOURCES: ["google_ads", "meta_ads", "microsoft_ads"],
+  adSpendFeed: (source: string, account: string) => `ad_spend:${source}:${account}`,
+  replaceAdSpend: vi.fn(async (source: string, account: string, rows: { month: string; cost: number }[]) => {
+    state.replaced = { source, account, rows };
   }),
   recordSyncSuccess: vi.fn(async (feed: string) => {
     state.successes.push(feed);
@@ -59,13 +60,20 @@ describe("POST /api/webhooks/war-room/ad-spend", () => {
     const res = await send({ key: KEY, account: " Life At Lakewood ", months });
     expect(res.status).toBe(200);
     expect(state.replaced).toEqual({
+      source: "google_ads",
       account: "Life At Lakewood",
       rows: [
         { month: "2026-10", cost: 1200.46 },
         { month: "2026-11", cost: 0 },
       ],
     });
-    expect(state.successes).toEqual(["ad_spend:Life At Lakewood"]);
+    expect(state.successes).toEqual(["ad_spend:google_ads:Life At Lakewood"]);
+  });
+
+  it("takes Meta and Microsoft spend under their own source, and no other", async () => {
+    expect((await send({ key: KEY, source: "microsoft_ads", account: "Life in Wellen Park", months })).status).toBe(200);
+    expect(state.replaced?.source).toBe("microsoft_ads");
+    expect((await send({ key: KEY, source: "tiktok", account: "Life in Wellen Park", months })).status).toBe(400);
   });
 
   it("refuses a month it can't read, or a negative cost", async () => {

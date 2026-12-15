@@ -507,6 +507,7 @@ export function StatusCard({
   year,
   now,
   onExpensesSaved,
+  chart,
 }: {
   totals: PeriodTotals | null;
   error: string | null;
@@ -516,6 +517,8 @@ export function StatusCard({
   year: number;
   now: Date;
   onExpensesSaved: () => void;
+  /** The month-by-month chart, under the tiles */
+  chart?: React.ReactNode;
 }) {
   const { sample, syncedAt, syncError } = source;
   const expensesSyncedAt = source.expensesSyncedAt ?? null;
@@ -531,18 +534,17 @@ export function StatusCard({
   const tiles: { label: string; value: string; tone?: string; title?: string }[] = totals
     ? [
         { label: "Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
-        { label: "Closings", value: totals.closings.toLocaleString() },
-        { label: "Pre-Split", value: money(totals.preSplit), tone: "green" },
-        { label: "Post-Split", value: money(totals.postSplit), tone: "green" },
+        { label: "Pre-Split", value: money(totals.preSplit), tone: "green", title: "Gross commission on contracts signed in the period" },
+        { label: "Post-Split", value: money(totals.postSplit), tone: "green", title: "Booked: your share on contracts signed in the period, closed or not" },
+        ...(totals.realizedIncome !== null
+          ? [{ label: "Income Received", value: money(totals.realizedIncome), tone: "green", title: "The income QuickBooks records for the period" }]
+          : []),
         { label: adSpendProjected ? "Ad Spend · est." : "Ad Spend", value: money(totals.adSpend), tone: "violet", title: adSpendNote },
         {
-          label: adSpendProjected ? "ROAS · est." : "ROAS",
-          value: totals.roas === null ? "—" : `${totals.roas.toFixed(1)}x`,
-          tone: "green",
-          title:
-            (totals.profitThrough
-              ? `Pre-split revenue ÷ ad spend, through ${monthLabel(totals.profitThrough)} (the last month with expenses entered)`
-              : "Pre-split revenue ÷ ad spend for the period") + (adSpendProjected ? ". Part of the ad spend is projected" : ""),
+          label: projected ? "Expenses · est." : "Expenses",
+          value: money(totals.expenses),
+          tone: "violet",
+          title: "Ad spend and every other expense for the period" + (projected ? ". Part of it is projected" : ""),
         },
         // Profit two ways (Jeff, 2026-12-15): on what is booked, and on the money that has come in.
         ...(totals.profit !== null
@@ -598,7 +600,7 @@ export function StatusCard({
         <div className="wr-empty">Loading…</div>
       ) : (
         <>
-          <div className="wr-tiles">
+          <div className="wr-tiles wr-tiles-wide">
             {tiles.map((t) => (
               <div key={t.label} className="wr-tile" title={t.title}>
                 <div className="wr-tile-label">{t.label}</div>
@@ -606,6 +608,7 @@ export function StatusCard({
               </div>
             ))}
           </div>
+          {chart}
           <div className="wr-status-foot">
             {totals.profit === null
               ? "No expenses entered for the period yet, so no profit to show."

@@ -2,8 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  monthElapsed,
+  previousPeriodMonths,
+  type ExpenseMonth,
+  type FeedFreshness,
+  type PersonMonth,
+  type SiteMonth,
+} from "@/lib/war-room/bands";
+import {
+  PERIOD_LABELS,
   buildBriefing,
   goalProgress,
+  monthRangeLabel,
   monthsInPeriod,
   periodTotals,
   yearElapsed,
@@ -13,17 +23,32 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
-import type { WarRoomTask } from "@/lib/war-room/store";
-import { BreakdownCard, GoalsCard, StatusCard, TasksCard } from "./cards";
+import { ExpensesBand, FreshnessLine, MoneyChart, PeopleBand, SitesBand } from "./bands";
+import { GoalsCard, StatusCard, money } from "./cards";
 import { ToneIcon } from "./icons";
 
 /**
- * War Room (Jeff, 2026-11-07): the year's big goals and whether they're on
- * pace, a to-do list, and the month's contracts, revenue and ad spend.
- * Revenue numbers are booked contracts from the Salesforce report (through
- * a Zap) and expenses entered here (Jeff, 2026-12-14); sample figures until
- * the report first comes through. Goals and tasks are real and saved.
+ * War Room (Jeff, 2026-11-07), laid out as a leadership dashboard since
+ * 2026-12-15, top to bottom: the day's briefing; the year against its
+ * goals; the period's money, booked and realized, with the months charted;
+ * what each site spent and brought in; what each salesperson booked; where
+ * the money went; and how fresh each source is. The to-do list (Current
+ * Objectives) came off the page that day: it is a to-do list, not a
+ * dashboard. Its tasks are still stored.
+ *
+ * Booked numbers come from the Salesforce report, expenses and income from
+ * QuickBooks, ad spend from the ad platforms; sample figures until the
+ * Salesforce report first comes through.
  */
+
+/** The lower bands' figures, month by month (/api/internal/war-room/bands). */
+interface Bands {
+  sites: string[];
+  siteMonths: SiteMonth[];
+  peopleMonths: PersonMonth[];
+  expenseMonths: ExpenseMonth[];
+  feeds: FeedFreshness[];
+}
 
 interface Summary {
   year: number;
@@ -50,9 +75,9 @@ const BANNER_KEY = "war-room-banner-hidden";
 
 export default function WarRoomPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [tasks, setTasks] = useState<WarRoomTask[] | null>(null);
+  const [bands, setBands] = useState<Bands | null>(null);
+  const [bandsFailed, setBandsFailed] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [tasksError, setTasksError] = useState<string | null>(null);
   const [period, setPeriod] = useState<StatusPeriod>("month");
   const [bannerHidden, setBannerHidden] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -71,25 +96,31 @@ export default function WarRoomPage() {
     }
   }, []);
 
-  const loadTasks = useCallback(async () => {
+  const loadBands = useCallback(async () => {
     try {
-      const r = await fetch("/api/internal/war-room/tasks");
+      const r = await fetch("/api/internal/war-room/bands");
       const data = await r.json();
       if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
-      setTasks(data);
-      setTasksError(null);
-    } catch (e) {
-      setTasksError(`Couldn't load tasks: ${e instanceof Error ? e.message : String(e)}`);
+      setBands(data);
+      setBandsFailed(false);
+    } catch {
+      // The last figures stay on screen; with none yet, the bands say so.
+      setBandsFailed(true);
     }
   }, []);
 
   useEffect(() => {
     loadSummary();
-    loadTasks();
-    // Today's form submissions keep counting while the page is open.
+    loadBands();
+    // Today's form submissions keep counting while the page is open; the
+    // bands are a heavier read of numbers that change a few times a day.
     const interval = setInterval(loadSummary, 60_000);
-    return () => clearInterval(interval);
-  }, [loadSummary, loadTasks]);
+    const slow = setInterval(loadBands, 5 * 60_000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(slow);
+    };
+  }, [loadSummary, loadBands]);
 
   useEffect(() => {
     try {
@@ -131,16 +162,30 @@ export default function WarRoomPage() {
     [summary, period, now],
   );
 
+  // The period's months, and the ones it is held against, for the lower bands.
+  const periodMonths = useMemo(
+    () => (summary ? monthsInPeriod(summary.months, period, now).map((m) => m.month) : []),
+    [summary, period, now],
+  );
+  const previousMonths = useMemo(() => previousPeriodMonths(period, now), [period, now]);
+
   const briefing = useMemo<BriefingLine[]>(() => {
-    // Whatever has loaded: tasks alone still make a briefing.
-    if (!summary && tasks === null) return [];
-    return buildBriefing({
-      goals,
-      leadsToday: summary?.leadsToday ?? null,
-      tasks: (tasks ?? []).map((t) => ({ title: t.title, dueDate: t.dueDate, done: t.doneAt !== null })),
-      now,
-    });
-  }, [summary, goals, tasks, now]);
+    if (!summary) return [];
+    const notes: BriefingLine[] = [];
+    if (!summary.sample) {
+      // Estimates standing in for QuickBooks, over the year so far.
+      const year = periodTotals(summary.months, summary.expensesThrough);
+      if (year.projectedExpenses > 0) {
+        notes.push({
+          tone: "warn",
+          text: `QuickBooks behind for ${monthRangeLabel(year.projectedMonths)}: ${money(year.projectedExpenses)} estimated`,
+        });
+      }
+      if (summary.syncError) notes.push({ tone: "danger", text: "The Salesforce report's last send failed" });
+      if (summary.expensesSyncError) notes.push({ tone: "danger", text: "The QuickBooks report's last send failed" });
+    }
+    return buildBriefing({ goals, leadsToday: summary.leadsToday, notes, now });
+  }, [summary, goals, now]);
 
   const briefingList = (
     <ul className="wr-briefing-list">
@@ -207,17 +252,18 @@ export default function WarRoomPage() {
         {briefingList}
       </div>
 
-      <div className="wr-grid">
-        <GoalsCard
-          year={summary?.year ?? now.getFullYear()}
-          goals={goals}
-          targets={summary?.goals ?? []}
-          sample={summary?.sample ?? true}
-          loading={!summary && !summaryError}
-          error={summary?.goalsError ?? (summary ? null : summaryError)}
-          onSaved={loadSummary}
-        />
-        <TasksCard tasks={tasks} loadError={tasksError} now={now} onChange={loadTasks} />
+      <div className="wr-stack">
+        <div className="wr-goals-wide">
+          <GoalsCard
+            year={summary?.year ?? now.getFullYear()}
+            goals={goals}
+            targets={summary?.goals ?? []}
+            sample={summary?.sample ?? true}
+            loading={!summary && !summaryError}
+            error={summary?.goalsError ?? (summary ? null : summaryError)}
+            onSaved={loadSummary}
+          />
+        </div>
         <StatusCard
           totals={totals}
           error={summary ? null : summaryError}
@@ -232,15 +278,42 @@ export default function WarRoomPage() {
           }}
           year={summary?.year ?? now.getFullYear()}
           now={now}
-          onExpensesSaved={loadSummary}
+          onExpensesSaved={() => {
+            loadSummary();
+            loadBands();
+          }}
+          chart={summary && !summary.sample ? <MoneyChart months={summary.months} /> : null}
         />
-        <BreakdownCard
-          year={summary?.year ?? now.getFullYear()}
-          bySite={summary?.bySite ?? []}
-          bySalesperson={summary?.bySalesperson ?? []}
-          sample={summary?.sample ?? true}
-          loading={!summary && !summaryError}
-        />
+        {/* The bands below are real numbers only: nothing to show beside sample figures. */}
+        {summary && !summary.sample && (
+          <>
+            {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, people and expenses.</div>}
+            <SitesBand
+              rows={bands?.siteMonths ?? null}
+              months={periodMonths}
+              order={bands?.sites ?? []}
+              periodLabel={PERIOD_LABELS[period]}
+              loading={!bands && !bandsFailed}
+            />
+            <div className="wr-two">
+              <PeopleBand
+                rows={bands?.peopleMonths ?? null}
+                months={periodMonths}
+                periodLabel={PERIOD_LABELS[period]}
+                loading={!bands && !bandsFailed}
+              />
+              <ExpensesBand
+                rows={bands?.expenseMonths ?? null}
+                months={periodMonths}
+                previous={previousMonths}
+                periodLabel={PERIOD_LABELS[period]}
+                partMonth={period !== "last_month" && monthElapsed(now) < 1}
+                loading={!bands && !bandsFailed}
+              />
+            </div>
+            <FreshnessLine feeds={bands?.feeds ?? null} />
+          </>
+        )}
       </div>
     </div>
   );

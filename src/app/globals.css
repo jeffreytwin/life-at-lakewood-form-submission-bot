@@ -1931,6 +1931,189 @@ table tbody tr.fp-fold > td > div {
   color: var(--text-muted);
 }
 
+/* The leadership layout (Jeff, 2026-12-15): bands stacked full width. */
+.wr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wr-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.wr-goals-wide .wr-goals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.wr-goals-wide .wr-goal { align-items: flex-start; }
+.wr-goals-wide .wr-goal-top { flex-direction: column; gap: 2px; }
+
+.wr-tiles-wide { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.wr-band-period {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.wr-est {
+  margin-left: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--warning);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-radius: 4px;
+  padding: 0 5px;
+  cursor: help;
+}
+
+.wr-share {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+
+.wr-share > div {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--wr-violet);
+}
+
+.wr-freshness {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.wr-freshness-bad { color: var(--danger); }
+
+/* Month by month: booked, received, spent */
+.wr-chart { margin-top: 16px; }
+
+.wr-chart-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.wr-chart-legend { display: flex; gap: 14px; flex-wrap: wrap; }
+.wr-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.wr-chart-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.wr-chart-readout { color: var(--text-heading); font-variant-numeric: tabular-nums; }
+
+/* An estimate: the series' own color, hatched. */
+.wr-chart-hatch {
+  background: repeating-linear-gradient(45deg, currentColor 0 2px, transparent 2px 5px);
+  border: 1px solid currentColor;
+  box-sizing: border-box;
+}
+
+.wr-chart-plot {
+  position: relative;
+  margin-left: 48px;
+  margin-bottom: 22px;
+}
+
+.wr-chart-tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border);
+  opacity: 0.7;
+}
+
+.wr-chart-tick span {
+  position: absolute;
+  left: -48px;
+  top: -8px;
+  width: 42px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wr-chart-months {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+.wr-chart-month {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  border-radius: 4px 4px 0 0;
+  outline: none;
+}
+
+.wr-chart-month-on, .wr-chart-month:focus-visible { background: rgba(255, 255, 255, 0.05); }
+
+.wr-chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 100%;
+  width: min(72%, 66px);
+}
+
+.wr-chart-bar {
+  flex: 1;
+  min-width: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+}
+
+.wr-chart-bar i { display: block; min-height: 0; }
+
+.wr-chart-label {
+  position: absolute;
+  bottom: -20px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wr-chart-table { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.wr-chart-table summary { cursor: pointer; width: fit-content; }
+.wr-chart-table .table-wrapper { margin-top: 8px; }
+
+@media (max-width: 1300px) {
+  .wr-goals-wide .wr-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+  .wr-two { grid-template-columns: 1fr; }
+  .wr-tiles-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 768px) {
+  .wr-goals-wide .wr-goals { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 1300px) {
   .wr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wr-grid > :first-child { grid-column: 1 / -1; }

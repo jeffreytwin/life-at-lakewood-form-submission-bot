@@ -369,29 +369,53 @@ export async function replaceQuickbooksExpenses(months: string[], rows: ExpenseE
 }
 
 // ============================================================
-// AD SPEND FROM THE AD PLATFORMS (migration 103)
+// AD SPEND FROM THE AD PLATFORMS (migrations 103, 105)
 // ============================================================
 
-/** A Google Ads account's feed in wr_syncs: "ad_spend:Life At Lakewood". */
-export const adSpendFeed = (account: string) => `ad_spend:${account}`;
+/** The ad platforms spend is kept for. */
+export const AD_SOURCES = ["google_ads", "meta_ads", "microsoft_ads"] as const;
+export type AdSource = (typeof AD_SOURCES)[number];
+
+export const AD_SOURCE_LABELS: Record<AdSource, string> = {
+  google_ads: "Google Ads",
+  meta_ads: "Meta Ads",
+  microsoft_ads: "Microsoft Ads",
+};
+
+/** An ad account's feed in wr_syncs: "ad_spend:google_ads:Life At Lakewood". */
+export const adSpendFeed = (source: AdSource, account: string) => `ad_spend:${source}:${account}`;
 
 export interface AdSpendMonth {
   /** "2026-10" */
   month: string;
-  /** Dollars across every ad account, to date for the month in progress */
+  /** Dollars across the ad accounts counted, to date for the month in progress */
   cost: number;
 }
 
+/** One ad account's spend for a month, as its platform reports it. */
+export interface AdSpendRow {
+  source: AdSource;
+  /** The ad account, named for its site ("Life At Lakewood") */
+  account: string;
+  month: string;
+  cost: number;
+  syncedAt: string;
+}
+
 /**
- * An account's months as its script sends them: every month it names is
- * written, and a month held for the account inside the same span and not
- * named (nothing spent) is dropped.
+ * An account's months as they are sent: every month named is written, and
+ * a month held for the account inside the same span and not named (nothing
+ * spent) is dropped.
  */
-export async function replaceAdSpend(account: string, rows: { month: string; cost: number }[]): Promise<void> {
+export async function replaceAdSpend(
+  source: AdSource,
+  account: string,
+  rows: { month: string; cost: number }[],
+): Promise<void> {
   if (rows.length === 0) return;
   const now = new Date().toISOString();
   const { error } = await supabase.from("wr_ad_spend").upsert(
-    rows.map((r) => ({ source: "google_ads", account, month: r.month, cost: r.cost, synced_at: now })),
+    rows.map((r) => ({ source, account, month: r.month, cost: r.cost, synced_at: now })),
     { onConflict: "source,account,month" },
   );
   if (error) throw error;
@@ -399,7 +423,7 @@ export async function replaceAdSpend(account: string, rows: { month: string; cos
   const { error: deleteError } = await supabase
     .from("wr_ad_spend")
     .delete()
-    .eq("source", "google_ads")
+    .eq("source", source)
     .eq("account", account)
     .gte("month", months[0])
     .lte("month", months[months.length - 1])
@@ -407,44 +431,77 @@ export async function replaceAdSpend(account: string, rows: { month: string; cos
   if (deleteError) throw deleteError;
 }
 
-/**
- * Ad spend by month from `from` ("2025-01") on, every account added up,
- * and when the least recently heard-from account last reported: one silent
- * account makes the month in progress read low.
- */
-export async function listAdSpend(from: string): Promise<{ months: AdSpendMonth[]; syncedAt: string | null }> {
-  const { data, error } = await supabase.from("wr_ad_spend").select("account, month, cost, synced_at").gte("month", from);
+/** Every account's spend by month from `from` ("2025-01") on. */
+export async function listAdSpendRows(from: string): Promise<AdSpendRow[]> {
+  const { data, error } = await supabase
+    .from("wr_ad_spend")
+    .select("source, account, month, cost, synced_at")
+    .gte("month", from)
+    .range(0, MAX_ROWS - 1);
   if (error) throw error;
-  const byMonth = new Map<string, number>();
-  const latest = new Map<string, string>();
-  for (const r of data ?? []) {
-    byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + Number(r.cost));
-    if (!latest.has(r.account) || r.synced_at > latest.get(r.account)!) latest.set(r.account, r.synced_at);
-  }
-  const oldest = [...latest.values()].sort()[0] ?? null;
-  return {
-    months: [...byMonth.entries()].map(([month, cost]) => ({ month, cost })).sort((a, b) => a.month.localeCompare(b.month)),
-    syncedAt: oldest,
-  };
+  return (data ?? []).map((r) => ({
+    source: r.source as AdSource,
+    account: r.account,
+    month: r.month,
+    cost: Number(r.cost),
+    syncedAt: r.synced_at,
+  }));
 }
 
 /** An ad account silent for longer than this leaves the month in progress untrusted. */
 const AD_SPEND_FRESH_HOURS = 72;
 
+/** When each platform's least recently heard-from account last reported. */
+export function adSourceSyncs(rows: AdSpendRow[]): { source: AdSource; syncedAt: string }[] {
+  const latestByAccount = new Map<string, { source: AdSource; syncedAt: string }>();
+  for (const r of rows) {
+    const key = `${r.source}|${r.account}`;
+    const held = latestByAccount.get(key);
+    if (!held || Date.parse(r.syncedAt) > Date.parse(held.syncedAt)) latestByAccount.set(key, { source: r.source, syncedAt: r.syncedAt });
+  }
+  const oldest = new Map<AdSource, string>();
+  for (const { source, syncedAt } of latestByAccount.values()) {
+    const held = oldest.get(source);
+    if (!held || Date.parse(syncedAt) < Date.parse(held)) oldest.set(source, syncedAt);
+  }
+  return AD_SOURCES.flatMap((source) => (oldest.has(source) ? [{ source, syncedAt: oldest.get(source)! }] : []));
+}
+
 /**
- * What projectExpenses needs of the ad spend: the months from January of
- * last year, and whether every account has reported lately. Nothing at all
- * (and no error) when the spend can't be read: the estimates then fall
- * back to the usual figures.
+ * The month-by-month ad spend projectExpenses goes by. A platform whose
+ * accounts have all reported lately counts in full, the month in progress
+ * included. One that has gone quiet (Meta, read by hand now and then) is
+ * left out of every month, so its spend sits with "the rest of marketing"
+ * on both sides of the sum and the month in progress doesn't read low.
+ * With no platform current, all are counted and the month in progress is
+ * not trusted.
+ */
+export function adSpendForRows(rows: AdSpendRow[], now: Date): { adSpend: AdSpendMonth[]; adSpendCurrent: boolean } {
+  const fresh = new Set(
+    adSourceSyncs(rows)
+      .filter((s) => now.getTime() - Date.parse(s.syncedAt) <= AD_SPEND_FRESH_HOURS * 3_600_000)
+      .map((s) => s.source),
+  );
+  const counted = fresh.size > 0 ? rows.filter((r) => fresh.has(r.source)) : rows;
+  const byMonth = new Map<string, number>();
+  for (const r of counted) byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + r.cost);
+  return {
+    adSpend: [...byMonth.entries()].map(([month, cost]) => ({ month, cost })).sort((a, b) => a.month.localeCompare(b.month)),
+    adSpendCurrent: fresh.size > 0,
+  };
+}
+
+/**
+ * What projectExpenses needs of the ad spend, from January of last year.
+ * Nothing at all (and no error) when the spend can't be read: the
+ * estimates then fall back to the usual figures.
  */
 export async function adSpendForEstimates(
   year: number,
   now: Date,
 ): Promise<{ adSpend: AdSpendMonth[]; adSpendCurrent: boolean }> {
   try {
-    const { months, syncedAt } = await listAdSpend(`${year - 1}-01`);
-    const age = syncedAt ? now.getTime() - Date.parse(syncedAt) : Infinity;
-    return { adSpend: months, adSpendCurrent: age <= AD_SPEND_FRESH_HOURS * 3_600_000 };
+    return adSpendForRows(await listAdSpendRows(`${year - 1}-01`), now);
   } catch {
     return { adSpend: [], adSpendCurrent: false };
   }
