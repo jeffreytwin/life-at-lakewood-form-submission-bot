@@ -2,7 +2,8 @@
  * The War Room's rows (Jeff, 2026-11-07): the year's goals and the to-do
  * list, in wr_goals and wr_tasks (migration 091); and since 2026-12-14 the
  * booked contracts, monthly expenses and feed syncs in wr_contracts,
- * wr_expenses and wr_syncs (migration 099).
+ * wr_expenses and wr_syncs (migration 099). Expenses come from QuickBooks
+ * since 2026-12-15 (migration 102).
  */
 
 import { supabase } from "@/lib/supabase/client";
@@ -312,4 +313,57 @@ export async function saveExpenses(month: string, amounts: Partial<Record<Expens
     const { error } = await supabase.from("wr_expenses").delete().eq("month", month).in("category", cleared);
     if (error) throw error;
   }
+}
+
+/** QuickBooks' Profit and Loss feed in wr_syncs. */
+export const EXPENSES_FEED = "quickbooks_expenses";
+
+/** How many QuickBooks amounts are held for these months. */
+export async function countQuickbooksExpenses(months: string[]): Promise<number> {
+  if (months.length === 0) return 0;
+  const { count, error } = await supabase
+    .from("wr_expenses")
+    .select("month", { count: "exact", head: true })
+    .in("month", months)
+    .eq("source", "quickbooks");
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/**
+ * QuickBooks is the whole picture for the months it has spending in: its
+ * amounts are written, then anything else held for those months (a
+ * category QuickBooks no longer has anything in, or a figure typed in or
+ * brought over from the old sheet) is dropped. For a month of the report
+ * with nothing in QuickBooks yet, only an earlier QuickBooks amount is
+ * dropped: a figure typed in ahead of the books stays. Written before
+ * dropping, so a failure partway leaves extra rows, never missing ones.
+ */
+export async function replaceQuickbooksExpenses(months: string[], rows: ExpenseEntry[]): Promise<{ removed: number }> {
+  const now = new Date().toISOString();
+  if (rows.length > 0) {
+    const { error } = await supabase.from("wr_expenses").upsert(
+      rows.map((r) => ({ month: r.month, category: r.category, amount: r.amount, source: "quickbooks", updated_at: now })),
+      { onConflict: "month,category" },
+    );
+    if (error) throw error;
+  }
+  if (months.length === 0) return { removed: 0 };
+  const { data, error } = await supabase.from("wr_expenses").select("month, category, source").in("month", months);
+  if (error) throw error;
+  const keep = new Set(rows.map((r) => `${r.month}|${r.category}`));
+  const covered = new Set(rows.map((r) => r.month));
+  const stale = new Map<string, string[]>();
+  for (const r of data ?? []) {
+    if (keep.has(`${r.month}|${r.category}`)) continue;
+    if (!covered.has(r.month) && r.source !== "quickbooks") continue;
+    stale.set(r.month, [...(stale.get(r.month) ?? []), r.category]);
+  }
+  let removed = 0;
+  for (const [month, categories] of stale) {
+    const { error: deleteError } = await supabase.from("wr_expenses").delete().eq("month", month).in("category", categories);
+    if (deleteError) throw deleteError;
+    removed += categories.length;
+  }
+  return { removed };
 }

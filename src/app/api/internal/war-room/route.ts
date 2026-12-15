@@ -5,6 +5,7 @@ import { breakdown, buildMonthMetrics, easternDate, type BreakdownRow } from "@/
 import { easternParts, monthlyMetrics, type MonthMetrics } from "@/lib/war-room/sample-metrics";
 import {
   BOOKED_FEED,
+  EXPENSES_FEED,
   countLeadsToday,
   getGoals,
   getSync,
@@ -22,13 +23,16 @@ export const dynamic = "force-dynamic";
  * rest still comes back).
  *
  * The months are built from the booked contracts the Salesforce report
- * sends (webhooks/war-room/booked-revenue) and the expenses entered on the
- * page, once the report has come through at least once. Until then they
+ * sends (webhooks/war-room/booked-revenue) and the month's expenses
+ * (QuickBooks, or typed in on the page), once the report has come through at least once. Until then they
  * are sample figures and `sample` is true. With real numbers:
  * - `syncedAt` is when the report last came through, `syncError` why the
  *   latest send was refused (shown even while the numbers are samples);
  * - `expensesThrough` is the last month with expenses entered ("2026-08",
  *   null: none yet): profit only counts up to it (metrics.ts);
+ * - `expensesSyncedAt` is when QuickBooks' expenses last came through
+ *   (webhooks/war-room/expenses; null: never), `expensesSyncError` why the
+ *   latest send was refused;
  * - `bySite` and `bySalesperson` break the year's booked contracts down.
  */
 export async function GET(request: NextRequest) {
@@ -37,7 +41,7 @@ export async function GET(request: NextRequest) {
   const year = Number(request.nextUrl.searchParams.get("year")) || thisYear;
   try {
     let goalsError: string | null = null;
-    const [goals, leadsToday, sync] = await Promise.all([
+    const [goals, leadsToday, sync, expensesSync] = await Promise.all([
       // A goals failure is shown on the Big Goals card; the rest of the page still loads.
       getGoals(year).catch((error) => {
         logger.error("War Room: loading goals failed", { year, error: describeError(error) });
@@ -52,6 +56,10 @@ export async function GET(request: NextRequest) {
       // Unreadable (say, before migration 099 is applied): the sample figures show.
       getSync(BOOKED_FEED).catch((error): FeedSync | null => {
         logger.warn("War Room: reading the booked report's sync failed", { error: describeError(error) });
+        return null;
+      }),
+      getSync(EXPENSES_FEED).catch((error): FeedSync | null => {
+        logger.warn("War Room: reading the QuickBooks report's sync failed", { error: describeError(error) });
         return null;
       }),
     ]);
@@ -80,6 +88,8 @@ export async function GET(request: NextRequest) {
       syncedAt: sync?.syncedAt ?? null,
       syncError: sync?.error ?? null,
       expensesThrough,
+      expensesSyncedAt: expensesSync?.syncedAt ?? null,
+      expensesSyncError: expensesSync?.error ?? null,
       bySite,
       bySalesperson,
       leadsToday,

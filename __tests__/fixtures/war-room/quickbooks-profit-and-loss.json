@@ -1,0 +1,713 @@
+{
+ "Header": {
+  "Time": "2026-12-15T08:12:06-08:00",
+  "ReportName": "ProfitAndLoss",
+  "ReportBasis": "Accrual",
+  "StartPeriod": "2026-01-01",
+  "EndPeriod": "2026-03-31",
+  "SummarizeColumnsBy": "Month",
+  "Currency": "USD",
+  "Option": [
+   {
+    "Name": "AccountingStandard",
+    "Value": "GAAP"
+   },
+   {
+    "Name": "NoReportData",
+    "Value": "false"
+   }
+  ]
+ },
+ "Columns": {
+  "Column": [
+   {
+    "ColTitle": "",
+    "ColType": "Account",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "account"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Jan 2026",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "StartDate",
+      "Value": "2026-01-01"
+     },
+     {
+      "Name": "EndDate",
+      "Value": "2026-01-31"
+     },
+     {
+      "Name": "ColKey",
+      "Value": "Jan 2026"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Feb 2026",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "StartDate",
+      "Value": "2026-02-01"
+     },
+     {
+      "Name": "EndDate",
+      "Value": "2026-02-28"
+     },
+     {
+      "Name": "ColKey",
+      "Value": "Feb 2026"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Mar 2026",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "StartDate",
+      "Value": "2026-03-01"
+     },
+     {
+      "Name": "EndDate",
+      "Value": "2026-03-31"
+     },
+     {
+      "Name": "ColKey",
+      "Value": "Mar 2026"
+     }
+    ]
+   },
+   {
+    "ColTitle": "Total",
+    "ColType": "Money",
+    "MetaData": [
+     {
+      "Name": "ColKey",
+      "Value": "total"
+     }
+    ]
+   }
+  ]
+ },
+ "Rows": {
+  "Row": [
+   {
+    "Header": {
+     "ColData": [
+      {
+       "value": "Income"
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      }
+     ]
+    },
+    "Rows": {
+     "Row": [
+      {
+       "ColData": [
+        {
+         "value": "Services",
+         "id": "1"
+        },
+        {
+         "value": "90000.00"
+        },
+        {
+         "value": "85000.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "175000.00"
+        }
+       ],
+       "type": "Data"
+      }
+     ]
+    },
+    "Summary": {
+     "ColData": [
+      {
+       "value": "Total Income"
+      },
+      {
+       "value": "90000.00"
+      },
+      {
+       "value": "85000.00"
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": "175000.00"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "Income"
+   },
+   {
+    "Summary": {
+     "ColData": [
+      {
+       "value": "Gross Profit"
+      },
+      {
+       "value": "90000.00"
+      },
+      {
+       "value": "85000.00"
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": "175000.00"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "GrossProfit"
+   },
+   {
+    "Header": {
+     "ColData": [
+      {
+       "value": "Expenses"
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      },
+      {
+       "value": ""
+      }
+     ]
+    },
+    "Rows": {
+     "Row": [
+      {
+       "ColData": [
+        {
+         "value": "Advertising & Marketing",
+         "id": "7"
+        },
+        {
+         "value": "30000.10"
+        },
+        {
+         "value": "31000.20"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "61000.30"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Ask My Accountant",
+         "id": "8"
+        },
+        {
+         "value": "20.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "20.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Bank Charges & Fees",
+         "id": "9"
+        },
+        {
+         "value": "65.00"
+        },
+        {
+         "value": "65.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "130.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "Header": {
+        "ColData": [
+         {
+          "value": "Car & Truck",
+          "id": "10"
+         },
+         {
+          "value": ""
+         },
+         {
+          "value": "-1.06"
+         },
+         {
+          "value": ""
+         },
+         {
+          "value": "-1.06"
+         }
+        ]
+       },
+       "Rows": {
+        "Row": [
+         {
+          "ColData": [
+           {
+            "value": "Repairs & Maintenance",
+            "id": "11"
+           },
+           {
+            "value": "400.00"
+           },
+           {
+            "value": ""
+           },
+           {
+            "value": ""
+           },
+           {
+            "value": "400.00"
+           }
+          ],
+          "type": "Data"
+         },
+         {
+          "ColData": [
+           {
+            "value": "Vehicle Insurance",
+            "id": "12"
+           },
+           {
+            "value": "250.50"
+           },
+           {
+            "value": "-3144.51"
+           },
+           {
+            "value": ""
+           },
+           {
+            "value": "-2894.01"
+           }
+          ],
+          "type": "Data"
+         }
+        ]
+       },
+       "Summary": {
+        "ColData": [
+         {
+          "value": "Total Car & Truck"
+         },
+         {
+          "value": "650.50"
+         },
+         {
+          "value": "-3145.57"
+         },
+         {
+          "value": "0.00"
+         },
+         {
+          "value": "-2495.07"
+         }
+        ]
+       },
+       "type": "Section"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Charitable Contributions",
+         "id": "13"
+        },
+        {
+         "value": "5000.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "5000.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Contractors",
+         "id": "14"
+        },
+        {
+         "value": "18000.00"
+        },
+        {
+         "value": "19000.50"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "37000.50"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "Header": {
+        "ColData": [
+         {
+          "value": "Insurance",
+          "id": "15"
+         },
+         {
+          "value": "220.00"
+         },
+         {
+          "value": ""
+         },
+         {
+          "value": ""
+         },
+         {
+          "value": "220.00"
+         }
+        ]
+       },
+       "Rows": {
+        "Row": [
+         {
+          "ColData": [
+           {
+            "value": "Dental",
+            "id": "16"
+           },
+           {
+            "value": "100.00"
+           },
+           {
+            "value": "100.00"
+           },
+           {
+            "value": ""
+           },
+           {
+            "value": "200.00"
+           }
+          ],
+          "type": "Data"
+         },
+         {
+          "ColData": [
+           {
+            "value": "Health",
+            "id": "17"
+           },
+           {
+            "value": "250.00"
+           },
+           {
+            "value": "250.00"
+           },
+           {
+            "value": ""
+           },
+           {
+            "value": "500.00"
+           }
+          ],
+          "type": "Data"
+         }
+        ]
+       },
+       "Summary": {
+        "ColData": [
+         {
+          "value": "Total Insurance"
+         },
+         {
+          "value": "570.00"
+         },
+         {
+          "value": "350.00"
+         },
+         {
+          "value": "0.00"
+         },
+         {
+          "value": "920.00"
+         }
+        ]
+       },
+       "type": "Section"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Legal & Professional Services",
+         "id": "18"
+        },
+        {
+         "value": "1200.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "1200.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Meals",
+         "id": "19"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "55.96"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "55.96"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Office Supplies & Software",
+         "id": "20"
+        },
+        {
+         "value": "3600.25"
+        },
+        {
+         "value": "3700.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "7300.25"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Taxes & Licenses",
+         "id": "21"
+        },
+        {
+         "value": "100.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "100.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Taxes Paid",
+         "id": "22"
+        },
+        {
+         "value": "9000.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "9000.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Travel",
+         "id": "23"
+        },
+        {
+         "value": "800.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "800.00"
+        }
+       ],
+       "type": "Data"
+      },
+      {
+       "ColData": [
+        {
+         "value": "Utilities",
+         "id": "24"
+        },
+        {
+         "value": "-300.00"
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": ""
+        },
+        {
+         "value": "-300.00"
+        }
+       ],
+       "type": "Data"
+      }
+     ]
+    },
+    "Summary": {
+     "ColData": [
+      {
+       "value": "Total Expenses"
+      },
+      {
+       "value": "68705.85"
+      },
+      {
+       "value": "51026.09"
+      },
+      {
+       "value": "0.00"
+      },
+      {
+       "value": "119731.94"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "Expenses"
+   },
+   {
+    "Summary": {
+     "ColData": [
+      {
+       "value": "Net Operating Income"
+      },
+      {
+       "value": "21294.15"
+      },
+      {
+       "value": "33973.91"
+      },
+      {
+       "value": "0.00"
+      },
+      {
+       "value": "55268.06"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "NetOperatingIncome"
+   },
+   {
+    "Summary": {
+     "ColData": [
+      {
+       "value": "Net Income"
+      },
+      {
+       "value": "21294.15"
+      },
+      {
+       "value": "33973.91"
+      },
+      {
+       "value": "0.00"
+      },
+      {
+       "value": "55268.06"
+      }
+     ]
+    },
+    "type": "Section",
+    "group": "NetIncome"
+   }
+  ]
+ }
+}

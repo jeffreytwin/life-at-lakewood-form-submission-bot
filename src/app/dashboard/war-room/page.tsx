@@ -37,6 +37,10 @@ interface Summary {
   syncError: string | null;
   /** Last month with expenses entered ("2026-08"); null: none yet. Not used with the sample. */
   expensesThrough: string | null;
+  /** When QuickBooks' expenses last came through; null: never */
+  expensesSyncedAt: string | null;
+  /** Why QuickBooks' latest send was refused */
+  expensesSyncError: string | null;
   bySite: BreakdownRow[];
   bySalesperson: BreakdownRow[];
   leadsToday: number | null;
@@ -223,6 +227,8 @@ export default function WarRoomPage() {
             sample: summary?.sample ?? true,
             syncedAt: summary?.syncedAt ?? null,
             syncError: summary?.syncError ?? null,
+            expensesSyncedAt: summary?.expensesSyncedAt ?? null,
+            expensesSyncError: summary?.expensesSyncError ?? null,
           }}
           year={summary?.year ?? now.getFullYear()}
           now={now}

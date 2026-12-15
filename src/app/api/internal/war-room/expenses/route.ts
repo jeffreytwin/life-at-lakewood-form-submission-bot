@@ -8,7 +8,8 @@ import { listExpenses, saveExpenses } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
-const amount = z.number().nonnegative().max(100_000_000).nullable().optional();
+// Below zero is allowed: QuickBooks shows a refund as a negative (migration 102).
+const amount = z.number().min(-100_000_000).max(100_000_000).nullable().optional();
 
 const bodySchema = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Month as 2026-03"),
@@ -36,8 +37,8 @@ export async function GET(request: NextRequest) {
 /**
  * PUT /api/internal/war-room/expenses
  * Body: { month: "2026-03", amounts: { marketing: 41000, software: null, … } }.
- * Replaces the month's expenses, in whole dollars, stored positive; a
- * category null or left out is cleared.
+ * Replaces the month's expenses, in dollars; a category null or left out
+ * is cleared. QuickBooks' next send replaces a month it has spending in.
  */
 export async function PUT(request: NextRequest) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
