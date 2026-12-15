@@ -33,8 +33,8 @@ async function noteFailure(message: string): Promise<void> {
  * { webhook_secret, report, detail? }. `report` may be the report's JSON
  * as text, or inside the envelope Zapier's API step wraps it in. `detail`
  * is the Profit and Loss Detail report for the same dates, sent the same
- * way: with it, payments to the leadership team count as Payroll
- * (leadership.ts). The secret is the
+ * way: with it, payments to the leadership team count as Payroll and
+ * distributions to them are left off (leadership.ts). The secret is the
  * upcoming-closings Zap's, so no new one is needed.
  *
  * Each expense account is sorted into a War Room category
@@ -71,15 +71,15 @@ export async function POST(request: NextRequest) {
     const ahead = parsed.expenses.length - sorted.length;
     if (ahead > 0) problems.push(`${ahead} amount${ahead === 1 ? "" : "s"} dated after this month left out until then`);
 
-    // Leadership pay moves from Contractors to Payroll, going by who each
-    // payment was to (leadership.ts). That needs the detail report: without
-    // it the expenses are stored as the summary sorts them.
+    // Leadership pay moves from Contractors to Payroll, and a distribution
+    // to one of them comes off the dashboard, going by who each payment was
+    // to (leadership.ts). That needs the detail report: without it the
+    // expenses are stored as the summary sorts them.
     const detail = body.detail === undefined || body.detail === null || body.detail === "" ? null : parseQuickbooksDetail(body.detail);
     if (detail?.error) problems.push(detail.error);
     const split = splitLeadershipPay({
       expenses: sorted,
       payments: detail && !detail.error ? detail.payments : null,
-      // Pay outside the expenses is added for the months QuickBooks has spending in.
       months: [...new Set(sorted.map((e) => e.month))].sort(),
     });
     problems.push(...split.problems);
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
       amounts: rows.length,
       removed,
       income_months: income.length,
-      leadership_pay: { moved_to_payroll: split.moved, added_to_payroll: split.added },
+      leadership_pay: { moved_to_payroll: split.moved, distributions_left_off: split.distributions },
       contractor_payees: split.contractorPayees,
       months: { from: months[0] ?? null, through },
       accounts: parsed.accounts,
