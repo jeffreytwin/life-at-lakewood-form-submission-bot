@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { communityHomeType, isSeriesPage, planDrawings, planGallery, planPrice, plansFromPage, preferredPlan, seriesAbove, seriesLinks, withPlanPictures } from "@/lib/floorplans/extractors/lennar";
+import { communityHomeType, isSeriesPage, planDrawings, planGallery, planOnOwnPage, planPrice, plansFromPage, preferredPlan, seriesAbove, seriesLinks, withPlanPictures } from "@/lib/floorplans/extractors/lennar";
 import { filedAsBefore } from "@/lib/floorplans/home-identity";
 import { unaddressedHomesNamed } from "@/lib/floorplans/standardize";
 import { normKey, type NormalizedPlan } from "@/lib/floorplans/types";
@@ -270,6 +270,58 @@ describe("withPlanPictures", () => {
   it("leaves a home whose plan did not come back as it was", () => {
     const [got] = withPlanPictures([{ ...home, raw: { planId: "PlanType:elsewhere" } }]);
     expect(got.galleryImages).toEqual(["lot-front.jpg"]);
+  });
+
+  it("marks a home unread with its plan, whose brief is not the home's pictures changed (2026-12-16)", () => {
+    const [, got] = withPlanPictures([{ ...princeton, pageUnread: true }, home]);
+    expect(got.pageUnread).toBe(true);
+    const [, bare] = withPlanPictures([{ ...princeton, pageUnread: true, galleryImages: [] }, home]);
+    expect(bare.pageUnread).toBe(true);
+    expect(bare.galleryImages).toEqual(["lot-front.jpg"]);
+    const [, read] = withPlanPictures([princeton, home]);
+    expect(read.pageUnread).toBeUndefined();
+  });
+});
+
+// Calusa Country Club the day Lennar took its Sarasota / Manatee market off
+// its site (2026-12-16): the community's page was still served, and each
+// plan's address led up to its series and back to the community.
+describe("planOnOwnPage", () => {
+  const community = "/new-homes/florida/tampa-manatee/parrish/prosperity-lakes";
+  const brief = {
+    ...dover,
+    elevationImages: undefined,
+    garages: undefined,
+    overview: undefined,
+    'elevationImages({"first":1})': dover.elevationImages.slice(0, 1),
+    floorplans: [{ name: "1st Floor", default: dover.floorplans[0].default }],
+  };
+  const listed = plansFromPage({ "PlanType:p_61238": brief }, community)[0];
+
+  it("finds the plan on its own page, whole", () => {
+    const whole = planOnOwnPage(plansFromPage({ "PlanType:p_61238": dover }, dover.url), listed, dover.url);
+    expect(whole?.garages).toBe("2 car");
+    expect(whole?.blueprintImages).toHaveLength(2);
+    expect(planOnOwnPage(plansFromPage({ "PlanType:p_61238": dover }, dover.url), listed, `${dover.url}/`)?.name).toBe("Dover");
+  });
+
+  it("finds none on the community's page, which a plan's address taken down leads back to", () => {
+    const onPage = plansFromPage({ "PlanType:p_61238": brief }, community);
+    expect(onPage[0].garages).toBeNull();
+    expect(onPage[0].blueprintImages).toHaveLength(1);
+    expect(planOnOwnPage(onPage, listed, community)).toBeUndefined();
+  });
+
+  it("takes the plan by Lennar's id where its page names it another way, and never a home", () => {
+    const renamed = plansFromPage({ "PlanType:p_61238": { ...dover, name: "Dover II" } }, dover.url);
+    expect(planOnOwnPage(renamed, listed, dover.url)?.name).toBe("Dover II");
+    const other = plansFromPage({ "PlanType:p_9": { ...dover, id: "p_9", name: "Camden" } }, dover.url);
+    expect(planOnOwnPage(other, listed, dover.url)).toBeUndefined();
+    const withHome = plansFromPage(
+      { "PlanType:p_61238": dover, "HomesiteType:h_1": { plan: { __ref: "PlanType:p_61238" }, address: "12715 Teal Topaz Lane", url: dover.url } },
+      dover.url
+    );
+    expect(planOnOwnPage(withHome, listed, dover.url)?.quickMoveIn).toBe(false);
   });
 });
 

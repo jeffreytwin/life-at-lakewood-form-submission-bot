@@ -325,20 +325,44 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 }
 
 /**
+ * The plan as its own page carries it, or none where the page read is not
+ * the plan's. An address Lennar has taken down sends a visitor up to the
+ * series and on to the community, and the community's page carries every
+ * plan in brief: one elevation, one drawing, no garages. The day Lennar
+ * took its Sarasota / Manatee market off its site, Calusa Country Club's
+ * page was still being served from a kept copy while its plans' pages led
+ * back to it, the brief was taken for the whole, and the queue proposed
+ * taking the garages off 28 plans (Jeff, 2026-12-16). A plan's own page
+ * carries the plan at the page's address. By Lennar's id first: a page may
+ * carry another plan of the same name from another collection
+ * (preferredPlan). Pure; exported for tests.
+ */
+export function planOnOwnPage(onPage: NormalizedPlan[], plan: NormalizedPlan, pagePath: string): NormalizedPlan | undefined {
+  const at = pagePath.replace(/\/+$/, "");
+  const pathOf = (url: string | null | undefined) => {
+    try {
+      return url ? new URL(url).pathname.replace(/\/+$/, "") : "";
+    } catch {
+      return "";
+    }
+  };
+  const own = onPage.filter((p) => !p.quickMoveIn && pathOf(p.sourceUrl) === at);
+  return own.find((p) => p.raw?.planId && p.raw.planId === plan.raw?.planId) ?? own.find((p) => p.planKey === plan.planKey);
+}
+
+/**
  * A base plan with what its own page adds: the whole gallery, the
  * drawings, the overview, the garages and the tour. The community page's
- * facts stand; a page that will not load leaves the plan as the list had
- * it, marked unread so the diff keeps what an earlier run found.
+ * facts stand; a page that will not load, or that leads somewhere else
+ * than the plan (planOnOwnPage), leaves the plan as the list had it,
+ * marked unread so the diff keeps what an earlier run found.
  */
 async function withPlanPage(plan: NormalizedPlan): Promise<NormalizedPlan> {
   if (plan.quickMoveIn || !plan.sourceUrl) return plan;
   try {
     const { apollo, path } = await apolloOf(plan.sourceUrl);
-    // The plan itself, by Lennar's id: a page may carry another plan of the
-    // same name from another collection (preferredPlan).
-    const onPage = plansFromPage(apollo, path).filter((p) => !p.quickMoveIn && p.planKey === plan.planKey);
-    const whole = onPage.find((p) => p.raw?.planId && p.raw.planId === plan.raw?.planId) ?? onPage[0];
-    if (!whole) return plan;
+    const whole = planOnOwnPage(plansFromPage(apollo, path), plan, path);
+    if (!whole) return { ...plan, pageUnread: true };
     return {
       ...plan,
       galleryImages: whole.galleryImages.length ? whole.galleryImages : plan.galleryImages,
@@ -420,14 +444,18 @@ export async function extractLennar(params: {
  * 6028 Mound Key Run, whose plan, The Princeton, has twelve), and carries
  * nothing else; the plan's page has already been read, so the home is
  * given what it shows without reading its page (Calusa Country Club,
- * 2026-09-23). The plan's drawings and tour are the home's too. Exported
+ * 2026-09-23). The plan's drawings and tour are the home's too. A home
+ * whose plan's page went unread is unread with it: what it takes from that
+ * page is unknown this run, and the brief it is given in its place is not
+ * the home's pictures changed (20115 Trout Terrace, 2026-12-16). Exported
  * for tests.
  */
 export function withPlanPictures(plans: NormalizedPlan[]): NormalizedPlan[] {
   const byId = new Map(plans.filter((p) => !p.quickMoveIn && p.raw?.planId).map((p) => [String(p.raw!.planId), p]));
-  return plans.map((home) => {
-    if (!home.quickMoveIn) return home;
-    const plan = home.raw?.planId ? byId.get(String(home.raw.planId)) : undefined;
+  return plans.map((found) => {
+    if (!found.quickMoveIn) return found;
+    const plan = found.raw?.planId ? byId.get(String(found.raw.planId)) : undefined;
+    const home = plan?.pageUnread ? { ...found, pageUnread: true } : found;
     if (!plan?.galleryImages.length) return home;
     const own = home.galleryImages[0];
     const galleryImages = [...new Set([...(own ? [own] : []), ...plan.galleryImages])];
