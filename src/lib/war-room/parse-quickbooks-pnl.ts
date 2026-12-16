@@ -73,7 +73,7 @@ export function sortingForAccount(path: string[]): Sorting {
 
 /** What a left-off account is: giving or taxes. Both are shown apart from expenses. */
 export type LeftOffKind = "charity" | "taxes";
-const leftOffKind = (account: string): LeftOffKind => (/charit|donat/i.test(account) ? "charity" : "taxes");
+export const leftOffKind = (account: string): LeftOffKind => (/charit|donat/i.test(account) ? "charity" : "taxes");
 
 /** The report's sections that are money in. */
 const INCOME_GROUPS = new Set(["income", "otherincome"]);

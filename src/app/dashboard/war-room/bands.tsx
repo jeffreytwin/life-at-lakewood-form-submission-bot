@@ -24,6 +24,7 @@ import {
   type SiteMonth,
   type SiteTotals,
 } from "@/lib/war-room/bands";
+import type { ExpenseItem } from "@/lib/war-room/expense-items";
 import { EXPENSE_LABELS, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
@@ -563,6 +564,133 @@ export function PeopleBand({
 // WHERE THE MONEY GOES
 // ============================================================
 
+/** "$4,195.55": an entry to the cent. */
+const exact = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** "Jan 13" from "2026-01-13". */
+const shortDate = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** A line being looked into: which, what it is called, and what the table shows for it. */
+interface OpenLine {
+  line: string;
+  label: string;
+  shown: number;
+  estimated: boolean;
+}
+
+/**
+ * The QuickBooks entries behind one line, for the period picked (Jeff,
+ * 2026-12-15). Read when it opens; sortable like the tables behind it.
+ */
+function LineEntries({ open, months, periodLabel, onClose }: { open: OpenLine; months: string[]; periodLabel: string; onClose: () => void }) {
+  const [items, setItems] = useState<ExpenseItem[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  type EntryKey = "date" | "payee" | "memo" | "account" | "amount";
+  const [sort, onSort] = useSort<EntryKey>();
+  const wanted = months.join(",");
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/internal/war-room/expense-items?line=${encodeURIComponent(open.line)}&months=${wanted}`)
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+        if (live) setItems(Array.isArray(data.items) ? data.items : []);
+      })
+      .catch((e) => live && setFailed(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [open.line, wanted]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const listed = inOrder(items ?? [], sort, (i, key) => (key === "payee" ? i.payee || null : key === "memo" ? i.memo || null : i[key]));
+  const total = (items ?? []).reduce((s, i) => s + i.amount, 0);
+  const apart = items !== null && Math.abs(total - open.shown) >= 1;
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal wr-entries" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${open.label} entries`}>
+        <div className="wr-entries-head">
+          <h3>
+            {open.label}
+            <span>{periodLabel}</span>
+          </h3>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {failed ? (
+          <div className="wr-error">Couldn&apos;t load the entries: {failed}</div>
+        ) : items === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : items.length === 0 ? (
+          <div className="wr-empty">
+            {open.estimated
+              ? "QuickBooks has no entries for this line in the period yet: the figure is an estimate."
+              : "No entries for this line in the period. They are kept from the next QuickBooks pull on."}
+          </div>
+        ) : (
+          <>
+            <div className="table-wrapper wr-entries-table">
+              <table>
+                <thead>
+                  <tr>
+                    <SortTh k="date" sort={sort} onSort={onSort} text>
+                      Date
+                    </SortTh>
+                    <SortTh k="payee" sort={sort} onSort={onSort} first="asc" text>
+                      Paid To
+                    </SortTh>
+                    <SortTh k="memo" sort={sort} onSort={onSort} first="asc" text>
+                      Memo
+                    </SortTh>
+                    <SortTh k="account" sort={sort} onSort={onSort} first="asc" text title="Where QuickBooks files it">
+                      QuickBooks Account
+                    </SortTh>
+                    <SortTh k="amount" sort={sort} onSort={onSort}>
+                      Amount
+                    </SortTh>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.map((i, n) => (
+                    <tr key={`${i.date}|${i.payee}|${i.amount}|${n}`}>
+                      <td style={{ whiteSpace: "nowrap" }}>{shortDate(i.date)}</td>
+                      <td>{i.payee || <span className="text-muted">No name</span>}</td>
+                      <td className="wr-entries-memo">{i.memo || "—"}</td>
+                      <td>{i.account || "—"}</td>
+                      <td style={NUM}>{exact(i.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="wr-entries-total">
+              <span>
+                {count(items.length)} {items.length === 1 ? "entry" : "entries"}
+              </span>
+              <b>{exact(total)}</b>
+            </p>
+            {apart && (
+              <p className="wr-status-foot">
+                {open.estimated
+                  ? `The line shows ${money(open.shown)} because part of it is an estimate while QuickBooks is behind. Only QuickBooks' own entries are listed.`
+                  : `The line shows ${money(open.shown)}; these entries add up to ${exact(total)}.`}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Whether the expenses have a period before to be held against: the set-aside rows compare only when they do. */
 const compared0 = (previous: string[], rows: ExpenseMonth[] | null) => previous.length > 0 && (rows ?? []).some((r) => previous.includes(r.month));
 
@@ -594,6 +722,7 @@ export function ExpensesBand({
   const before = totals.every((t) => t.previous === null) ? null : totals.reduce((s, t) => s + (t.previous ?? 0), 0);
   const compared = before !== null;
   const beforeLabel = previous.length === 0 ? "" : previous.length === 1 ? monthLabel(previous[0]) : "The quarter before";
+  const [open, setOpen] = useState<OpenLine | null>(null);
   type ExpenseKey = "category" | "amount" | "previous" | "change";
   const [sort, onSort] = useSort<ExpenseKey>();
   const listed = inOrder(totals, sort, (t, key) =>
@@ -653,7 +782,14 @@ export function ExpensesBand({
                 {listed.map((t) => (
                   <tr key={t.category}>
                     <td style={{ whiteSpace: "nowrap" }}>
-                      {EXPENSE_LABELS[t.category]}
+                      <button
+                        type="button"
+                        className="wr-line-open"
+                        title="See the entries behind this line"
+                        onClick={() => setOpen({ line: t.category, label: EXPENSE_LABELS[t.category], shown: t.amount, estimated: t.estimated })}
+                      >
+                        {EXPENSE_LABELS[t.category]}
+                      </button>
                       {t.estimated && (
                         <span className="wr-est" title="Part of this is an estimate while QuickBooks is behind">
                           est.
@@ -687,7 +823,16 @@ export function ExpensesBand({
                   </tr>
                   {aside.map((t) => (
                     <tr key={t.kind}>
-                      <td style={{ whiteSpace: "nowrap" }}>{SET_ASIDE_LABELS[t.kind]}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <button
+                          type="button"
+                          className="wr-line-open"
+                          title="See the entries behind this line"
+                          onClick={() => setOpen({ line: t.kind, label: SET_ASIDE_LABELS[t.kind], shown: t.amount, estimated: false })}
+                        >
+                          {SET_ASIDE_LABELS[t.kind]}
+                        </button>
+                      </td>
                       <td />
                       <td style={NUM}>{money(t.amount)}</td>
                       {compared && <td style={NUM}>{t.previous === null ? "—" : money(t.previous)}</td>}
@@ -713,7 +858,9 @@ export function ExpensesBand({
             recurring 2026 entry in QuickBooks that is not a real payment is left out until it is removed from the
             books.
             {compared && partMonth && " The month in progress is held against a full one, so it reads low until the month ends."}
+            {" "}Click a line to see the entries behind it.
           </p>
+          {open && <LineEntries open={open} months={months} periodLabel={periodLabel} onClose={() => setOpen(null)} />}
         </>
       )}
     </section>

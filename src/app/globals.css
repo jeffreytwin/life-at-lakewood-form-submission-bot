@@ -2107,6 +2107,36 @@ table tbody tr.fp-fold > td > div {
 .wr-chart-tip-result b.wr-good { color: var(--success); }
 .wr-chart-tip-result b.wr-bad { color: var(--danger); }
 
+/* A line of Where The Money Goes that opens its entries. */
+.wr-line-open {
+  all: unset;
+  cursor: pointer;
+  border-bottom: 1px dotted var(--text-muted);
+}
+
+.wr-line-open:hover { color: var(--text-heading); border-bottom-color: var(--accent); }
+.wr-line-open:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; border-radius: 2px; }
+
+.modal.wr-entries { max-width: 980px; display: flex; flex-direction: column; overflow: hidden; }
+.wr-entries-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.wr-entries-head h3 { margin-bottom: 0; }
+.wr-entries-head h3 span { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.wr-entries-table { overflow-y: auto; min-height: 0; flex: 1; }
+.wr-entries-table thead th { position: sticky; top: 0; background: var(--bg-card); z-index: 1; }
+.wr-entries-table td { font-size: 13px; padding: 8px 12px; }
+.wr-entries-memo { color: var(--text-muted); word-break: break-word; }
+
+.wr-entries-total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.wr-entries-total b { color: var(--text-heading); font-variant-numeric: tabular-nums; }
+
 /* A column heading that sorts the table. */
 .wr-sort {
   all: unset;
