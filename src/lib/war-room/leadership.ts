@@ -66,6 +66,19 @@ export const PHANTOM_ENTRIES: { person: string; sorting: string; amount: number;
 ];
 
 /**
+ * Agents whose payments from the Contractors accounts are commission
+ * splits, not what the business spends (Jeff, 2026-12-16, about Michael
+ * Dailey: "It's a commission split"). Post-split revenue is already net of
+ * what agents are paid, so these are left out of the War Room altogether,
+ * the same as the owner's own splits.
+ */
+export const COMMISSION_SPLIT_PAYEES: RegExp[] = [/\bmichael\s+dailey\b/i];
+
+/** Whether a payment is an agent's commission split booked among the contractor payments. */
+export const isCommissionSplit = (p: { payee: string; sorting: string }): boolean =>
+  p.sorting === "contractors" && COMMISSION_SPLIT_PAYEES.some((payee) => payee.test(p.payee));
+
+/**
  * What a payment to one of the leadership team is: pay, a distribution, or
  * an entry that isn't a real payment. Null for a payment that isn't theirs,
  * or is theirs from an account their pay isn't filed under.
@@ -118,6 +131,8 @@ export interface LeadershipSplit {
   byAccount: { person: string; sorting: string; count: number; amount: number; moved: boolean }[];
   /** Entries left out as not real payments (PHANTOM_ENTRIES): how many, and their total */
   phantoms: { person: string; count: number; amount: number }[];
+  /** Agents' commission splits left out of Contractors (COMMISSION_SPLIT_PAYEES): how many, and their total */
+  commissionSplits: { payee: string; count: number; amount: number }[];
   /** Payments with no payee name whose memo named one of them, for checking */
   namedByMemo: { person: string; date: string; amount: number }[];
   /** The owner's monthly pay counted from her draw account, by month */
@@ -153,6 +168,7 @@ export function splitLeadershipPay(input: {
   const byAccount = new Map<string, { person: string; sorting: string; count: number; amount: number; moved: boolean }>();
   const namedByMemo: LeadershipSplit["namedByMemo"] = [];
   const phantoms = new Map<string, { person: string; count: number; amount: number }>();
+  const commissionSplits = new Map<string, { payee: string; count: number; amount: number }>();
   const wanted = new Set(input.months);
 
   if (input.payments) {
@@ -164,6 +180,16 @@ export function splitLeadershipPay(input: {
         const held = payees.get(label) ?? { total: 0, person: who?.person ?? null };
         held.total += p.amount;
         payees.set(label, held);
+      }
+      if (isCommissionSplit(p)) {
+        if (!wanted.has(p.month)) continue;
+        // A commission split: revenue is already net of it, so it is counted nowhere.
+        add(p.month, "contractors", -p.amount);
+        const held = commissionSplits.get(p.payee) ?? { payee: p.payee, count: 0, amount: 0 };
+        held.count++;
+        held.amount += p.amount;
+        commissionSplits.set(p.payee, held);
+        continue;
       }
       if (!who || !wanted.has(p.month)) continue;
       if (byMemo) namedByMemo.push({ person: byMemo.person, date: p.date, amount: cents(p.amount) });
@@ -254,6 +280,7 @@ export function splitLeadershipPay(input: {
     moved: [...moved.entries()].map(([person, amount]) => ({ person, amount: cents(amount) })),
     distributions: distributions.sort((a, b) => a.date.localeCompare(b.date)),
     phantoms: [...phantoms.values()].map((x) => ({ ...x, amount: cents(x.amount) })),
+    commissionSplits: [...commissionSplits.values()].map((x) => ({ ...x, amount: cents(x.amount) })),
     namedByMemo: namedByMemo.sort((a, b) => a.date.localeCompare(b.date)),
     byAccount: [...byAccount.values()]
       .map((a) => ({ ...a, amount: cents(a.amount) }))

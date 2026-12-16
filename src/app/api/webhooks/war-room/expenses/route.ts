@@ -173,6 +173,7 @@ export async function POST(request: NextRequest) {
         owner_pay_total: split.ownerPay.reduce((s, p) => s + p.amount, 0),
         owner_other_draws_not_counted: split.ownerOtherDraws,
       },
+      commission_splits_left_out: split.commissionSplits,
       entries: items?.length ?? null,
       entry_gaps: gaps,
       contractor_payees: split.contractorPayees,
