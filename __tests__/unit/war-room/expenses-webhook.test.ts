@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   errors: [] as string[],
   income: null as { month: string; amount: number }[] | null,
   setAside: null as { month: string; kind: string; amount: number }[] | null,
+  items: null as { month: string; line: string; amount: number }[] | null,
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
@@ -23,6 +24,9 @@ vi.mock("@/lib/war-room/store", () => ({
   ),
   replaceIncome: vi.fn(async (_months: string[], rows: { month: string; amount: number }[]) => {
     state.income = rows;
+  }),
+  replaceExpenseItems: vi.fn(async (_months: string[], items: { month: string; line: string; amount: number }[]) => {
+    state.items = items;
   }),
   replaceSetAside: vi.fn(async (_months: string[], rows: { month: string; kind: string; amount: number }[]) => {
     state.setAside = rows;

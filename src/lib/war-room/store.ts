@@ -7,6 +7,7 @@
  */
 
 import { supabase } from "@/lib/supabase/client";
+import type { ExpenseItem } from "./expense-items";
 import type { SetAsideMonth } from "./bands";
 import {
   EXPENSE_CATEGORIES,
@@ -588,4 +589,54 @@ export async function listSetAside(year: number): Promise<SetAsideMonth[]> {
   } catch {
     return [];
   }
+}
+
+// ============================================================
+// THE ENTRIES BEHIND EACH EXPENSE LINE (migration 108)
+// ============================================================
+
+/** The pull's entries for its months: those months' old entries go, then the new ones are written. */
+export async function replaceExpenseItems(months: string[], items: ExpenseItem[]): Promise<void> {
+  if (months.length === 0) return;
+  const { error: cleared } = await supabase.from("wr_expense_items").delete().in("month", months);
+  if (cleared) throw cleared;
+  const now = new Date().toISOString();
+  for (let i = 0; i < items.length; i += 500) {
+    const { error } = await supabase.from("wr_expense_items").insert(
+      items.slice(i, i + 500).map((it) => ({
+        month: it.month,
+        date: it.date,
+        line: it.line,
+        payee: it.payee,
+        memo: it.memo,
+        account: it.account,
+        amount: it.amount,
+        updated_at: now,
+      })),
+    );
+    if (error) throw error;
+  }
+}
+
+/** One line's entries over `months`, newest first. */
+export async function listExpenseItems(line: string, months: string[]): Promise<ExpenseItem[]> {
+  if (months.length === 0) return [];
+  const items: ExpenseItem[] = [];
+  // Read a page at a time: a year of ad charges runs past one page.
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("wr_expense_items")
+      .select("month, date, line, payee, memo, account, amount")
+      .eq("line", line)
+      .in("month", months)
+      .order("date", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    for (const r of data ?? []) {
+      items.push({ month: r.month, date: r.date, line: r.line as ExpenseItem["line"], payee: r.payee, memo: r.memo, account: r.account, amount: Number(r.amount) });
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return items;
 }

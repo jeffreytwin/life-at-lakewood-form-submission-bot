@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import type { SetAsideMonth } from "@/lib/war-room/bands";
+import { buildExpenseItems, itemGaps } from "@/lib/war-room/expense-items";
 import { isLeadershipPayment, splitLeadershipPay } from "@/lib/war-room/leadership";
 import { parseQuickbooksDetail } from "@/lib/war-room/parse-quickbooks-detail";
 import { parseQuickbooksLedger } from "@/lib/war-room/parse-quickbooks-ledger";
@@ -13,6 +14,7 @@ import {
   countQuickbooksExpenses,
   recordSyncError,
   recordSyncSuccess,
+  replaceExpenseItems,
   replaceIncome,
   replaceQuickbooksExpenses,
   replaceSetAside,
@@ -142,6 +144,17 @@ export async function POST(request: NextRequest) {
       logger.error("War Room: saving giving, taxes and distributions failed", { error: describeError(error) });
       problems.push(`Giving, taxes and distributions couldn't be saved (${describeError(error)}); that section keeps its last figures`);
     }
+    // The entries behind each line, for opening a line on the War Room.
+    const items = detail && !detail.error ? buildExpenseItems({ payments: detail.payments, ownerItems: split.ownerItems, months }) : null;
+    const gaps = items ? itemGaps(items, rows) : [];
+    if (items) {
+      try {
+        await replaceExpenseItems(months, items);
+      } catch (error) {
+        logger.error("War Room: saving the individual entries failed", { error: describeError(error) });
+        problems.push(`The individual entries couldn't be saved (${describeError(error)}); opening a line shows its last ones`);
+      }
+    }
     await recordSyncSuccess(EXPENSES_FEED, rows.length);
     const through = rows.reduce<string | null>((last, r) => (last === null || r.month > last ? r.month : last), null);
     logger.info("War Room: QuickBooks expenses synced", { amounts: rows.length, removed, through, problems });
@@ -160,6 +173,8 @@ export async function POST(request: NextRequest) {
         owner_pay_total: split.ownerPay.reduce((s, p) => s + p.amount, 0),
         owner_other_draws_not_counted: split.ownerOtherDraws,
       },
+      entries: items?.length ?? null,
+      entry_gaps: gaps,
       contractor_payees: split.contractorPayees,
       marketing_moved: marketing.moved,
       marketing_payees: marketing.payees,

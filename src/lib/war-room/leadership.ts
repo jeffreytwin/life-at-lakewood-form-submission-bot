@@ -65,6 +65,29 @@ export const PHANTOM_ENTRIES: { person: string; sorting: string; amount: number;
   { person: "Steve", sorting: "marketing", amount: 2000, year: "2026" },
 ];
 
+/**
+ * What a payment to one of the leadership team is: pay, a distribution, or
+ * an entry that isn't a real payment. Null for a payment that isn't theirs,
+ * or is theirs from an account their pay isn't filed under.
+ */
+export function decideLeadershipPayment(p: {
+  payee: string;
+  memo?: string;
+  sorting: string;
+  month: string;
+  date: string;
+  amount: number;
+}): { person: string; outcome: "payroll" | "distribution" | "phantom" } | null {
+  const who = leader(p.payee) ?? (p.payee ? null : leaderFromMemo(p.memo));
+  if (!who || !PAY_ACCOUNTS.has(p.sorting)) return null;
+  const phantom = PHANTOM_ENTRIES.some(
+    (x) => x.person === who.person && x.sorting === p.sorting && x.amount === p.amount && p.month.startsWith(`${x.year}-`) && !p.memo,
+  );
+  if (phantom) return { person: who.person, outcome: "phantom" };
+  const named = NAMED_DISTRIBUTIONS.some((d) => d.person === who.person && d.date === p.date);
+  return { person: who.person, outcome: named || p.amount > who.monthlyPay ? "distribution" : "payroll" };
+}
+
 /** Whose pay the owner's draw accounts hold. */
 export const OWNER = "Lynn";
 
@@ -99,6 +122,8 @@ export interface LeadershipSplit {
   namedByMemo: { person: string; date: string; amount: number }[];
   /** The owner's monthly pay counted from her draw account, by month */
   ownerPay: { person: string; month: string; amount: number }[];
+  /** The owner's draws as single entries, for listing: her counted pay each month, and each distribution */
+  ownerItems: { month: string; date: string; kind: "payroll" | "distributions"; person: string; memo: string; account: string; amount: number }[];
   /** The owner's larger draws in those months, which are not pay and not counted: how many, and their total */
   ownerOtherDraws: { count: number; amount: number };
   /** Everyone paid from the Contractors accounts, biggest first, for checking the names */
@@ -150,10 +175,8 @@ export function splitLeadershipPay(input: {
       if (!isPay || p.sorting === "left_off") continue;
       // Out of the account QuickBooks filed it under either way.
       add(p.month, p.sorting, -p.amount);
-      const phantom = PHANTOM_ENTRIES.some(
-        (x) => x.person === who.person && x.sorting === p.sorting && x.amount === p.amount && p.month.startsWith(`${x.year}-`) && !p.memo,
-      );
-      if (phantom) {
+      const outcome = decideLeadershipPayment(p)?.outcome;
+      if (outcome === "phantom") {
         // Not a real payment: neither pay nor a distribution, counted nowhere.
         const held = phantoms.get(who.person) ?? { person: who.person, count: 0, amount: 0 };
         held.count++;
@@ -161,8 +184,7 @@ export function splitLeadershipPay(input: {
         phantoms.set(who.person, held);
         continue;
       }
-      const named = NAMED_DISTRIBUTIONS.some((d) => d.person === who.person && d.date === p.date);
-      if (named || p.amount > who.monthlyPay) {
+      if (outcome === "distribution") {
         // A distribution: a bonus out of profit, not an expense.
         distributions.push({ person: who.person, date: p.date, amount: cents(p.amount) });
       } else {
@@ -178,6 +200,7 @@ export function splitLeadershipPay(input: {
   // her monthly pay, up to that pay.
   const ownerPay: LeadershipSplit["ownerPay"] = [];
   const ownerOtherDraws = { count: 0, amount: 0 };
+  const ownerItems: LeadershipSplit["ownerItems"] = [];
   const owner = LEADERSHIP.find((l) => l.person === OWNER);
   if (input.draws && owner) {
     const byMonth = new Map<string, number>();
@@ -187,16 +210,32 @@ export function splitLeadershipPay(input: {
         ownerOtherDraws.count++;
         ownerOtherDraws.amount += d.amount;
         // A round number of thousands is a distribution; a commission split is paid to the cent.
-        if (d.amount % 1000 === 0) distributions.push({ person: owner.person, date: d.date, amount: cents(d.amount) });
+        if (d.amount % 1000 === 0) {
+          distributions.push({ person: owner.person, date: d.date, amount: cents(d.amount) });
+          ownerItems.push({ month: d.month, date: d.date, kind: "distributions", person: owner.person, memo: d.memo, account: d.account, amount: cents(d.amount) });
+        }
       } else {
         byMonth.set(d.month, (byMonth.get(d.month) ?? 0) + d.amount);
       }
     }
+    // Her counted pay each month as one entry, dated by her biggest regular draw of the month.
+    const regular = (month: string) =>
+      input.draws!.filter((d) => d.month === month && d.amount <= owner.monthlyPay).sort((a, b) => b.amount - a.amount)[0];
     for (const [month, n] of [...byMonth.entries()].sort()) {
       const pay = Math.min(owner.monthlyPay, n);
       if (pay <= 0) continue;
       add(month, "payroll", pay);
       ownerPay.push({ person: owner.person, month, amount: cents(pay) });
+      const draw = regular(month);
+      ownerItems.push({
+        month,
+        date: draw?.date ?? `${month}-01`,
+        kind: "payroll",
+        person: owner.person,
+        memo: draw?.memo || "Monthly draw",
+        account: draw?.account ?? "",
+        amount: cents(pay),
+      });
     }
   } else if (input.payments) {
     problems.push(`${OWNER}'s draws didn't come through, so her pay isn't under Payroll`);
@@ -220,6 +259,7 @@ export function splitLeadershipPay(input: {
       .map((a) => ({ ...a, amount: cents(a.amount) }))
       .sort((a, b) => a.person.localeCompare(b.person) || b.amount - a.amount),
     ownerPay,
+    ownerItems,
     ownerOtherDraws: { count: ownerOtherDraws.count, amount: cents(ownerOtherDraws.amount) },
     contractorPayees: [...payees.entries()]
       .map(([payee, p]) => ({ payee, total: cents(p.total), person: p.person }))
