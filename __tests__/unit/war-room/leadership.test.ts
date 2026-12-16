@@ -191,6 +191,33 @@ describe("splitLeadershipPay", () => {
     expect(other.phantoms).toEqual([]);
   });
 
+  it("leaves an agent's commission split out of Contractors, and counts it nowhere", () => {
+    const month = "2026-03";
+    const paid = (payee: string, sorting: "contractors" | "travel", amount: number) => ({
+      month,
+      date: `${month}-05`,
+      account: [sorting === "contractors" ? "Contractors" : "Travel"],
+      sorting,
+      payee,
+      memo: `Zelle payment to ${payee} 12345678`,
+      amount,
+    });
+    const split = splitLeadershipPay({
+      expenses: [
+        { month, category: "contractors", amount: 1234.56 + 700 },
+        { month, category: "travel", amount: 90 },
+      ],
+      payments: [paid("Michael Dailey", "contractors", 1234.56), paid("Some Freelancer", "contractors", 700), paid("Michael Dailey", "travel", 90)],
+      months: [month],
+    });
+    expect(amount(split.expenses, month, "contractors")).toBe(700);
+    expect(amount(split.expenses, month, "payroll")).toBeUndefined();
+    // One filed anywhere else stays where it is.
+    expect(amount(split.expenses, month, "travel")).toBe(90);
+    expect(split.commissionSplits).toEqual([{ payee: "Michael Dailey", count: 1, amount: 1234.56 }]);
+    expect(split.distributions).toEqual([]);
+  });
+
   it("leaves off a smaller payment Jeff has named as a distribution", () => {
     const named = NAMED_DISTRIBUTIONS[0];
     const month = named.date.slice(0, 7);

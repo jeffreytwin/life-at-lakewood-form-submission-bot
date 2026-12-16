@@ -7,7 +7,7 @@
  * (leadership.ts), and its payee when QuickBooks filed it under
  * Advertising & Marketing (payee-sorting.ts). Giving, taxes and
  * distributions are kept too, under their own kinds. An entry that isn't a
- * real payment is not kept at all.
+ * real payment is not kept at all, nor is an agent's commission split.
  *
  * The lines themselves still come from QuickBooks' summary report. These
  * entries are for looking at what is behind a line, and `itemGaps` says
@@ -15,7 +15,7 @@
  */
 
 import type { SetAsideKind } from "./bands";
-import { decideLeadershipPayment, type LeadershipSplit } from "./leadership";
+import { decideLeadershipPayment, isCommissionSplit, type LeadershipSplit } from "./leadership";
 import type { ExpenseCategory, ExpenseEntry } from "./metrics";
 import type { PnlPayment } from "./parse-quickbooks-detail";
 import { leftOffKind } from "./parse-quickbooks-pnl";
@@ -41,6 +41,7 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 /** Where one payment is counted; null for an entry that is counted nowhere. */
 export function lineForPayment(p: PnlPayment): ExpenseItem["line"] | null {
   if (p.sorting === "left_off") return leftOffKind(p.account.join(": "));
+  if (isCommissionSplit(p)) return null;
   const leadership = decideLeadershipPayment(p);
   if (leadership) return leadership.outcome === "payroll" ? "payroll" : leadership.outcome === "distribution" ? "distributions" : null;
   if (p.sorting === "marketing") return sortingForMarketingPayee(p.payee, p.memo).to;

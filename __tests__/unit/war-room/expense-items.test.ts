@@ -39,6 +39,9 @@ describe("lineForPayment", () => {
     expect(lineForPayment(pay("2026-03-06", ["Taxes Paid"], "State Revenue", 900))).toBe("taxes");
     const phantom = PHANTOM_ENTRIES[0];
     expect(lineForPayment(pay(`${phantom.year}-03-01`, ["Advertising & Marketing"], "Stephan Example", phantom.amount, ""))).toBeNull();
+    // An agent's commission split among the contractor payments is kept nowhere either.
+    expect(lineForPayment(pay("2026-03-07", ["Contractors"], "Michael Dailey", 1234.56))).toBeNull();
+    expect(lineForPayment(pay("2026-03-07", ["Contractors"], "Some Freelancer", 700))).toBe("contractors");
   });
 });
 
