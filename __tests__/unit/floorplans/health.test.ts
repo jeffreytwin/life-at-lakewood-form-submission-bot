@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { countAfterRemoval, countAfterShortfall, countToMeet, describeCoverage, shortSinceAfter } from "@/lib/floorplans/coverage";
+import { countAfterRemoval, countAfterShortfall, countKept, countToMeet, describeCoverage, shortSinceAfter } from "@/lib/floorplans/coverage";
 import { attentionDismissed, CUT_OFF_STATUS, mendsItself, troubledConnections } from "@/lib/floorplans/health";
 
 describe("attentionDismissed", () => {
@@ -192,5 +192,31 @@ describe("countAfterRemoval", () => {
   it("leaves no count where there was none", () => {
     expect(countAfterRemoval(null, 4)).toBeNull();
     expect(countAfterRemoval(undefined, 4)).toBeNull();
+  });
+});
+
+// ICI Homes at Palmera (2026-12-17): Wellen Park's old copy of its listings
+// gave the 2 am run ICI's eight plans and seven of Oakbend's, refused in
+// October, and the live list's eight were failed against 15 that morning.
+describe("countKept", () => {
+  it("leaves a rise made of refused plans out of the count", () => {
+    expect(countKept(15, 7, 8)).toBe(8);
+    expect(describeCoverage(8, countKept(15, 7, 8)).ok).toBe(true);
+    expect(describeCoverage(8, 15).ok).toBe(false);
+  });
+
+  it("keeps a refused plan that is read every night in the count, as it was", () => {
+    expect(countKept(10, 4, 10)).toBe(10);
+    expect(countKept(9, 4, 10)).toBe(9);
+  });
+
+  it("takes a rise made of new plans, and only the refused part of a mixed one out", () => {
+    expect(countKept(12, 0, 10)).toBe(12);
+    expect(countKept(15, 3, 10)).toBe(12);
+  });
+
+  it("takes the run's own count where there was none before", () => {
+    expect(countKept(15, 7, null)).toBe(15);
+    expect(countKept(15, 7, undefined)).toBe(15);
   });
 });
