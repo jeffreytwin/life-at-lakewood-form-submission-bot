@@ -45,7 +45,7 @@ import { goneModels, withoutDeadTours } from "@/lib/floorplans/dead-tours";
 import { refusedTours, withoutRefusedTours } from "@/lib/floorplans/tour-review";
 import { alreadyFiled, filedAsBefore, knownRecordsOf, type FiledHome } from "@/lib/floorplans/home-identity";
 import { linkQuickMoveIns, withLinksAsRead, withPlanPicturesOnHomes, withPlanTypesOnHomes, withQuickMoveInPictures, withQuickMoveInPrices } from "@/lib/floorplans/quick-move-ins";
-import { countAfterShortfall, countToMeet, describeCoverage, shortSinceAfter } from "@/lib/floorplans/coverage";
+import { countAfterShortfall, countKept, countToMeet, describeCoverage, shortSinceAfter } from "@/lib/floorplans/coverage";
 import { withRememberedScore } from "@/lib/floorplans/scores";
 import { builderDefaults, standardizePlan, withFiledPlanKeys, withPlanNamePrefix } from "@/lib/floorplans/standardize";
 import { NAMED_PICTURE_BUILDERS, withoutBadges, withoutBanners, withoutOtherPlansPictures } from "@/lib/floorplans/stray-pictures";
@@ -100,7 +100,7 @@ const BUILDER_EXTRACTORS: Record<string, Extractor> = {
   "Homes by WestBay": extractWestBay,
   // KB writes every plan card's record into its page (kb.ts).
   "KB Home": extractKb,
-  // AR Homes' community pages draw their plans from WordPress (arhomes.ts).
+  // AR Homes' plans are listed by village on Lakewood Ranch's home finder and read off arhomes.com (arhomes.ts).
   "Arthur Rutenberg": extractArHomes,
   // Cardel's homes for sale are on Florida's quick move-ins page (cardel.ts).
   "Cardel Homes": extractCardel,
@@ -382,6 +382,43 @@ async function withdrawOutdated(
   if (!untouched.length) return;
   const { error } = await supabase.from("fp_pending_changes").delete().in("id", untouched.map((r) => r.id));
   if (error) logger.warn("Outdated pending changes could not be withdrawn", { planKey: ids.planKey, error: error.message });
+}
+
+/** A change that was taken: approved by a person or on its own, written or about to be. */
+const TAKEN_STATUSES = ["approved", "approving", "synced", "synced_draft"];
+
+/**
+ * Whether a price is one the plan had before and moved off: a change of
+ * its price from this very value was taken. Such a price goes to a person
+ * rather than being approved on its own (runConnection). A builder does
+ * take a price back, when an offer ends; so does a list that is not the
+ * live one. Wellen Park's old copy of its listings carried the prices of
+ * September, and three times (11-12, 11-16, 12-17) the 2 am run wrote
+ * Kelli back to $880,900 from $910,900 and Breckenridge to $1,014,900
+ * from $1,044,900 at ICI's Palmera, on the site until a run of the live
+ * list put them right in the day (Jeff, 2026-12-17). Waiting in the
+ * queue, such a price is withdrawn by the next run that reads the record's
+ * own again (withdrawOutdated). Exported for tests.
+ */
+export async function priceHadBefore(args: {
+  siteId: string;
+  communityId: string;
+  builderId: string;
+  planKey: string;
+  newValue: string | null | undefined;
+}): Promise<boolean> {
+  const price = args.newValue?.trim();
+  if (!price) return false;
+  const { data } = await supabase
+    .from("fp_pending_changes")
+    .select("id")
+    .match({
+      site_id: args.siteId, community_id: args.communityId, builder_id: args.builderId,
+      plan_key: args.planKey, change_type: "update", field_changed: "price", old_value: price,
+    })
+    .in("status", TAKEN_STATUSES)
+    .limit(1);
+  return (data ?? []).length > 0;
 }
 
 /** Whether anything of the plan's other than its price is waiting for a person. */
@@ -1039,6 +1076,8 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
 
       let queued = 0;
       let held = 0;
+      // New plans a person has refused: read, and neither queued nor filed.
+      let refused = 0;
       let unconfirmed = 0;
       let confirmed = 0;
 
@@ -1063,6 +1102,7 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
               proposedRecord: withScrapedPictures(withRememberedScore(plan, remembered), plan), runId,
             })
           ) queued += 1;
+          else refused += 1;
           continue;
         }
 
@@ -1130,8 +1170,14 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
         // Nor with anything of the plan's still waiting for a person from an
         // earlier run: then the price waits with it. Nor at a price a person
         // rejected before: it is proposed again (stillRejected), but to them.
+        // Nor at a price the plan had before and moved off (priceHadBefore).
         const price = onItsOwn.find((c) => c.field === "priceDisplay");
-        if (price && ((await othersWaiting(ids)) || (await rejectedBefore({ ...ids, fieldChanged: price.label, newValue: price.newValue })))) {
+        if (
+          price &&
+          ((await othersWaiting(ids)) ||
+            (await rejectedBefore({ ...ids, fieldChanged: price.label, newValue: price.newValue })) ||
+            (await priceHadBefore({ ...ids, newValue: price.newValue })))
+        ) {
           onItsOwn.splice(onItsOwn.indexOf(price), 1);
           reviewed.push(price);
         }
@@ -1177,7 +1223,8 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
       // (last_seen_at > 24h old) and the scrape must cover >= 60% of the last
       // known plan count. A bunch of removals at once is queued flagged as
       // suspicious and checked again an hour later (removal-recheck.ts).
-      const coverage = describeCoverage(plans.length, countToMeet(conn.last_plan_count, conn.onboarded_at));
+      const toMeet = countToMeet(conn.last_plan_count, conn.onboarded_at);
+      const coverage = describeCoverage(plans.length, toMeet);
       let removals: RemovalDecision | null = null;
       if (coverage.ok) {
         const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -1230,7 +1277,12 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
       // A shortfall is the usual sign of a builder page that changed shape, so
       // it is recorded as a failure and shows up wherever failures do (the
       // Floor Plans banner, Builder Connections, the digest).
-      const heldNote = `${held ? `, ${held} new held until priced` : ""}${unconfirmed ? `, ${unconfirmed} waiting for a second reading` : ""}`;
+      // The count the next run is held to: a rise made of plans a person
+      // refused is left out of it (coverage.ts, countKept).
+      const kept = countKept(plans.length, refused, toMeet);
+      const heldNote =
+        `${held ? `, ${held} new held until priced` : ""}${unconfirmed ? `, ${unconfirmed} waiting for a second reading` : ""}` +
+        (kept < plans.length ? `, ${plans.length - kept} refused before and not counted` : "");
       const recheckNote =
         (removals?.confirmed.length ? `, ${removals.confirmed.length} removals double-checked` : "") +
         (removals?.hold.length && removals.recheckAt ? `, ${removals.hold.length} removals to check again at ${recheckTime(removals.recheckAt)}` : "");
@@ -1242,7 +1294,7 @@ export async function runConnection(connectionId: string): Promise<RunResult> {
       // A run whose removals wait for a re-check does not lower it either: the
       // page may not have drawn in full.
       const count = coverage.ok
-        ? removals?.hold.length ? Math.max(plans.length, conn.last_plan_count ?? 0) : plans.length
+        ? removals?.hold.length ? Math.max(kept, conn.last_plan_count ?? 0) : kept
         : countAfterShortfall(plans.length, conn.short_since as string | null);
       // What waits for a re-check goes with the run's status; a short run decides nothing about it.
       const hold = removals ? { removals_held: removals.hold.length ? removals.hold : null, removal_recheck_at: removals.recheckAt } : {};

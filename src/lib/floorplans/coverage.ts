@@ -63,6 +63,27 @@ export function countAfterShortfall(found: number, shortSince: string | null | u
 }
 
 /**
+ * The count a run that met its count leaves for the next one: what it
+ * read, less any rise over the count before that is made of plans a
+ * person has refused. Those are read and never filed, and a list that
+ * brings a bunch of them back at once is no measure of the next night's.
+ * Wellen Park served an old copy of its listings to the 2 am run on
+ * 12-17: ICI's eight plans at Palmera and the seven of Oakbend's it had
+ * filed under Palmera in October, each refused then. Nothing was queued
+ * for the seven, the run passed as "ok: 15 plans", and the three runs of
+ * the live list that morning were each failed as "8 of the 15 plans found
+ * last time" (Jeff, 2026-12-17: "ICI Homes for Palmera failed 3
+ * consecutive times"). A refused plan read every night stays in the
+ * count, as it was: only a rise is left out. With no count before, the
+ * run's own stands. Pure; exported for tests.
+ */
+export function countKept(found: number, refused: number, lastPlanCount: number | null | undefined): number {
+  if (lastPlanCount == null) return found;
+  const rise = Math.max(0, found - lastPlanCount);
+  return found - Math.min(Math.max(0, refused), rise);
+}
+
+/**
  * What a run leaves in short_since: the first short run sets it, a later
  * short run keeps it, and a run that meets its count clears it. Pure.
  */
