@@ -157,6 +157,31 @@ export function withFormerPictures(standIn: NormalizedPlan, former: Partial<Norm
   };
 }
 
+/** The folder a page sits in: ".../star-farms-at-lakewood-ranch-60/3638f" is in ".../star-farms-at-lakewood-ranch-60". */
+function folderOf(url: string | null | undefined): string | null {
+  const m = text(url).toLowerCase().match(/^(https?:\/\/[^?#]+?)\/[^/?#]+\/?(?:[?#].*)?$/);
+  return m ? m[1] : null;
+}
+
+/** How many of the site's records in one folder say its page went unread, when a run reads none of them. */
+const UNREAD_FOLDER_RECORDS = 3;
+
+/**
+ * The folders of the builder's site that hold several of the site's plans
+ * and homes and none of what the run read: a page the run did not read,
+ * or that drew without its cards, rather than plans the builder dropped
+ * one by one. Pure; exported for tests.
+ */
+export function unreadFolders(plans: NormalizedPlan[], known: Map<string, Partial<NormalizedPlan> | null>): Set<string> {
+  const read = new Set(plans.map((p) => folderOf(p.sourceUrl)).filter((f): f is string => f !== null));
+  const filed = new Map<string, number>();
+  for (const rec of known.values()) {
+    const folder = folderOf(rec?.sourceUrl);
+    if (folder) filed.set(folder, (filed.get(folder) ?? 0) + 1);
+  }
+  return new Set([...filed].filter(([folder, count]) => count >= UNREAD_FOLDER_RECORDS && !read.has(folder)).map(([folder]) => folder));
+}
+
 /**
  * A floor plan the site has and the builder has stopped listing stays for
  * as long as a home built from it is on offer (Jeff, 2026-12-08): quick
@@ -175,6 +200,15 @@ export function withFormerPictures(standIn: NormalizedPlan, former: Partial<Norm
  * removal as before. Only a home the run tied to no plan keeps one: a
  * home whose plan the builder renamed, and that linkQuickMoveIns found
  * under the new name, follows it there.
+ *
+ * A plan whose own part of the builder's site the run did not read is
+ * not one the builder stopped listing, and keeps the site's price. Perry
+ * lists Star Farms on four pages, one for each lot width; the 60' page
+ * drew once without a single card, and the 3638F, listed there at
+ * $1,142,900, was kept for the one home of it the 75' page showed and
+ * proposed at that home's $1,534,900 (Jeff, 2026-12-17: "3638F from Perry
+ * Homes is incorrect on price"). The run read nothing the site has from
+ * that page's folder, twenty plans and five homes of them (unreadFolders).
  *
  * `known` is the connection's records by plan key (preparePlans). Returns
  * the kept plans, to be added to the run's and linked. Pure.
@@ -206,11 +240,14 @@ export function keptForTheirHomes(
     if (!key || listed.has(key) || ruled.has(key)) continue;
     homesOf.set(key, [...(homesOf.get(key) ?? []), home]);
   }
+  const unread = unreadFolders(plans, known);
   const kept: NormalizedPlan[] = [];
   for (const [key, homes] of homesOf) {
     const record = known.get(key);
     if (!record || !text(record.name)) continue;
-    const cheapest = homes.filter((h) => priceOf(h) !== null).sort((a, b) => priceOf(a)! - priceOf(b)!)[0] ?? null;
+    // Its own page's folder unread, the plan was not looked for: the site's price stands.
+    const looked = !unread.has(folderOf(record.sourceUrl) ?? "");
+    const cheapest = looked ? (homes.filter((h) => priceOf(h) !== null).sort((a, b) => priceOf(a)! - priceOf(b)!)[0] ?? null) : null;
     kept.push({
       ...(record as NormalizedPlan),
       planKey: key,
