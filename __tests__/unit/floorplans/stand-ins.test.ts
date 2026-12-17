@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { homesOfPlan, keptForTheirHomes, standInPlan, withFormerPictures, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
+import { homesOfPlan, keptForTheirHomes, standInPlan, unreadFolders, withFormerPictures, withStandIns, type StandInRule } from "@/lib/floorplans/stand-ins";
 import { linkQuickMoveIns } from "@/lib/floorplans/quick-move-ins";
 import type { NormalizedPlan } from "@/lib/floorplans/types";
 
@@ -300,5 +300,52 @@ describe("a tour the plan's page said it does not have is not brought back with 
     const back = withFormerPictures(read, { galleryImages: ["https://x.example/a.jpg"], blueprintImages: [], virtualTourUrl: "https://www.youtube.com/watch?v=8R3T-tDhhII" });
     expect(back.virtualTourUrl).toBeNull();
     expect(back.galleryImages).toEqual(["https://x.example/a.jpg"]);
+  });
+});
+
+// Perry at Star Farms (Jeff, 2026-12-17: "3638F from Perry Homes is incorrect
+// on price"): the 60' page drew without its cards, and the 3638F it lists at
+// $1,142,900 was proposed at the $1,534,900 of its one home on the 75' page.
+describe("a plan whose own page of the builder's site went unread keeps the site's price", () => {
+  const perry = "https://www.perryhomes.com/new-homes/florida/southwest-florida/star-farms-at-lakewood-ranch";
+  const sixty = `${perry}/star-farms-at-lakewood-ranch-60`;
+  const seventyFive = `${perry}/star-farms-at-lakewood-ranch-75`;
+  const design = plan({ planKey: "3638f", name: "3638F", price: 1_142_900, priceDisplay: "$1,142,900", sourceUrl: `${sixty}/3638f` });
+  const thoroughbred = home({
+    planKey: "3712-thoroughbred-court",
+    name: "3712 Thoroughbred Court",
+    price: 1_534_900,
+    priceDisplay: "$1,534,900",
+    relatedPlanName: "3638F",
+    sourceUrl: `${seventyFive}/3712-thoroughbred-court`,
+  });
+  const other75 = plan({ planKey: "3368f", name: "3368F", sourceUrl: `${seventyFive}/3368f` });
+  const another75 = plan({ planKey: "3155f", name: "3155F", sourceUrl: `${seventyFive}/3155f` });
+  const known = new Map<string, Partial<NormalizedPlan> | null>([
+    ["3638f", design],
+    ["2546f", plan({ planKey: "2546f", name: "2546F", sourceUrl: `${sixty}/2546f` })],
+    ["3510-pinto-lane", home({ planKey: "3510-pinto-lane", name: "3510 Pinto Lane", relatedPlanName: "3638F", sourceUrl: `${sixty}/3510-pinto-lane/` })],
+    ["3368f", other75],
+    ["3712-thoroughbred-court", thoroughbred],
+  ]);
+
+  it("knows the folder none of the site's records were read from", () => {
+    expect([...unreadFolders([other75, thoroughbred], known)]).toEqual([sixty]);
+    // Read in part, the page was read.
+    expect([...unreadFolders([other75, thoroughbred, plan({ planKey: "2546f", name: "2546F", sourceUrl: `${sixty}/2546f?tab=plan` })], known)]).toEqual([]);
+    // One record of its own in a folder says nothing of a page.
+    const alone = new Map<string, Partial<NormalizedPlan> | null>([["3638f", design], ["3368f", other75]]);
+    expect([...unreadFolders([other75, thoroughbred], alone)]).toEqual([]);
+  });
+
+  it("keeps the plan for its home at the site's price, not the home's", () => {
+    const kept = keptForTheirHomes(linkQuickMoveIns([other75, another75, thoroughbred]), known);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ planKey: "3638f", price: 1_142_900, priceDisplay: "$1,142,900", hasQuickMoveIns: true });
+  });
+
+  it("still takes its cheapest home's price once the rest of its page is read without it", () => {
+    const run = linkQuickMoveIns([other75, another75, thoroughbred, plan({ planKey: "2546f", name: "2546F", sourceUrl: `${sixty}/2546f` })]);
+    expect(keptForTheirHomes(run, known)[0]).toMatchObject({ planKey: "3638f", price: 1_534_900, priceDisplay: "$1,534,900" });
   });
 });
