@@ -100,7 +100,7 @@ const BUILDER_EXTRACTORS: Record<string, Extractor> = {
   "Homes by WestBay": extractWestBay,
   // KB writes every plan card's record into its page (kb.ts).
   "KB Home": extractKb,
-  // AR Homes' community pages draw their plans from WordPress (arhomes.ts).
+  // AR Homes' plans are listed by village on Lakewood Ranch's home finder and read off arhomes.com (arhomes.ts).
   "Arthur Rutenberg": extractArHomes,
   // Cardel's homes for sale are on Florida's quick move-ins page (cardel.ts).
   "Cardel Homes": extractCardel,
