@@ -30,6 +30,8 @@ export interface ChangeGroup<T extends GroupableChange> {
   status: string;
   /** When the earliest of the rows was queued. */
   createdAt: string;
+  /** When the newest of the rows was queued: the last time a run found something to change on the plan. */
+  latestAt: string;
 }
 
 /**
@@ -55,13 +57,15 @@ export function groupChanges<T extends GroupableChange>(changes: T[]): ChangeGro
     )[0];
     const lead = structural ?? newest;
     const statuses = new Set(rows.map((r) => r.status));
+    const queued = rows.map((r) => r.created_at).sort();
     return {
       key,
       rows,
       lead,
       kind: lead.change_type,
       status: statuses.size === 1 ? rows[0].status : "mixed",
-      createdAt: rows.map((r) => r.created_at).sort()[0],
+      createdAt: queued[0],
+      latestAt: queued[queued.length - 1],
     };
   });
 }

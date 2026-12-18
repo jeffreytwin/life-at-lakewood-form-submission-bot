@@ -24,7 +24,6 @@ import { standingDrawings } from "@/lib/floorplans/extractors/standing-pictures"
 import { classifyRoom, fileNameWords, orderGallery } from "@/lib/floorplans/gallery-order";
 import { pageLooksUnrendered } from "@/lib/floorplans/extractors/rendered";
 import { planViewerExtras, type PlanViewerExtras } from "@/lib/floorplans/extractors/planviewer";
-import { zondaCountsFor } from "@/lib/floorplans/extractors/zonda";
 import { asTour, bathsStated, namesAnAddress, planInHomeLabel, streetAlone, weekleyCounts } from "@/lib/floorplans/standardize";
 import { looksLikeHighlights, looksLikeSpecList, looksLikeTagline, writtenInSentences } from "@/lib/floorplans/description";
 import { seriesOf as seriesOfPage } from "@/lib/floorplans/series-labels";
@@ -1396,10 +1395,13 @@ export async function readPlanPageWithClaude(
   // A list gives the plans it prices; the rest carry their price on their
   // own page, in a band under the title (Jeff, 2026-09-22, SimplyDwell).
   const price = plan.price ?? statedPrice(page.price, content);
-  // A floor plan whose page embeds Zonda's viewer has its counts from the
-  // viewer, as ranges whose top the site shows (zonda.ts; Homes by Towne,
-  // Jeff 2026-09-26). A home's own counts are its own.
-  const zonda = plan.quickMoveIn ? null : await zondaCountsFor(html, plan.name);
+  // A plan's counts are the ones its builder's page states. Homes by
+  // Towne's pages embed a viewer that gives them as ranges with every
+  // option taken ("3-4 Bathrooms"), and the site showed the top of each
+  // for a while (Jeff, 2026-09-26): Aviso read 4 bathrooms where its page
+  // says "3 Bath" and it has 3, and on a night its page went unread the
+  // list's 3 was proposed, then the viewer's 4 again the night after
+  // (Jeff, 2026-12-18). The viewer is no longer asked.
   const fromPage = descriptionFromPage(plan, page.description);
   const raw = fromPage.raw;
   // A home's page leads its description with the state the house is in.
@@ -1424,12 +1426,12 @@ export async function readPlanPageWithClaude(
     ...(plan.quickMoveIn ? { relatedPlanName: relatedNameFromPage(plan.relatedPlanName, content) ?? plan.relatedPlanName } : {}),
     price,
     priceDisplay: plan.priceDisplay ?? money(price ?? undefined),
-    beds: zonda?.beds || strip?.beds || plan.beds || (page.beds ?? ""),
+    beds: strip?.beds || plan.beds || (page.beds ?? ""),
     // Where Perry's page gives full and half baths as two counts ("4 Baths
     // 3 Cars 1 Half Baths"), those counts decide, not a reading that dropped
     // the half baths or added them up (standardize.ts, bathsStated; Jeff,
     // 2026-09-24). David Weekley's strip decides its own the same way.
-    baths: zonda?.baths || bathsStated(content) || strip?.baths || plan.baths || (page.baths ?? ""),
+    baths: bathsStated(content) || strip?.baths || plan.baths || (page.baths ?? ""),
     sqft: plan.sqft ?? statedSqft(livingSqft(page.sqft, content), content, plan.name),
     // David Weekley's strip gives its garage too, and a card's garage is
     // no more to be trusted than its baths (Jeff, 2026-12-03).
