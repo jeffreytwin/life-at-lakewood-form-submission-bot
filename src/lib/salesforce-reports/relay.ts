@@ -4,8 +4,9 @@
  * Report Relay" catches a request from here naming a report, runs that
  * report through the Salesforce Analytics API, and posts the result back
  * to one of the hub's webhooks. So the hub decides which reports are
- * pulled and when (the daily cron, or the Overview page's Refresh button),
- * and a new report is a line in the list below rather than a new Zap.
+ * pulled and when (the half-hourly and daily crons, or the Overview page's
+ * Refresh button), and a new report is a line in the list below rather
+ * than a new Zap.
  *
  * The Zap's hook address is in ZAPIER_REPORT_RELAY_HOOK. Each request is
  * { report_id, details, path }: the Salesforce report's id, "true" to
@@ -55,7 +56,8 @@ export const SITE_METRIC_REPORTS: RelayReport[] = [
  * would multiply a day-by-day result by the number of owners. Salesforce
  * caps a report name at 40 characters, so the Longboat Key hand raise copy
  * is "Hand Raises by Day - Longboat Key"; the site comes from each report's
- * Lead Source filter, not its name.
+ * Lead Source filter, not its name. These ten are asked for every half hour
+ * (Jeff, 2026-12-18; cron/site-metrics), the monthly ones above once a day.
  */
 export const SITE_METRIC_DAY_REPORTS: RelayReport[] = [
   siteMetric("Site Joins by Day - Life at Lakewood", "00OUp000007qJ49MAE"),
