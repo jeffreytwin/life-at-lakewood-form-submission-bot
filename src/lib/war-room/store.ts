@@ -8,7 +8,7 @@
 
 import { supabase } from "@/lib/supabase/client";
 import type { ExpenseItem } from "./expense-items";
-import type { SetAsideMonth } from "./bands";
+import type { AgentGoal, SetAsideMonth } from "./bands";
 import {
   EXPENSE_CATEGORIES,
   GOAL_METRICS,
@@ -426,25 +426,33 @@ export async function listOwnerHandRaises(year: number): Promise<{ rows: OwnerHa
   };
 }
 
-/** A salesperson's goal for the year: contracts booked. */
-export interface AgentGoal {
-  name: string;
-  contracts: number;
-}
-
 /** The lower-case, letters-only name a goal is kept under (bands.ts, personKey). */
 const goalKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
 
+/** Each salesperson's goal for the year: a number of contracts, or a commission-to-agent amount (migrations 111, 112). */
 export async function listAgentGoals(year: number): Promise<AgentGoal[]> {
-  const { data, error } = await supabase.from("wr_agent_goals").select("name, contracts").eq("year", year);
+  const { data, error } = await supabase.from("wr_agent_goals").select("name, contracts, commission").eq("year", year);
   if (error) throw error;
-  return (data ?? []).map((r) => ({ name: r.name, contracts: Number(r.contracts) }));
+  return (data ?? []).flatMap((r): AgentGoal[] => {
+    const commission = r.commission === null || r.commission === undefined ? null : Number(r.commission);
+    if (commission !== null && commission > 0) return [{ name: r.name, kind: "commission", target: commission }];
+    const contracts = Number(r.contracts);
+    return contracts > 0 ? [{ name: r.name, kind: "contracts", target: contracts }] : [];
+  });
 }
 
 /** Replace the year's goals: anyone not in `goals` has theirs cleared. */
 export async function saveAgentGoals(year: number, goals: AgentGoal[]): Promise<void> {
   const now = new Date().toISOString();
-  const rows = goals.map((g) => ({ year, person_key: goalKey(g.name), name: g.name, contracts: g.contracts, updated_at: now }));
+  // Both columns every time: a goal that changes kind leaves nothing of the old one behind.
+  const rows = goals.map((g) => ({
+    year,
+    person_key: goalKey(g.name),
+    name: g.name,
+    contracts: g.kind === "contracts" ? g.target : null,
+    commission: g.kind === "commission" ? g.target : null,
+    updated_at: now,
+  }));
   if (rows.length > 0) {
     const { error } = await supabase.from("wr_agent_goals").upsert(rows, { onConflict: "year,person_key" });
     if (error) throw error;

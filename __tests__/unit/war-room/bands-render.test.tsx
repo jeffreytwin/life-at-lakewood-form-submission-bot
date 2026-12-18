@@ -66,7 +66,11 @@ describe("the bands, rendered", () => {
             { month: "2026-10", name: "Ada Park", count: 900 },
           ],
           handRaisesSince: "2026-03",
-          goals: [{ name: "Ada Park", contracts: 4 }],
+          goals: [
+            { name: "Ada Park", kind: "contracts", target: 4 },
+            { name: "Ben Ortiz", kind: "commission", target: 40000 },
+            { name: "Di Moss", kind: "commission", target: 90000 },
+          ],
           months: ["2026-11"],
           year: 2026,
           yearShare: 0.5,
@@ -93,6 +97,9 @@ describe("the bands, rendered", () => {
     expect(row("Ada Park")).toContain("Rookie");
     expect(row("Ben Ortiz")).toContain("Inactive");
     expect(row("Ben Ortiz")).not.toContain("Rookie");
+    // Ben's goal is commission to the agent: $15,000 of $40,000 with half the year gone.
+    expect(row("Ben Ortiz")).toContain("$15K / $40K");
+    expect(row("Ben Ortiz")).toContain("Behind");
     // Not on the Agents page: an initial for a picture, no tag.
     expect(row("Cy Lane")).toContain(">C</span>");
     expect(row("Cy Lane")).not.toContain("wr-tag ");
@@ -102,9 +109,13 @@ describe("the bands, rendered", () => {
     expect(html).toContain("Overall close rate arrives with its Salesforce report");
     expect(html).not.toContain("Hand raises by agent are held from");
 
-    // Before the report has sent the column, it is blank and the table says why.
-    const before = band([person("Ada Park", 1200000, 0, 0)]);
+    // Before the report has sent the column, it is blank and the table says why;
+    // a commission goal shows, with no pace to give yet.
+    const before = band([person("Ada Park", 1200000, 0, 0), person("Ben Ortiz", 900000, 0, 0)]);
     expect(before).toContain("fills in the next time the Salesforce report comes through");
+    const benBefore = before.slice(before.indexOf(">Ben Ortiz<"), before.indexOf("</tr>", before.indexOf(">Ben Ortiz<")));
+    expect(benBefore).toContain("$40K");
+    expect(benBefore).not.toContain("wr-agent-pace");
     // Once the overall close rates have come through, they show and the note goes.
     const after = band([person("Ada Park", 1200000, 18000, 2)], [agent("Ada Park", { closeRateAllTime: 0.0362 })]);
     expect(after).toContain("3.6%");
