@@ -185,8 +185,8 @@ describe("agent performance", () => {
       agents: agentStandings(roster, "2026-12-18"),
       handRaises: raises,
       goals: [
-        { name: "ada park", contracts: 4 },
-        { name: "Cy Lane", contracts: 6 },
+        { name: "ada park", kind: "contracts", target: 4 },
+        { name: "Cy Lane", kind: "contracts", target: 6 },
       ],
       yearShare,
     });
@@ -208,18 +208,73 @@ describe("agent performance", () => {
     expect(rows(["2026-01"])[2]).toMatchObject({ name: "Cy Lane", handRaises: 0 });
   });
 
+  it("leaves the owner off the table, booked or not, and keeps her contracts everywhere else", () => {
+    const owners = [contract("2026-02", "Life At Lakewood", "Lynn Brown", 40000, 20000), ...contracts];
+    const people = buildPeopleMonths(owners, 2026);
+    const listed = agentPerformance({
+      people,
+      months: ["2026-02"],
+      yearMonths: ["2026-01", "2026-02"],
+      agents: agentStandings([...roster, { name: "lynn  brown", isActive: true, startDate: null }], "2026-12-18"),
+      handRaises: raises,
+      goals: [],
+      yearShare: 0.5,
+    });
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Di Moss", "Cy Lane"]);
+    // Still among the people the contracts are added up for.
+    expect(sumPeople(people, ["2026-02"]).map((p) => p.name)).toContain("Lynn Brown");
+  });
+
   it("holds the year's contracts against the goal, whatever the period", () => {
     // Ada booked two of her four this year; half the year has gone.
     for (const months of [["2026-01"], ["2026-02"], ["2026-01", "2026-02"]]) {
-      expect(rows(months)[0]).toMatchObject({ goal: 4, pace: { booked: 2, progress: 0.5, status: "on_pace", projected: 4 } });
+      expect(rows(months)[0]).toMatchObject({
+        goal: { kind: "contracts", target: 4 },
+        pace: { booked: 2, progress: 0.5, status: "on_pace", projected: 4 },
+      });
     }
     expect(rows(["2026-02"], 0.9)[0].pace).toMatchObject({ status: "behind" });
     expect(rows(["2026-02"], 0.25)[0].pace).toMatchObject({ status: "ahead", projected: 8 });
     // A goal and nothing booked yet.
     const cy = rows(["2026-02"]).find((r) => r.name === "Cy Lane")!;
-    expect(cy).toMatchObject({ goal: 6, pace: { booked: 0, progress: 0, status: "behind", projected: 0 } });
+    expect(cy).toMatchObject({ goal: { kind: "contracts", target: 6 }, pace: { booked: 0, progress: 0, status: "behind", projected: 0 } });
     // No goal, no pace.
     expect(rows(["2026-02"]).find((r) => r.name === "Di Moss")).toMatchObject({ goal: null, pace: null });
+  });
+
+  it("holds the year's commission to the agent against a commission goal", () => {
+    const deal = (month: string, agentCommission: number | null): BookedFigures => ({
+      ...contract(month, "Life At Lakewood", "Ada Park", 20000, 9000),
+      agentCommission,
+    });
+    const paced = (deals: BookedFigures[], months = ["2026-02"]) =>
+      agentPerformance({
+        people: buildPeopleMonths(deals, 2026),
+        months,
+        yearMonths: ["2026-01", "2026-02", "2026-03"],
+        agents: agentStandings(roster, "2026-12-18"),
+        handRaises: [],
+        goals: [
+          { name: "Ada Park", kind: "commission", target: 100000 },
+          { name: "Di Moss", kind: "commission", target: 80000 },
+        ],
+        yearShare: 0.5,
+      });
+    // $30,000 and $25,000.50 over the year, whatever the period: 55% of $100,000 with half the year gone.
+    const ada = paced([deal("2026-01", 30000), deal("2026-02", 25000.5), deal("2026-03", null)])[0];
+    expect(ada.goal).toEqual({ kind: "commission", target: 100000 });
+    expect(ada.pace).toMatchObject({ booked: 55000.5, status: "ahead", projected: 110001 });
+    expect(ada.pace!.progress).toBeCloseTo(0.550005, 6);
+    // Contracts, but commission to the agent on none of them yet: not known, which isn't $0 and behind.
+    expect(paced([deal("2026-01", null), deal("2026-02", null)])[0]).toMatchObject({
+      goal: { kind: "commission", target: 100000 },
+      pace: null,
+    });
+    // Nothing booked this year is none of it.
+    expect(paced([deal("2026-02", 1000)]).find((r) => r.name === "Di Moss")).toMatchObject({
+      goal: { kind: "commission", target: 80000 },
+      pace: { booked: 0, status: "behind" },
+    });
   });
 });
 

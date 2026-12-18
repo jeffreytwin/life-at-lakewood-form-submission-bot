@@ -15,7 +15,10 @@ import {
   sumExpenses,
   sumSetAside,
   SET_ASIDE_LABELS,
+  AGENT_GOAL_KINDS,
   agentPerformance,
+  type AgentGoal,
+  type AgentGoalKind,
   type AgentHandRaiseMonth,
   type AgentStanding,
   type SetAsideMonth,
@@ -437,6 +440,11 @@ const pct = (rate: number | null) => (rate === null ? "—" : `${(rate * 100).to
 
 const PACE_WORD = { ahead: "Ahead", on_pace: "On pace", behind: "Behind" } as const;
 
+const GOAL_KIND_LABELS: Record<AgentGoalKind, string> = { contracts: "Contracts", commission: "Agent commission" };
+
+/** A goal, or progress toward one, as its kind counts: "24" contracts, "$250K" of commission. */
+const goalAmount = (kind: AgentGoalKind, n: number) => (kind === "commission" ? money(n) : count(n));
+
 /** A salesperson's picture, or their initial with none. */
 function Avatar({ name, photo }: { name: string; photo: string | null }) {
   return (
@@ -471,8 +479,8 @@ export function AgentPerformanceBand({
   handRaises: AgentHandRaiseMonth[];
   /** The first month hand raises by agent are held for ("2026-03"); null: none */
   handRaisesSince: string | null;
-  /** Each salesperson's goal for the year, in contracts */
-  goals: { name: string; contracts: number }[];
+  /** Each salesperson's goal for the year: contracts, or commission to the agent */
+  goals: AgentGoal[];
   months: string[];
   year: number;
   /** The share of the year gone by, 0–1 */
@@ -506,7 +514,14 @@ export function AgentPerformanceBand({
     | "pace"
     | "avgDealSize";
   const [sort, onSort] = useSort<AgentKey>();
-  const listed = inOrder(people, sort, (p, key) => (key === "pace" ? (p.pace?.progress ?? null) : p[key]));
+  // Goals are of two kinds, so the Goal column sorts contracts goals together and commission goals together.
+  const listed = inOrder(people, sort, (p, key) =>
+    key === "pace"
+      ? (p.pace?.progress ?? null)
+      : key === "goal"
+        ? p.goal && (p.goal.kind === "commission" ? 1e6 + p.goal.target : p.goal.target)
+        : p[key],
+  );
   const [editing, setEditing] = useState(false);
 
   const booked = people.filter((p) => p.contracts > 0);
@@ -564,14 +579,19 @@ export function AgentPerformanceBand({
                   >
                     Commission to Agent
                   </SortTh>
-                  <SortTh k="goal" sort={sort} onSort={onSort} title={`Contracts to book in ${year}; set with Edit Goals`}>
+                  <SortTh
+                    k="goal"
+                    sort={sort}
+                    onSort={onSort}
+                    title={`The goal for ${year}: contracts to book, or commission to the agent; set with Edit Goals`}
+                  >
                     {year} Goal
                   </SortTh>
                   <SortTh
                     k="pace"
                     sort={sort}
                     onSort={onSort}
-                    title={`Contracts booked so far in ${year} against the goal, held to the share of the year gone by`}
+                    title={`${year} so far against the goal, held to the share of the year gone by`}
                   >
                     Pace
                   </SortTh>
@@ -610,18 +630,24 @@ export function AgentPerformanceBand({
                     <td style={NUM}>{pct(p.closeRateAllTime)}</td>
                     <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
                     <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
-                    <td style={NUM}>{p.goal === null ? "—" : count(p.goal)}</td>
+                    <td style={NUM} title={p.goal ? GOAL_KIND_LABELS[p.goal.kind] : undefined}>
+                      {p.goal ? goalAmount(p.goal.kind, p.goal.target) : "—"}
+                    </td>
                     <td
                       style={NUM}
                       title={
-                        p.pace
-                          ? `${count(p.pace.booked)} of ${count(p.goal ?? 0)} booked in ${year}; at this rate the year ends at ${count(Math.round(p.pace.projected))}`
-                          : undefined
+                        p.goal && p.pace
+                          ? `${goalAmount(p.goal.kind, p.pace.booked)} of ${goalAmount(p.goal.kind, p.goal.target)} ${
+                              p.goal.kind === "commission" ? "in commission to the agent" : "booked"
+                            } in ${year}; at this rate the year ends at ${goalAmount(p.goal.kind, Math.round(p.pace.projected))}`
+                          : p.goal
+                            ? "Commission to Agent hasn't come through from Salesforce yet"
+                            : undefined
                       }
                     >
-                      {p.pace ? (
+                      {p.goal && p.pace ? (
                         <>
-                          {count(p.pace.booked)} / {count(p.goal ?? 0)}
+                          {goalAmount(p.goal.kind, p.pace.booked)} / {goalAmount(p.goal.kind, p.goal.target)}
                           <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
                         </>
                       ) : (
@@ -636,8 +662,8 @@ export function AgentPerformanceBand({
           </div>
           <p className="wr-status-foot">
             Hand raises, contracts, post-split, commission and deal size follow the period above. Close rates are
-            Salesforce&apos;s, whatever the period. Goal and pace are for {year}: contracts booked so far against the
-            goal.
+            Salesforce&apos;s, whatever the period. Goal and pace are for {year}: contracts booked, or commission to
+            the agent, so far against the goal.
             {raisesShort && ` Hand raises by agent are held from ${monthLabel(handRaisesSince)} on.`}
             {noOverallRate && " Overall close rate arrives with its Salesforce report."}
             {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
@@ -661,7 +687,8 @@ export function AgentPerformanceBand({
 }
 
 /**
- * Each listed salesperson's goal for the year. `others` are goals held for
+ * Each listed salesperson's goal for the year: a kind (contracts, or
+ * commission to the agent) and its number. `others` are goals held for
  * people not on the table just now (someone with no contracts in the
  * period who is no longer active): kept as they are, since a save replaces
  * the year's goals.
@@ -674,28 +701,37 @@ function EditAgentGoalsModal({
   onSaved,
 }: {
   year: number;
-  people: { name: string; goal: number | null }[];
-  others: { name: string; contracts: number }[];
+  people: { name: string; goal: { kind: AgentGoalKind; target: number } | null }[];
+  others: AgentGoal[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(people.map((p) => [p.name, p.goal === null ? "" : String(p.goal)])),
+  const [values, setValues] = useState<Record<string, { kind: AgentGoalKind; target: string }>>(() =>
+    Object.fromEntries(
+      people.map((p) => [p.name, { kind: p.goal?.kind ?? "contracts", target: p.goal ? String(p.goal.target) : "" }]),
+    ),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const set = (name: string, change: Partial<{ kind: AgentGoalKind; target: string }>) =>
+    setValues((v) => ({ ...v, [name]: { ...v[name], ...change } }));
 
   async function save() {
-    const goals: { name: string; contracts: number }[] = [...others];
+    const goals: AgentGoal[] = [...others];
     for (const p of people) {
-      const typed = (values[p.name] ?? "").replace(/[,\s]/g, "");
+      const { kind, target: raw } = values[p.name] ?? { kind: "contracts" as const, target: "" };
+      const typed = raw.replace(/[$,\s]/g, "");
       if (typed === "") continue;
-      const contracts = Number(typed);
-      if (!Number.isInteger(contracts) || contracts <= 0) {
-        setError(`${p.name}: enter a whole number of contracts above zero, or leave it blank`);
+      const target = Number(typed);
+      if (kind === "contracts" ? !Number.isInteger(target) || target <= 0 : !(target > 0)) {
+        setError(
+          kind === "contracts"
+            ? `${p.name}: enter a whole number of contracts above zero, or leave it blank`
+            : `${p.name}: enter a dollar amount above zero, or leave it blank`,
+        );
         return;
       }
-      goals.push({ name: p.name, contracts });
+      goals.push({ name: p.name, kind, target });
     }
     setSaving(true);
     setError(null);
@@ -719,22 +755,38 @@ function EditAgentGoalsModal({
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} agent goals`}>
         <h3>{year} Agent Goals</h3>
         <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 16 }}>
-          Contracts each agent is to book in {year}. Leave one blank to remove it.
+          Each agent&apos;s goal for {year} is one or the other: contracts to book, or commission to the agent in whole
+          dollars (250000). Leave one blank to remove it.
         </p>
         <div className="wr-agent-goals">
-          {people.map((p, i) => (
-            <label key={p.name} htmlFor={`agent-goal-${i}`}>
-              <span>{p.name}</span>
-              <input
-                id={`agent-goal-${i}`}
-                className="form-input"
-                inputMode="numeric"
-                placeholder="Contracts"
-                value={values[p.name] ?? ""}
-                onChange={(e) => setValues({ ...values, [p.name]: e.target.value })}
-              />
-            </label>
-          ))}
+          {people.map((p, i) => {
+            const v = values[p.name] ?? { kind: "contracts" as const, target: "" };
+            return (
+              <div className="wr-agent-goal" key={p.name}>
+                <label htmlFor={`agent-goal-${i}`}>{p.name}</label>
+                <select
+                  className="form-input"
+                  aria-label={`${p.name}: kind of goal`}
+                  value={v.kind}
+                  onChange={(e) => set(p.name, { kind: e.target.value as AgentGoalKind })}
+                >
+                  {AGENT_GOAL_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {GOAL_KIND_LABELS[kind]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  id={`agent-goal-${i}`}
+                  className="form-input"
+                  inputMode="numeric"
+                  placeholder={v.kind === "commission" ? "Dollars" : "Contracts"}
+                  value={v.target}
+                  onChange={(e) => set(p.name, { target: e.target.value })}
+                />
+              </div>
+            );
+          })}
         </div>
         {error && <div className="wr-error">{error}</div>}
         <div className="modal-actions">

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const state = vi.hoisted(() => ({ saved: [] as { year: number; goals: { name: string; contracts: number }[] }[] }));
+type Goal = { name: string; kind: string; target: number };
+const state = vi.hoisted(() => ({ saved: [] as { year: number; goals: { name: string; kind: string; target: number }[] }[] }));
 
 vi.mock("@/lib/war-room/store", () => ({
-  saveAgentGoals: vi.fn(async (year: number, goals: { name: string; contracts: number }[]) => {
+  saveAgentGoals: vi.fn(async (year: number, goals: Goal[]) => {
     state.saved.push({ year, goals });
   }),
 }));
@@ -25,10 +26,24 @@ beforeEach(() => {
 });
 
 describe("PUT /api/internal/war-room/agent-goals", () => {
-  it("saves the year's goals as given", async () => {
-    const res = await put({ year: 2026, goals: [{ name: " Ada Park ", contracts: 30 }, { name: "Ben Ortiz", contracts: 12 }] });
+  it("saves the year's goals as given, in contracts or in commission to the agent", async () => {
+    const res = await put({
+      year: 2026,
+      goals: [
+        { name: " Ada Park ", kind: "contracts", target: 30 },
+        { name: "Ben Ortiz", kind: "commission", target: 250000.5 },
+      ],
+    });
     expect(res.status).toBe(200);
-    expect(state.saved).toEqual([{ year: 2026, goals: [{ name: "Ada Park", contracts: 30 }, { name: "Ben Ortiz", contracts: 12 }] }]);
+    expect(state.saved).toEqual([
+      {
+        year: 2026,
+        goals: [
+          { name: "Ada Park", kind: "contracts", target: 30 },
+          { name: "Ben Ortiz", kind: "commission", target: 250000.5 },
+        ],
+      },
+    ]);
   });
 
   it("clears every goal with an empty list", async () => {
@@ -36,13 +51,15 @@ describe("PUT /api/internal/war-room/agent-goals", () => {
     expect(state.saved).toEqual([{ year: 2026, goals: [] }]);
   });
 
-  it("refuses a goal that isn't a whole number above zero, a name with no letters, and the same person twice", async () => {
+  it("refuses a goal of no known kind, one that isn't above zero, part of a contract, a name with no letters, and the same person twice", async () => {
     for (const goals of [
-      [{ name: "Ada Park", contracts: 0 }],
-      [{ name: "Ada Park", contracts: 2.5 }],
-      [{ name: "Ada Park", contracts: -3 }],
-      [{ name: "123", contracts: 5 }],
-      [{ name: "Ada Park", contracts: 5 }, { name: "ada  park", contracts: 6 }],
+      [{ name: "Ada Park", kind: "contracts", target: 0 }],
+      [{ name: "Ada Park", kind: "contracts", target: 2.5 }],
+      [{ name: "Ada Park", kind: "commission", target: -3 }],
+      [{ name: "Ada Park", kind: "revenue", target: 5 }],
+      [{ name: "Ada Park", contracts: 5 }],
+      [{ name: "123", kind: "contracts", target: 5 }],
+      [{ name: "Ada Park", kind: "contracts", target: 5 }, { name: "ada  park", kind: "commission", target: 6 }],
     ]) {
       expect((await put({ year: 2026, goals })).status).toBe(400);
     }

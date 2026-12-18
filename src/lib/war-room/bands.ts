@@ -341,15 +341,27 @@ export function buildAgentHandRaiseMonths(
   return [...totals.values()].sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name));
 }
 
+/** What an agent's goal for the year counts: contracts booked, or commission to the agent in dollars (Jeff, 2026-12-18: one or the other). */
+export const AGENT_GOAL_KINDS = ["contracts", "commission"] as const;
+export type AgentGoalKind = (typeof AGENT_GOAL_KINDS)[number];
+
+/** A salesperson's goal for the year. */
+export interface AgentGoal {
+  name: string;
+  kind: AgentGoalKind;
+  /** A number of contracts, or dollars of commission to the agent */
+  target: number;
+}
+
 /** How a salesperson stands against their goal for the year. */
 export interface AgentPace {
-  /** Contracts booked this year so far */
+  /** This year so far, in what the goal counts: contracts booked, or dollars of commission to the agent */
   booked: number;
   /** booked ÷ goal */
   progress: number;
   /** Against the share of the year gone by, as the page's Big Goals are judged */
   status: PaceStatus;
-  /** Where the year ends at this rate, in contracts */
+  /** Where the year ends at this rate, in what the goal counts */
   projected: number;
 }
 
@@ -367,20 +379,35 @@ export interface AgentRow {
   postSplit: number;
   /** In the period; null when none of its contracts has it */
   agentCommission: number | null;
-  /** Their goal for the year, in contracts; null with none set */
-  goal: number | null;
-  /** Null with no goal */
+  /** Their goal for the year; null with none set */
+  goal: { kind: AgentGoalKind; target: number } | null;
+  /**
+   * Null with no goal, and for a commission goal while none of the year's
+   * contracts carries commission to the agent yet: unknown, not $0.
+   */
   pace: AgentPace | null;
   /** In the period; null when none of its contracts has an offering amount */
   avgDealSize: number | null;
 }
 
 /**
+ * People who book contracts and are not agents to be measured, left off
+ * the Agent Performance table (Jeff, 2026-12-18, about Lynn Brown, who
+ * owns the business). Their contracts still count everywhere else on the
+ * War Room.
+ */
+export const OFF_AGENT_PERFORMANCE: string[] = ["Lynn Brown"];
+
+const offAgentPerformance = new Set(OFF_AGENT_PERFORMANCE.map((name) => personKey(name)));
+
+/**
  * The Agent Performance table: everyone who booked a contract in `months`,
  * biggest post-split first, then the active agents who haven't, most hand
  * raises first. Hand raises, contracts, post-split, commission and deal
- * size are for `months`; the goal is for the year and pace is the year's
- * contracts so far against it, whatever the period.
+ * size are for `months`; the goal is for the year and pace is the year so
+ * far against it, in contracts or in commission to the agent as the goal
+ * is, whatever the period. The people in
+ * OFF_AGENT_PERFORMANCE are left out.
  */
 export function agentPerformance(input: {
   people: PersonMonth[];
@@ -390,13 +417,15 @@ export function agentPerformance(input: {
   yearMonths: string[];
   agents: AgentStanding[];
   handRaises: AgentHandRaiseMonth[];
-  goals: { name: string; contracts: number }[];
+  goals: AgentGoal[];
   /** The share of the year gone by, 0–1 */
   yearShare: number;
 }): AgentRow[] {
   const wanted = new Set(input.months);
   const standing = new Map(input.agents.map((a) => [personKey(a.name), a]));
-  const goals = new Map(input.goals.map((g) => [personKey(g.name), g.contracts]));
+  const goals = new Map(
+    input.goals.filter((g) => g.target > 0).map((g) => [personKey(g.name), { kind: g.kind, target: g.target }]),
+  );
   const raises = new Map<string, number>();
   const ownsRaises = new Set<string>();
   for (const h of input.handRaises) {
@@ -404,14 +433,16 @@ export function agentPerformance(input: {
     ownsRaises.add(key);
     if (wanted.has(h.month)) raises.set(key, (raises.get(key) ?? 0) + h.count);
   }
-  const ytd = new Map(sumPeople(input.people, input.yearMonths).map((p) => [personKey(p.name), p.contracts]));
+  const ytd = new Map(sumPeople(input.people, input.yearMonths).map((p) => [personKey(p.name), p]));
 
   const row = (p: PersonTotals): AgentRow => {
     const key = personKey(p.name);
     const who = standing.get(key) ?? null;
     const goal = goals.get(key) ?? null;
-    const booked = ytd.get(key) ?? 0;
-    const progress = goal ? booked / goal : 0;
+    const year = ytd.get(key);
+    // Nothing booked this year is none of either; contracts with no commission entered is not known.
+    const booked = goal?.kind === "commission" ? (year ? year.agentCommission : 0) : (year?.contracts ?? 0);
+    const progress = goal && booked !== null ? booked / goal.target : 0;
     return {
       name: p.name,
       standing: who,
@@ -422,7 +453,8 @@ export function agentPerformance(input: {
       postSplit: p.postSplit,
       agentCommission: p.agentCommission,
       goal,
-      pace: goal
+      pace:
+        goal && booked !== null
         ? {
             booked,
             progress,
@@ -434,10 +466,12 @@ export function agentPerformance(input: {
     };
   };
 
-  const booked = sumPeople(input.people, input.months).map(row);
+  const booked = sumPeople(input.people, input.months)
+    .filter((p) => !offAgentPerformance.has(personKey(p.name)))
+    .map(row);
   const listed = new Set(booked.map((r) => personKey(r.name)));
   const waiting = input.agents
-    .filter((a) => !a.inactive && !listed.has(personKey(a.name)))
+    .filter((a) => !a.inactive && !listed.has(personKey(a.name)) && !offAgentPerformance.has(personKey(a.name)))
     .map((a) => row({ name: a.name, contracts: 0, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null }))
     .sort((a, b) => (b.handRaises ?? 0) - (a.handRaises ?? 0) || a.name.localeCompare(b.name));
   return [...booked, ...waiting];

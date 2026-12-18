@@ -9,6 +9,7 @@ import {
   buildExpenseMonths,
   buildPeopleMonths,
   buildSiteMonths,
+  type AgentGoal,
   type FeedFreshness,
 } from "@/lib/war-room/bands";
 import { easternDate, projectExpenses } from "@/lib/war-room/metrics";
@@ -29,7 +30,6 @@ import {
   listOwnerHandRaises,
   listSetAside,
   type AdSpendRow,
-  type AgentGoal,
   type OwnerHandRaises,
   type RosterAgent,
 } from "@/lib/war-room/store";
@@ -56,7 +56,8 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  *   twelve months;
  * - `agentHandRaiseMonths`: each salesperson's hand raises, held since
  *   `handRaisesSince` ("2026-03": the hub's first month);
- * - `agentGoals`: each salesperson's goal for the year, in contracts;
+ * - `agentGoals`: each salesperson's goal for the year, in contracts or in
+ *   commission to the agent;
  * - `expenseMonths`: spending by category, with the estimates that stand
  *   in while QuickBooks is behind marked;
  * - `setAsideMonths`: giving, taxes and distributions, which are not

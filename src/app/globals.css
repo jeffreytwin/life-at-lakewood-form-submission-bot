@@ -1944,7 +1944,7 @@ table tbody tr.fp-fold > td > div {
 .wr-agent-pace-ahead, .wr-agent-pace-on_pace { color: var(--wr-green); }
 .wr-agent-pace-behind { color: var(--warning); }
 
-/* The goals window: a name and its number to a line. */
+/* The goals window: a name, the kind of goal and its number to a line. */
 .wr-agent-goals {
   display: flex;
   flex-direction: column;
@@ -1955,14 +1955,14 @@ table tbody tr.fp-fold > td > div {
   padding-right: 4px;
 }
 
-.wr-agent-goals label {
-  display: flex;
+.wr-agent-goal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px 120px;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 10px;
 }
 
-.wr-agent-goals .form-input { width: 120px; flex: none; }
+.wr-agent-goal label { margin: 0; }
 
 .wr-tag {
   display: inline-block;

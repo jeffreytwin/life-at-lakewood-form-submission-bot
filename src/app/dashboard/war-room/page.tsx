@@ -6,6 +6,7 @@ import {
   previousPeriodMonths,
   type ExpenseMonth,
   type FeedFreshness,
+  type AgentGoal,
   type AgentHandRaiseMonth,
   type AgentStanding,
   type PersonMonth,
@@ -50,7 +51,7 @@ interface Bands {
   agents?: AgentStanding[];
   agentHandRaiseMonths?: AgentHandRaiseMonth[];
   handRaisesSince?: string | null;
-  agentGoals?: { name: string; contracts: number }[];
+  agentGoals?: AgentGoal[];
   expenseMonths: ExpenseMonth[];
   setAsideMonths: SetAsideMonth[];
   feeds: FeedFreshness[];
