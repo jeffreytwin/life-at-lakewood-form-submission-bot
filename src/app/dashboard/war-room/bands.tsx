@@ -19,7 +19,6 @@ import {
   agentPerformance,
   type AgentGoal,
   type AgentGoalKind,
-  type AgentHandRaiseMonth,
   type AgentStanding,
   type SetAsideMonth,
   sumSites,
@@ -463,8 +462,6 @@ function Avatar({ name, photo }: { name: string; photo: string | null }) {
 export function AgentPerformanceBand({
   rows,
   agents,
-  handRaises,
-  handRaisesSince,
   goals,
   months,
   year,
@@ -476,9 +473,6 @@ export function AgentPerformanceBand({
   rows: PersonMonth[] | null;
   /** The Agents page's salespeople; someone who books and isn't among them has no picture, tags or close rates */
   agents: AgentStanding[];
-  handRaises: AgentHandRaiseMonth[];
-  /** The first month hand raises by agent are held for ("2026-03"); null: none */
-  handRaisesSince: string | null;
   /** Each salesperson's goal for the year: contracts, or commission to the agent */
   goals: AgentGoal[];
   months: string[];
@@ -496,15 +490,13 @@ export function AgentPerformanceBand({
         months,
         yearMonths: Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`),
         agents,
-        handRaises,
         goals,
         yearShare,
       }),
-    [rows, months, year, agents, handRaises, goals, yearShare],
+    [rows, months, year, agents, goals, yearShare],
   );
   type AgentKey =
     | "name"
-    | "handRaises"
     | "contracts"
     | "closeRate12m"
     | "closeRateAllTime"
@@ -528,8 +520,6 @@ export function AgentPerformanceBand({
   // Until the Salesforce report has sent the column once, it is blank for everyone.
   const noAgentCommission = booked.length > 0 && booked.every((p) => p.agentCommission === null);
   const noOverallRate = agents.length > 0 && agents.every((a) => a.closeRateAllTime === null);
-  // The hub has kept hand raises by agent since it began: a period reaching before then is short of them.
-  const raisesShort = handRaisesSince !== null && months.some((m) => m < handRaisesSince);
 
   return (
     <section className="card wr-card">
@@ -555,9 +545,6 @@ export function AgentPerformanceBand({
                 <tr>
                   <SortTh k="name" sort={sort} onSort={onSort} first="asc" text>
                     Agent
-                  </SortTh>
-                  <SortTh k="handRaises" sort={sort} onSort={onSort} title="Hand raises received in the period, from Salesforce">
-                    Hand Raises
                   </SortTh>
                   <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked in the period">
                     Contracts
@@ -624,7 +611,6 @@ export function AgentPerformanceBand({
                         )}
                       </span>
                     </td>
-                    <td style={NUM}>{p.handRaises === null ? "—" : count(p.handRaises)}</td>
                     <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
                     <td style={NUM}>{pct(p.closeRate12m)}</td>
                     <td style={NUM}>{pct(p.closeRateAllTime)}</td>
@@ -661,10 +647,9 @@ export function AgentPerformanceBand({
             </table>
           </div>
           <p className="wr-status-foot">
-            Hand raises, contracts, post-split, commission and deal size follow the period above. Close rates are
+            Contracts, post-split, commission and deal size follow the period above. Close rates are
             Salesforce&apos;s, whatever the period. Goal and pace are for {year}: contracts booked, or commission to
             the agent, so far against the goal.
-            {raisesShort && ` Hand raises by agent are held from ${monthLabel(handRaisesSince)} on.`}
             {noOverallRate && " Overall close rate arrives with its Salesforce report."}
             {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
           </p>

@@ -7,7 +7,6 @@ import {
   type ExpenseMonth,
   type FeedFreshness,
   type AgentGoal,
-  type AgentHandRaiseMonth,
   type AgentStanding,
   type PersonMonth,
   type SetAsideMonth,
@@ -47,10 +46,8 @@ interface Bands {
   sites: string[];
   siteMonths: SiteMonth[];
   peopleMonths: PersonMonth[];
-  /** These four are left out by a hub still on a version before them */
+  /** These two are left out by a hub still on a version before them */
   agents?: AgentStanding[];
-  agentHandRaiseMonths?: AgentHandRaiseMonth[];
-  handRaisesSince?: string | null;
   agentGoals?: AgentGoal[];
   expenseMonths: ExpenseMonth[];
   setAsideMonths: SetAsideMonth[];
@@ -325,8 +322,6 @@ export default function WarRoomPage() {
             <AgentPerformanceBand
               rows={bands?.peopleMonths ?? null}
               agents={bands?.agents ?? []}
-              handRaises={bands?.agentHandRaiseMonths ?? []}
-              handRaisesSince={bands?.handRaisesSince ?? null}
               goals={bands?.agentGoals ?? []}
               months={periodMonths}
               year={summary.year}

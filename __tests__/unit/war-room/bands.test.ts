@@ -3,7 +3,6 @@ import {
   OTHER_SOURCES,
   agentPerformance,
   agentStandings,
-  buildAgentHandRaiseMonths,
   buildExpenseMonths,
   buildPeopleMonths,
   buildSiteMonths,
@@ -153,37 +152,12 @@ describe("agent performance", () => {
     { name: "Di Moss", isActive: true, startDate: null, salesforceUserId: "005DI", closeRate12m: 0.03 },
     { name: "Solid Snake Bot", isActive: true, isFrontlines: true, startDate: null, salesforceUserId: "005BOT" },
   ];
-  const raises = buildAgentHandRaiseMonths(
-    [
-      { month: "2026-01", salesforceUserId: "005ADA", ownerName: "Ada M. Park", count: 20 },
-      { month: "2026-02", salesforceUserId: "005ADA", ownerName: "Ada M. Park", count: 30 },
-      { month: "2026-02", salesforceUserId: "005CY", ownerName: "Cy Lane", count: 4 },
-      { month: "2026-02", salesforceUserId: "005DI", ownerName: "Di Moss", count: 9 },
-      { month: "2026-02", salesforceUserId: "005BOT", ownerName: "Solid Snake Bot", count: 77 },
-      { month: "2026-02", salesforceUserId: "005OWNER", ownerName: "Pat Owner", count: 2 },
-      { month: "2026-02", salesforceUserId: null, ownerName: null, count: 5 },
-    ],
-    roster,
-  );
-
-  it("puts hand raises under the hub's name for the owner, and leaves the frontlines bot's out", () => {
-    expect(raises).toEqual([
-      { month: "2026-01", name: "Ada Park", count: 20 },
-      { month: "2026-02", name: "Ada Park", count: 30 },
-      { month: "2026-02", name: "Cy Lane", count: 4 },
-      { month: "2026-02", name: "Di Moss", count: 9 },
-      // Not an agent in the hub: under the name Salesforce has.
-      { month: "2026-02", name: "Pat Owner", count: 2 },
-    ]);
-  });
-
   const rows = (months: string[], yearShare = 0.5) =>
     agentPerformance({
       people: buildPeopleMonths(contracts, 2026),
       months,
       yearMonths: ["2026-01", "2026-02", "2026-03"],
       agents: agentStandings(roster, "2026-12-18"),
-      handRaises: raises,
       goals: [
         { name: "ada park", kind: "contracts", target: 4 },
         { name: "Cy Lane", kind: "contracts", target: 6 },
@@ -191,21 +165,20 @@ describe("agent performance", () => {
       yearShare,
     });
 
-  it("lists everyone who booked, then the active agents who haven't, most hand raises first", () => {
+  it("lists everyone who booked, then the active agents who haven't, by name", () => {
     const listed = rows(["2026-02"]);
-    // Ada and "Not set" booked in February; Ben booked only in January and has left; Di and Cy are active.
-    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Di Moss", "Cy Lane"]);
-    expect(listed[0]).toMatchObject({ handRaises: 30, contracts: 1, closeRate12m: 0.05, closeRateAllTime: null, postSplit: 6000 });
-    // Booked, but not an agent in the hub and owns no hand raises: nothing is held, which isn't zero.
-    expect(listed[1]).toMatchObject({ standing: null, handRaises: null, closeRate12m: null, goal: null, pace: null });
-    expect(listed[2]).toMatchObject({ handRaises: 9, contracts: 0, postSplit: 0, avgDealSize: null, agentCommission: null });
-    expect(listed[3].standing).toMatchObject({ rookie: true });
+    // Ada and "Not set" booked in February; Ben booked only in January and has left; Cy and Di are active.
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Cy Lane", "Di Moss"]);
+    expect(listed[0]).toMatchObject({ contracts: 1, closeRate12m: 0.05, closeRateAllTime: null, postSplit: 6000 });
+    // Hand raises are no part of the table.
+    expect(listed[0]).not.toHaveProperty("handRaises");
+    // Booked, but not an agent in the hub: no close rates, picture or tags.
+    expect(listed[1]).toMatchObject({ standing: null, closeRate12m: null, goal: null, pace: null });
+    expect(listed[3]).toMatchObject({ name: "Di Moss", contracts: 0, postSplit: 0, avgDealSize: null, agentCommission: null });
+    expect(listed[2].standing).toMatchObject({ rookie: true });
     // An agent who booked in the period stays listed after leaving.
-    // Neither Cy nor Di had a hand raise in January: by name.
     expect(rows(["2026-01"]).map((r) => r.name)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
     expect(rows(["2026-01"])[1].standing).toMatchObject({ inactive: true });
-    // An active agent with no hand raises in the period has none, not an unknown number.
-    expect(rows(["2026-01"])[2]).toMatchObject({ name: "Cy Lane", handRaises: 0 });
   });
 
   it("leaves the owner off the table, booked or not, and keeps her contracts everywhere else", () => {
@@ -216,11 +189,10 @@ describe("agent performance", () => {
       months: ["2026-02"],
       yearMonths: ["2026-01", "2026-02"],
       agents: agentStandings([...roster, { name: "lynn  brown", isActive: true, startDate: null }], "2026-12-18"),
-      handRaises: raises,
       goals: [],
       yearShare: 0.5,
     });
-    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Di Moss", "Cy Lane"]);
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Cy Lane", "Di Moss"]);
     // Still among the people the contracts are added up for.
     expect(sumPeople(people, ["2026-02"]).map((p) => p.name)).toContain("Lynn Brown");
   });
@@ -253,7 +225,6 @@ describe("agent performance", () => {
         months,
         yearMonths: ["2026-01", "2026-02", "2026-03"],
         agents: agentStandings(roster, "2026-12-18"),
-        handRaises: [],
         goals: [
           { name: "Ada Park", kind: "commission", target: 100000 },
           { name: "Di Moss", kind: "commission", target: 80000 },

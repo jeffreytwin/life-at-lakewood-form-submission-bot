@@ -309,38 +309,6 @@ export function agentStandings(
     });
 }
 
-/** A salesperson's hand raises in a month. */
-export interface AgentHandRaiseMonth {
-  month: string;
-  name: string;
-  count: number;
-}
-
-/**
- * Salesforce's hand raises by lead owner, under the name each salesperson
- * goes by on the table: the hub's name for an owner who is one of its
- * agents (matched by Salesforce user id), else the owner's name in
- * Salesforce. The frontlines bot's are left out: leads nobody has taken.
- */
-export function buildAgentHandRaiseMonths(
-  rows: { month: string; salesforceUserId: string | null; ownerName: string | null; count: number }[],
-  agents: { name: string; isFrontlines?: boolean; salesforceUserId?: string | null }[],
-): AgentHandRaiseMonth[] {
-  const byId = new Map(agents.filter((a) => a.salesforceUserId).map((a) => [a.salesforceUserId as string, a]));
-  const totals = new Map<string, AgentHandRaiseMonth>();
-  for (const r of rows) {
-    const agent = r.salesforceUserId ? byId.get(r.salesforceUserId) : undefined;
-    if (agent?.isFrontlines) continue;
-    const name = agent?.name ?? r.ownerName?.trim();
-    if (!name) continue;
-    const key = `${r.month}|${personKey(name)}`;
-    const held = totals.get(key) ?? { month: r.month, name, count: 0 };
-    held.count += r.count;
-    totals.set(key, held);
-  }
-  return [...totals.values()].sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name));
-}
-
 /** What an agent's goal for the year counts: contracts booked, or commission to the agent in dollars (Jeff, 2026-12-18: one or the other). */
 export const AGENT_GOAL_KINDS = ["contracts", "commission"] as const;
 export type AgentGoalKind = (typeof AGENT_GOAL_KINDS)[number];
@@ -369,8 +337,6 @@ export interface AgentRow {
   name: string;
   /** Null for a salesperson who isn't on the Agents page */
   standing: AgentStanding | null;
-  /** In the period; null when nothing is held for them (someone who isn't an agent in the hub and owns no hand raises) */
-  handRaises: number | null;
   /** In the period */
   contracts: number;
   closeRate12m: number | null;
@@ -402,12 +368,13 @@ const offAgentPerformance = new Set(OFF_AGENT_PERFORMANCE.map((name) => personKe
 
 /**
  * The Agent Performance table: everyone who booked a contract in `months`,
- * biggest post-split first, then the active agents who haven't, most hand
- * raises first. Hand raises, contracts, post-split, commission and deal
- * size are for `months`; the goal is for the year and pace is the year so
- * far against it, in contracts or in commission to the agent as the goal
- * is, whatever the period. The people in
- * OFF_AGENT_PERFORMANCE are left out.
+ * biggest post-split first, then the active agents who haven't, by name.
+ * Contracts, post-split, commission and deal size are for `months`; the
+ * goal is for the year and pace is the year so far against it, in
+ * contracts or in commission to the agent as the goal is, whatever the
+ * period. The people in OFF_AGENT_PERFORMANCE are left out. Hand raises
+ * came off the table 2026-12-18 (Jeff): beside the close rates, which
+ * Salesforce works out its own way, they invited the wrong sum.
  */
 export function agentPerformance(input: {
   people: PersonMonth[];
@@ -416,23 +383,14 @@ export function agentPerformance(input: {
   /** Every month of the year, for pace */
   yearMonths: string[];
   agents: AgentStanding[];
-  handRaises: AgentHandRaiseMonth[];
   goals: AgentGoal[];
   /** The share of the year gone by, 0–1 */
   yearShare: number;
 }): AgentRow[] {
-  const wanted = new Set(input.months);
   const standing = new Map(input.agents.map((a) => [personKey(a.name), a]));
   const goals = new Map(
     input.goals.filter((g) => g.target > 0).map((g) => [personKey(g.name), { kind: g.kind, target: g.target }]),
   );
-  const raises = new Map<string, number>();
-  const ownsRaises = new Set<string>();
-  for (const h of input.handRaises) {
-    const key = personKey(h.name);
-    ownsRaises.add(key);
-    if (wanted.has(h.month)) raises.set(key, (raises.get(key) ?? 0) + h.count);
-  }
   const ytd = new Map(sumPeople(input.people, input.yearMonths).map((p) => [personKey(p.name), p]));
 
   const row = (p: PersonTotals): AgentRow => {
@@ -446,7 +404,6 @@ export function agentPerformance(input: {
     return {
       name: p.name,
       standing: who,
-      handRaises: who || ownsRaises.has(key) ? (raises.get(key) ?? 0) : null,
       contracts: p.contracts,
       closeRate12m: who?.closeRate12m ?? null,
       closeRateAllTime: who?.closeRateAllTime ?? null,
@@ -473,7 +430,7 @@ export function agentPerformance(input: {
   const waiting = input.agents
     .filter((a) => !a.inactive && !listed.has(personKey(a.name)) && !offAgentPerformance.has(personKey(a.name)))
     .map((a) => row({ name: a.name, contracts: 0, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null }))
-    .sort((a, b) => (b.handRaises ?? 0) - (a.handRaises ?? 0) || a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name));
   return [...booked, ...waiting];
 }
 

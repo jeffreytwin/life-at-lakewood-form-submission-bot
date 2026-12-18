@@ -362,7 +362,7 @@ export interface RosterAgent {
   closeRateAllTime: number;
 }
 
-/** Every agent in the hub, the frontlines bot included (so its hand raises can be told apart). */
+/** Every agent in the hub, the frontlines bot included. */
 export async function listAgentRoster(): Promise<RosterAgent[]> {
   const { data, error } = await supabase
     .from("agents")
@@ -380,50 +380,6 @@ export async function listAgentRoster(): Promise<RosterAgent[]> {
     closeRate12m: Number(r.close_rate_trailing_12m) || 0,
     closeRateAllTime: Number(r.close_rate_all_time) || 0,
   }));
-}
-
-/** A lead owner's hand raises in a month, as Salesforce's distribution report had them (hand_raise_snapshots). */
-export interface OwnerHandRaises {
-  /** "2026-10" */
-  month: string;
-  salesforceUserId: string | null;
-  /** The owner's name in Salesforce */
-  ownerName: string | null;
-  count: number;
-}
-
-/**
- * Hand raises by lead owner for each month of `year`, and the first month
- * of any year they are held for (null: none at all). The hub has kept them
- * since it began, so a year's early months can be missing.
- */
-export async function listOwnerHandRaises(year: number): Promise<{ rows: OwnerHandRaises[]; since: string | null }> {
-  const [rows, first] = await Promise.all([
-    supabase
-      .from("hand_raise_snapshots")
-      .select("year_month, salesforce_user_id, agent_name, count")
-      .eq("type", "monthly_by_agent")
-      .gte("year_month", `${year}-01`)
-      .lte("year_month", `${year}-12`)
-      .range(0, MAX_ROWS - 1),
-    supabase
-      .from("hand_raise_snapshots")
-      .select("year_month")
-      .eq("type", "monthly_by_agent")
-      .order("year_month", { ascending: true })
-      .limit(1),
-  ]);
-  if (rows.error) throw rows.error;
-  if (first.error) throw first.error;
-  return {
-    rows: (rows.data ?? []).map((r) => ({
-      month: r.year_month,
-      salesforceUserId: r.salesforce_user_id,
-      ownerName: r.agent_name,
-      count: Number(r.count) || 0,
-    })),
-    since: first.data?.[0]?.year_month ?? null,
-  };
 }
 
 /** The lower-case, letters-only name a goal is kept under (bands.ts, personKey). */
