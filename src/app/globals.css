@@ -1906,6 +1906,28 @@ table tbody tr.fp-fold > td > div {
   white-space: nowrap;
 }
 
+/* A tag beside a salesperson's name on the People table (Jeff, 2026-12-18). */
+.wr-person {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.wr-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.wr-tag-inactive { background: rgba(139, 143, 163, 0.15); color: var(--text-muted); }
+.wr-tag-rookie { background: rgba(96, 165, 250, 0.15); color: var(--info); }
+
 .wr-est {
   margin-left: 8px;
   font-size: 10px;

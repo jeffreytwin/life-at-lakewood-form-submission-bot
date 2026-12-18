@@ -35,6 +35,12 @@ export interface BookedContract {
   revenue: number;
   /** Commission to the business owner, after splits */
   owner_commission: number;
+  /**
+   * Commission to the agent, the salesperson's share (Jeff added the column
+   * to the report 2026-12-18). Null when the contract has none entered, or
+   * the report came without the column.
+   */
+  agent_commission: number | null;
 }
 
 export interface ParsedBookedReport {
@@ -83,6 +89,13 @@ const COLUMNS = {
   ownerCommission: {
     api: ["Opportunity.Business_Owner_Commission__c"],
     labels: ["commission to business owner", "business owner commission"],
+  },
+  // The salesperson's share. Its API name isn't known here, so it is found
+  // by its heading unless it is one of these.
+  agentCommission: {
+    api: ["Opportunity.Commission_to_Agent__c", "Opportunity.Agent_Commission__c"],
+    labels: ["commission to agent", "agent commission"],
+    not: /business owner/,
   },
   estimatedClose: { api: ["Opportunity.Estimated_Close_Date__c"], labels: ["estimated close date"] },
   // The official date, never the estimate.
@@ -323,6 +336,7 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
         offering_amount: amountOf(at(col.offering)),
         revenue: revenue ?? 0,
         owner_commission: commission ?? 0,
+        agent_commission: amountOf(at(col.agentCommission)),
       });
     }
   }
@@ -332,6 +346,8 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
   if (noRevenue > 0) problems.push(`${plural(noRevenue, "contract")} with no Revenue, counted as $0`);
   if (noCommission > 0) problems.push(`${plural(noCommission, "contract")} with no Commission to Business Owner, counted as $0`);
   if (movedMonth > 0) problems.push(`${plural(movedMonth, "contract")} listed under two months; the first kept`);
+  // Not a reason to refuse the report: the War Room's People table leaves the column blank.
+  if (col.agentCommission === -1) problems.push("The report has no Commission to Agent column; it is left blank");
 
   // The window the report covers, when its date filter is on the same
   // field it groups by. A contract in the window and not in the report is

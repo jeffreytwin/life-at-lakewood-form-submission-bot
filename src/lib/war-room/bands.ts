@@ -154,6 +154,12 @@ export interface PersonMonth {
   contracts: number;
   preSplit: number;
   postSplit: number;
+  /** The offering amounts of the contracts that have one, added up, and how many those are */
+  offeringTotal: number;
+  offeringCount: number;
+  /** Commission to the agent over the contracts that have it, and how many those are */
+  agentCommission: number;
+  agentCommissionCount: number;
 }
 
 export function buildPeopleMonths(contracts: BookedFigures[], year: number): PersonMonth[] {
@@ -162,32 +168,121 @@ export function buildPeopleMonths(contracts: BookedFigures[], year: number): Per
     if (!c.contractMonth.startsWith(`${year}-`)) continue;
     const name = c.ownerName?.trim() || "Not set";
     const key = `${c.contractMonth}|${name}`;
-    const row = rows.get(key) ?? { month: c.contractMonth, name, contracts: 0, preSplit: 0, postSplit: 0 };
+    const row = rows.get(key) ?? {
+      month: c.contractMonth,
+      name,
+      contracts: 0,
+      preSplit: 0,
+      postSplit: 0,
+      offeringTotal: 0,
+      offeringCount: 0,
+      agentCommission: 0,
+      agentCommissionCount: 0,
+    };
     row.contracts++;
     row.preSplit += c.revenue;
     row.postSplit += c.ownerCommission;
+    if (typeof c.offeringAmount === "number") {
+      row.offeringTotal += c.offeringAmount;
+      row.offeringCount++;
+    }
+    if (typeof c.agentCommission === "number") {
+      row.agentCommission += c.agentCommission;
+      row.agentCommissionCount++;
+    }
     rows.set(key, row);
   }
   return [...rows.values()].sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name));
 }
 
+export interface PersonTotals {
+  name: string;
+  contracts: number;
+  preSplit: number;
+  postSplit: number;
+  /** The average offering amount of the period's contracts that have one; null when none does */
+  avgDealSize: number | null;
+  /** Commission to the agent over the period; null when none of its contracts has it */
+  agentCommission: number | null;
+}
+
 /** Each salesperson over `months`, biggest post-split first. */
-export function sumPeople(rows: PersonMonth[], months: string[]): Omit<PersonMonth, "month">[] {
+export function sumPeople(rows: PersonMonth[], months: string[]): PersonTotals[] {
   const wanted = new Set(months);
   const byName = new Map<string, Omit<PersonMonth, "month">>();
   for (const r of rows) {
     if (!wanted.has(r.month)) continue;
-    const t = byName.get(r.name) ?? { name: r.name, contracts: 0, preSplit: 0, postSplit: 0 };
+    const t = byName.get(r.name) ?? {
+      name: r.name,
+      contracts: 0,
+      preSplit: 0,
+      postSplit: 0,
+      offeringTotal: 0,
+      offeringCount: 0,
+      agentCommission: 0,
+      agentCommissionCount: 0,
+    };
     t.contracts += r.contracts;
     t.preSplit += r.preSplit;
     t.postSplit += r.postSplit;
+    t.offeringTotal += r.offeringTotal;
+    t.offeringCount += r.offeringCount;
+    t.agentCommission += r.agentCommission;
+    t.agentCommissionCount += r.agentCommissionCount;
     byName.set(r.name, t);
   }
-  return [...byName.values()].sort((a, b) => b.postSplit - a.postSplit || b.contracts - a.contracts || a.name.localeCompare(b.name));
+  return [...byName.values()]
+    .map((t) => ({
+      name: t.name,
+      contracts: t.contracts,
+      preSplit: t.preSplit,
+      postSplit: t.postSplit,
+      avgDealSize: t.offeringCount > 0 ? t.offeringTotal / t.offeringCount : null,
+      agentCommission: t.agentCommissionCount > 0 ? cents(t.agentCommission) : null,
+    }))
+    .sort((a, b) => b.postSplit - a.postSplit || b.contracts - a.contracts || a.name.localeCompare(b.name));
 }
 
 /** The same person however the name is spaced or cased, for lining up Salesforce and the hub. */
 export const personKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
+
+/** How long an agent is a rookie: their first twelve months with the team. */
+export const ROOKIE_MONTHS = 12;
+
+/** A salesperson's tags on the People table (Jeff, 2026-12-18). */
+export interface AgentStanding {
+  /** As the hub's Agents page has it */
+  name: string;
+  /** No longer with the team: marked Inactive on the Agents page */
+  inactive: boolean;
+  /** Less than twelve months since the start date on the Agents page; never for someone who has left */
+  rookie: boolean;
+}
+
+/** The day twelve months after "2026-01-31", as "2027-01-31" (a Feb 29 start runs to Mar 1). */
+function rookieUntil(startDate: string): string {
+  const [y, m, d] = startDate.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + ROOKIE_MONTHS, d)).toISOString().slice(0, 10);
+}
+
+/**
+ * Each agent's tags as of `today` ("2026-12-18", Eastern). An agent with no
+ * start date entered is not a rookie: it isn't guessed from when they were
+ * added to the hub, which for most of the team is the day the hub began.
+ */
+export function agentStandings(
+  agents: { name: string; isActive: boolean; startDate: string | null }[],
+  today: string,
+): AgentStanding[] {
+  return agents.map((a) => {
+    const started = a.startDate && /^\d{4}-\d{2}-\d{2}$/.test(a.startDate) ? a.startDate : null;
+    return {
+      name: a.name,
+      inactive: !a.isActive,
+      rookie: a.isActive && started !== null && started <= today && today < rookieUntil(started),
+    };
+  });
+}
 
 // ============================================================
 // WHERE THE MONEY GOES

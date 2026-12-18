@@ -311,6 +311,10 @@ export interface BookedFigures {
   ownerName: string | null;
   revenue: number;
   ownerCommission: number;
+  /** The home's price ("Offering Amount" in Salesforce); null or left out when Salesforce has none */
+  offeringAmount?: number | null;
+  /** Commission to the agent; null or left out when Salesforce has none, or the report hasn't carried it yet */
+  agentCommission?: number | null;
 }
 
 /** A wr_expenses row: one category's spending for a month. */

@@ -165,6 +165,8 @@ export interface Agent {
   draft_success_phone: string | null;
   photo_url: string | null;
   photo_thumb_url: string | null;
+  /** "2026-04-10": the day they joined the team (migration 109); null or missing when not entered */
+  start_date?: string | null;
   created_at: string;
   updated_at: string;
 }

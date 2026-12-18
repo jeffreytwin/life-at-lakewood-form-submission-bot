@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   OTHER_SOURCES,
+  agentStandings,
   buildExpenseMonths,
   buildPeopleMonths,
   buildSiteMonths,
@@ -82,10 +83,54 @@ describe("buildSiteMonths and sumSites", () => {
 describe("people", () => {
   it("adds up each salesperson for the period, biggest post-split first", () => {
     const people = sumPeople(buildPeopleMonths(contracts, 2026), ["2026-01", "2026-02"]);
+    // No offering amounts or agent commissions on these contracts: both are unknown, not $0.
     expect(people).toEqual([
-      { name: "Ada Park", contracts: 2, preSplit: 35000, postSplit: 15000 },
-      { name: "Not set", contracts: 1, preSplit: 8000, postSplit: 5000 },
-      { name: "Ben Ortiz", contracts: 1, preSplit: 10000, postSplit: 4000 },
+      { name: "Ada Park", contracts: 2, preSplit: 35000, postSplit: 15000, avgDealSize: null, agentCommission: null },
+      { name: "Not set", contracts: 1, preSplit: 8000, postSplit: 5000, avgDealSize: null, agentCommission: null },
+      { name: "Ben Ortiz", contracts: 1, preSplit: 10000, postSplit: 4000, avgDealSize: null, agentCommission: null },
+    ]);
+  });
+
+  it("averages the offering amounts there are, and adds up commission to the agent", () => {
+    const deal = (month: string, offeringAmount: number | null, agentCommission: number | null): BookedFigures => ({
+      ...contract(month, "Life At Lakewood", "Ada Park", 20000, 9000),
+      offeringAmount,
+      agentCommission,
+    });
+    const months = buildPeopleMonths(
+      [deal("2026-01", 400000, 11000), deal("2026-01", 600000, 10500.5), deal("2026-02", null, null), deal("2026-03", 950000, 12000)],
+      2026,
+    );
+    // The contract with no offering amount is left out of the average, not counted as $0.
+    expect(sumPeople(months, ["2026-01", "2026-02"])).toEqual([
+      { name: "Ada Park", contracts: 3, preSplit: 60000, postSplit: 27000, avgDealSize: 500000, agentCommission: 21500.5 },
+    ]);
+    expect(sumPeople(months, ["2026-02"])[0]).toMatchObject({ contracts: 1, avgDealSize: null, agentCommission: null });
+    expect(sumPeople(months, ["2026-03"])[0]).toMatchObject({ avgDealSize: 950000, agentCommission: 12000 });
+  });
+
+  it("tags an agent who has left Inactive and one in their first twelve months Rookie", () => {
+    const standings = agentStandings(
+      [
+        { name: "Ada Park", isActive: true, startDate: "2025-12-19" },
+        { name: "Ben Ortiz", isActive: true, startDate: "2025-12-18" },
+        { name: "Cy Lane", isActive: true, startDate: null },
+        { name: "Di Moss", isActive: false, startDate: "2026-09-01" },
+        { name: "Ed Roy", isActive: true, startDate: "2027-01-04" },
+      ],
+      "2026-12-18",
+    );
+    expect(standings).toEqual([
+      // One day short of twelve months.
+      { name: "Ada Park", inactive: false, rookie: true },
+      // Twelve months to the day: no longer a rookie.
+      { name: "Ben Ortiz", inactive: false, rookie: false },
+      // No start date entered: not guessed.
+      { name: "Cy Lane", inactive: false, rookie: false },
+      // Left in their first year: Inactive only.
+      { name: "Di Moss", inactive: true, rookie: false },
+      // Hasn't started yet.
+      { name: "Ed Roy", inactive: false, rookie: false },
     ]);
   });
 });

@@ -22,7 +22,8 @@
             { "label": "$425,000.00", "value": { "amount": 425000, "currency": null } },
             { "label": "$5,934.00", "value": { "amount": 5934, "currency": null } },
             { "label": "3/15/2026", "value": "2026-03-15" },
-            { "label": "-", "value": null }
+            { "label": "-", "value": null },
+            { "label": "$5,934.00", "value": { "amount": 5934, "currency": null } }
           ]
         },
         {
@@ -36,7 +37,8 @@
             { "label": "$510,000.00", "value": { "amount": 510000, "currency": null } },
             { "label": "$7,200.00", "value": { "amount": 7200, "currency": null } },
             { "label": "2/20/2026", "value": "2026-02-20" },
-            { "label": "2/27/2026", "value": "2026-02-27" }
+            { "label": "2/27/2026", "value": "2026-02-27" },
+            { "label": "$4,800.00", "value": { "amount": 4800, "currency": null } }
           ]
         }
       ]
@@ -54,6 +56,7 @@
             { "label": "$9,500.00", "value": { "amount": 9500, "currency": null } },
             { "label": "-", "value": null },
             { "label": "$4,750.00", "value": { "amount": 4750, "currency": null } },
+            { "label": "-", "value": null },
             { "label": "-", "value": null },
             { "label": "-", "value": null }
           ]
@@ -74,7 +77,8 @@
             { "label": "$300,000.00", "value": { "amount": 300000, "currency": null } },
             { "label": "$4,000.00", "value": { "amount": 4000, "currency": null } },
             { "label": "-", "value": null },
-            { "label": "-", "value": null }
+            { "label": "-", "value": null },
+            { "label": "$4,000.00", "value": { "amount": 4000, "currency": null } }
           ]
         }
       ]
@@ -107,7 +111,8 @@
       "Opportunity.Offering_Amount__c": { "dataType": "currency", "label": "Offering Amount" },
       "Opportunity.Business_Owner_Commission__c": { "dataType": "currency", "label": "Commission to Business Owner" },
       "Opportunity.Estimated_Close_Date__c": { "dataType": "date", "label": "Estimated Close Date" },
-      "Opportunity.Closing_Date__c": { "dataType": "date", "label": "Closing Date" }
+      "Opportunity.Closing_Date__c": { "dataType": "date", "label": "Closing Date" },
+      "Opportunity.Commission_to_Agent__c": { "dataType": "currency", "label": "Commission to Agent" }
     },
     "groupingColumnInfo": {
       "Opportunity.Contract_Executed_Date__c": { "dataType": "date", "groupingLevel": 0, "label": "Contract Executed Date" }
@@ -125,7 +130,8 @@
       "Opportunity.Offering_Amount__c",
       "Opportunity.Business_Owner_Commission__c",
       "Opportunity.Estimated_Close_Date__c",
-      "Opportunity.Closing_Date__c"
+      "Opportunity.Closing_Date__c",
+      "Opportunity.Commission_to_Agent__c"
     ],
     "groupingsAcross": [],
     "groupingsDown": [

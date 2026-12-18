@@ -36,6 +36,8 @@ type AgentForm = {
   price_ranges: PriceRange[];
   send_draft_success_texts: boolean;
   draft_success_phone: string;
+  /** "2026-04-10", or "" when not entered */
+  start_date: string;
 };
 
 const emptyAgent: AgentForm = {
@@ -54,6 +56,7 @@ const emptyAgent: AgentForm = {
   price_ranges: [...ALL_PRICE_RANGES],
   send_draft_success_texts: false,
   draft_success_phone: "",
+  start_date: "",
 };
 
 function formatPhone(raw: string | null): string {
@@ -391,6 +394,7 @@ export default function AgentsPage() {
       price_ranges: agent.price_ranges ?? [...ALL_PRICE_RANGES],
       send_draft_success_texts: agent.send_draft_success_texts ?? false,
       draft_success_phone: agent.draft_success_phone ?? "",
+      start_date: agent.start_date ?? "",
     });
     setShowModal(true);
   }
@@ -471,6 +475,7 @@ export default function AgentsPage() {
           ? form.unavailability_windows
           : null,
       draft_success_phone: form.draft_success_phone || null,
+      start_date: form.start_date || null,
     };
 
     try {
@@ -1054,6 +1059,18 @@ export default function AgentsPage() {
                     value={form.salesforce_user_id}
                     onChange={(e) => setForm({ ...form, salesforce_user_id: e.target.value })}
                     placeholder="005..."
+                  />
+                </div>
+                {/* For the War Room's Rookie tag (Jeff, 2026-12-18). */}
+                <div className="form-group">
+                  <label title="The day they joined the team. The War Room tags an agent Rookie for their first 12 months.">
+                    Start Date
+                  </label>
+                  <input
+                    className="form-input"
+                    type="date"
+                    value={form.start_date}
+                    onChange={(e) => setForm({ ...form, start_date: e.target.value })}
                   />
                 </div>
               </div>

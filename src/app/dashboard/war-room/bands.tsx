@@ -15,6 +15,7 @@ import {
   sumExpenses,
   sumSetAside,
   SET_ASIDE_LABELS,
+  type AgentStanding,
   type SetAsideMonth,
   sumPeople,
   sumSites,
@@ -430,76 +431,32 @@ export function SitesBand({
 // PEOPLE
 // ============================================================
 
-interface AgentHandRaises {
-  agentName: string;
-  leadCount: number;
-}
-interface AgentResponse {
-  agentName: string;
-  avgMinutes: number;
-  responseCount: number;
-}
-
-/** "54s", "1m 12s", "2h 5m". */
-function duration(minutes: number): string {
-  const seconds = Math.round(minutes * 60);
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  if (m < 60) return seconds % 60 === 0 ? `${m}m` : `${m}m ${seconds % 60}s`;
-  return m % 60 === 0 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
-
 export function PeopleBand({
   rows,
+  agents,
   months,
   periodLabel,
   loading,
 }: {
   rows: PersonMonth[] | null;
+  /** The Agents page's people and their tags; a salesperson not among them has none */
+  agents: AgentStanding[];
   months: string[];
   periodLabel: string;
   loading: boolean;
 }) {
-  // Hand raises this month and response times come from the Overview's own
-  // sources; either one missing just leaves its column blank.
-  const [handRaises, setHandRaises] = useState<AgentHandRaises[]>([]);
-  const [responses, setResponses] = useState<AgentResponse[]>([]);
-  useEffect(() => {
-    let live = true;
-    fetch("/api/internal/lead-distribution")
-      .then((r) => r.json())
-      .then((d) => live && Array.isArray(d?.distribution) && setHandRaises(d.distribution))
-      .catch(() => {});
-    fetch("/api/internal/response-times?range=30d")
-      .then((r) => r.json())
-      .then((d) => live && Array.isArray(d?.agentStats) && setResponses(d.agentStats))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-
+  // Everyone who booked in the period. Hand raises and response time came
+  // off this table 2026-12-18 (Jeff), for average deal size and commission
+  // to the agent.
   const people = useMemo(() => {
-    const booked = sumPeople(rows ?? [], months);
-    const raises = new Map(handRaises.map((h) => [personKey(h.agentName), h]));
-    const times = new Map(responses.map((r) => [personKey(r.agentName), r]));
-    const listed = new Set(booked.map((b) => personKey(b.name)));
-    // Everyone who booked in the period, then anyone else who took hand raises this month.
-    const others = handRaises
-      .filter((h) => !listed.has(personKey(h.agentName)))
-      .sort((a, b) => b.leadCount - a.leadCount)
-      .map((h) => ({ name: h.agentName, contracts: 0, preSplit: 0, postSplit: 0 }));
-    return [...booked, ...others].map((p) => ({
-      ...p,
-      handRaises: raises.get(personKey(p.name))?.leadCount ?? null,
-      response: times.get(personKey(p.name)) ?? null,
-    }));
-  }, [rows, months, handRaises, responses]);
-  type PersonKey = "name" | "contracts" | "postSplit" | "handRaises" | "response";
+    const standing = new Map(agents.map((a) => [personKey(a.name), a]));
+    return sumPeople(rows ?? [], months).map((p) => ({ ...p, standing: standing.get(personKey(p.name)) ?? null }));
+  }, [rows, agents, months]);
+  type PersonKey = "name" | "contracts" | "postSplit" | "avgDealSize" | "agentCommission";
   const [sort, onSort] = useSort<PersonKey>();
-  const listed = inOrder(people, sort, (p, key) =>
-    key === "response" ? (p.response && p.response.responseCount > 0 ? p.response.avgMinutes : null) : p[key],
-  );
+  const listed = inOrder(people, sort, (p, key) => p[key]);
+  // Until the Salesforce report has sent the column once, it is blank for everyone.
+  const noAgentCommission = people.length > 0 && people.every((p) => p.agentCommission === null);
 
   return (
     <section className="card wr-card">
@@ -529,30 +486,55 @@ export function PeopleBand({
                   <SortTh k="postSplit" sort={sort} onSort={onSort}>
                     Post-Split
                   </SortTh>
-                  <SortTh k="handRaises" sort={sort} onSort={onSort} title="Hand raises received this month, from Salesforce">
-                    Hand Raises
+                  <SortTh
+                    k="avgDealSize"
+                    sort={sort}
+                    onSort={onSort}
+                    title="The average Offering Amount of the contracts booked in the period"
+                  >
+                    Avg Deal Size
                   </SortTh>
-                  <SortTh k="response" sort={sort} onSort={onSort} first="asc" title="Average time to accept a form submission, last 30 days">
-                    Response
+                  <SortTh
+                    k="agentCommission"
+                    sort={sort}
+                    onSort={onSort}
+                    title="Commission to Agent on the contracts booked in the period"
+                  >
+                    Commission to Agent
                   </SortTh>
                 </tr>
               </thead>
               <tbody>
                 {listed.map((p) => (
                   <tr key={p.name}>
-                    <td>{p.name}</td>
+                    <td>
+                      <span className="wr-person">
+                        {p.name}
+                        {p.standing?.inactive && (
+                          <span className="wr-tag wr-tag-inactive" title="No longer with the team: marked Inactive on the Agents page">
+                            Inactive
+                          </span>
+                        )}
+                        {p.standing?.rookie && (
+                          <span className="wr-tag wr-tag-rookie" title="In their first 12 months, by the start date on the Agents page">
+                            Rookie
+                          </span>
+                        )}
+                      </span>
+                    </td>
                     <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
                     <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
-                    <td style={NUM}>{p.handRaises === null ? "—" : count(p.handRaises)}</td>
-                    <td style={NUM}>{p.response && p.response.responseCount > 0 ? duration(p.response.avgMinutes) : "—"}</td>
+                    <td style={NUM}>{p.avgDealSize === null ? "—" : money(p.avgDealSize)}</td>
+                    <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="wr-status-foot">
-            Contracts and post-split follow the period above. Hand raises are this month&apos;s, and response time is
-            the last 30 days, whatever the period.
+            Every column follows the period above. Average deal size is the average Offering Amount of the
+            contracts booked.
+            {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
           </p>
         </>
       )}

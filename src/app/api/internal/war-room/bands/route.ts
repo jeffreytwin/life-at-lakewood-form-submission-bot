@@ -3,8 +3,8 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { dayFeedKey, METRICS, SITES } from "@/lib/site-metrics/parse-metric-report";
 import { getSyncs, listDays } from "@/lib/site-metrics/store";
-import { buildExpenseMonths, buildPeopleMonths, buildSiteMonths, type FeedFreshness } from "@/lib/war-room/bands";
-import { projectExpenses } from "@/lib/war-room/metrics";
+import { agentStandings, buildExpenseMonths, buildPeopleMonths, buildSiteMonths, type FeedFreshness } from "@/lib/war-room/bands";
+import { easternDate, projectExpenses } from "@/lib/war-room/metrics";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import {
   AD_SOURCE_LABELS,
@@ -14,6 +14,7 @@ import {
   adSpendForRows,
   getSync,
   listAdSpendRows,
+  listAgentRoster,
   listContracts,
   listExpenses,
   listSetAside,
@@ -34,7 +35,10 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  * period picked (Jeff, 2026-12-15):
  * - `siteMonths`: each site's ad spend (every platform), site joins, hand
  *   raises and booked contracts;
- * - `peopleMonths`: each salesperson's booked contracts;
+ * - `peopleMonths`: each salesperson's booked contracts, with their
+ *   offering amounts and commission to the agent;
+ * - `agents`: who on the Agents page is no longer active, and who is in
+ *   their first twelve months, for the tags beside their names;
  * - `expenseMonths`: spending by category, with the estimates that stand
  *   in while QuickBooks is behind marked;
  * - `setAsideMonths`: giving, taxes and distributions, which are not
@@ -57,7 +61,7 @@ export async function GET(request: NextRequest) {
       }
     };
     const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
-    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside] = await Promise.all([
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster] = await Promise.all([
       quiet("contracts", listContracts(year), []),
       quiet("expenses", listExpenses(year), []),
       quiet("last year's expenses", listExpenses(year - 1), []),
@@ -67,6 +71,7 @@ export async function GET(request: NextRequest) {
       quiet("the QuickBooks report's sync", getSync(EXPENSES_FEED), null),
       quiet("the site reports' syncs", getSyncs(dayFeeds), new Map()),
       listSetAside(year),
+      quiet("the agents", listAgentRoster(), []),
     ]);
 
     // The same estimates the page's main numbers use, so the bands add up to them.
@@ -89,6 +94,7 @@ export async function GET(request: NextRequest) {
       sites: SITES,
       siteMonths: buildSiteMonths({ year, sites: SITES, contracts, days, adSpend: adRows }),
       peopleMonths: buildPeopleMonths(contracts, year),
+      agents: agentStandings(roster, easternDate(now)),
       expenseMonths: buildExpenseMonths(expenses, projections),
       setAsideMonths: setAside,
       feeds,
