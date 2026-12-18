@@ -376,11 +376,22 @@ export interface AgentRow {
 }
 
 /**
+ * People who book contracts and are not agents to be measured, left off
+ * the Agent Performance table (Jeff, 2026-12-18, about Lynn Brown, who
+ * owns the business). Their contracts still count everywhere else on the
+ * War Room.
+ */
+export const OFF_AGENT_PERFORMANCE: string[] = ["Lynn Brown"];
+
+const offAgentPerformance = new Set(OFF_AGENT_PERFORMANCE.map((name) => personKey(name)));
+
+/**
  * The Agent Performance table: everyone who booked a contract in `months`,
  * biggest post-split first, then the active agents who haven't, most hand
  * raises first. Hand raises, contracts, post-split, commission and deal
  * size are for `months`; the goal is for the year and pace is the year's
- * contracts so far against it, whatever the period.
+ * contracts so far against it, whatever the period. The people in
+ * OFF_AGENT_PERFORMANCE are left out.
  */
 export function agentPerformance(input: {
   people: PersonMonth[];
@@ -434,10 +445,12 @@ export function agentPerformance(input: {
     };
   };
 
-  const booked = sumPeople(input.people, input.months).map(row);
+  const booked = sumPeople(input.people, input.months)
+    .filter((p) => !offAgentPerformance.has(personKey(p.name)))
+    .map(row);
   const listed = new Set(booked.map((r) => personKey(r.name)));
   const waiting = input.agents
-    .filter((a) => !a.inactive && !listed.has(personKey(a.name)))
+    .filter((a) => !a.inactive && !listed.has(personKey(a.name)) && !offAgentPerformance.has(personKey(a.name)))
     .map((a) => row({ name: a.name, contracts: 0, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null }))
     .sort((a, b) => (b.handRaises ?? 0) - (a.handRaises ?? 0) || a.name.localeCompare(b.name));
   return [...booked, ...waiting];

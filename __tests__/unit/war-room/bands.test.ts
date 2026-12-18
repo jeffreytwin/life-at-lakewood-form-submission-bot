@@ -208,6 +208,23 @@ describe("agent performance", () => {
     expect(rows(["2026-01"])[2]).toMatchObject({ name: "Cy Lane", handRaises: 0 });
   });
 
+  it("leaves the owner off the table, booked or not, and keeps her contracts everywhere else", () => {
+    const owners = [contract("2026-02", "Life At Lakewood", "Lynn Brown", 40000, 20000), ...contracts];
+    const people = buildPeopleMonths(owners, 2026);
+    const listed = agentPerformance({
+      people,
+      months: ["2026-02"],
+      yearMonths: ["2026-01", "2026-02"],
+      agents: agentStandings([...roster, { name: "lynn  brown", isActive: true, startDate: null }], "2026-12-18"),
+      handRaises: raises,
+      goals: [],
+      yearShare: 0.5,
+    });
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Di Moss", "Cy Lane"]);
+    // Still among the people the contracts are added up for.
+    expect(sumPeople(people, ["2026-02"]).map((p) => p.name)).toContain("Lynn Brown");
+  });
+
   it("holds the year's contracts against the goal, whatever the period", () => {
     // Ada booked two of her four this year; half the year has gone.
     for (const months of [["2026-01"], ["2026-02"], ["2026-01", "2026-02"]]) {
