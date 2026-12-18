@@ -57,6 +57,12 @@ export interface ParsedBookedReport {
   error: string | null;
   /** The column headings the report does have, to help fix a missing one. */
   columns: string[];
+  /**
+   * The Salesforce report's own id ("00O..."), as the Analytics API gives
+   * it with the report; null when the payload doesn't carry one. Kept so
+   * the hub can ask for the report again (the War Room's Refresh button).
+   */
+  reportId: string | null;
 }
 
 /** The field the report groups by: the month the contract was executed. */
@@ -183,7 +189,11 @@ const failed = (error: string, columns: string[] = [], problems: string[] = []):
   problems,
   error,
   columns,
+  reportId: null,
 });
+
+/** A Salesforce report id: "00O" and 12 or 15 more letters and digits. */
+export const isReportId = (v: unknown): v is string => typeof v === "string" && /^00O[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(v);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -373,11 +383,13 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
     }
   }
 
+  const idFrom = [asRecord(report.attributes)?.reportId, metadata.id].find(isReportId);
   return {
     rows: [...contracts.values()],
     months: [...months].sort(),
     problems,
     error: null,
     columns: labels,
+    reportId: idFrom ?? null,
   };
 }

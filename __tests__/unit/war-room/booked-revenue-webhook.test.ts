@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   replaced: null as { months: string[]; ids: string[] } | null,
   successes: [] as number[],
   errors: [] as string[],
+  reportIds: [] as string[],
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
@@ -22,6 +23,9 @@ vi.mock("@/lib/war-room/store", () => ({
   }),
   recordSyncError: vi.fn(async (_feed: string, message: string) => {
     state.errors.push(message);
+  }),
+  saveBookedReportId: vi.fn(async (id: string) => {
+    state.reportIds.push(id);
   }),
 }));
 
@@ -52,7 +56,7 @@ function emptyReport() {
 
 beforeEach(() => {
   process.env.ZAPIER_UPCOMING_CLOSINGS_WEBHOOK_SECRET = ` ${SECRET} `;
-  Object.assign(state, { held: 0, replaced: null, successes: [], errors: [] });
+  Object.assign(state, { held: 0, replaced: null, successes: [], errors: [], reportIds: [] });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
 });
@@ -77,6 +81,8 @@ describe("POST /api/webhooks/war-room/booked-revenue", () => {
     expect(state.replaced?.ids).toEqual(["006Hs00001AbCdEIAV", "006Hs00001FgHiJIAV", "006Hs00001KlMnOIAV"]);
     expect(state.successes).toEqual([3]);
     expect(state.errors).toEqual([]);
+    // The report's own id is kept, so the War Room's Refresh button can ask for it again.
+    expect(state.reportIds).toEqual(["00OHs000000AbCdMAK"]);
   });
 
   it("takes the report as a JSON string", async () => {
@@ -94,6 +100,7 @@ describe("POST /api/webhooks/war-room/booked-revenue", () => {
     const res = await send({ webhook_secret: SECRET, report: changed });
     expect(res.status).toBe(422);
     expect((await res.json()).error).toBe("The report is missing: Revenue");
+    expect(state.reportIds).toEqual([]);
     expect(state.replaced).toBeNull();
     expect(state.errors).toEqual(["The report is missing: Revenue"]);
   });

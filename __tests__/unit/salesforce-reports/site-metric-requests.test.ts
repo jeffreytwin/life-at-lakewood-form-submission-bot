@@ -2,13 +2,18 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
 // The relay with a stand-in daily list, so it shows both lists are asked for.
-const asked = vi.hoisted(() => ({ labels: [] as string[][] }));
+const asked = vi.hoisted(() => ({ labels: [] as string[][], closeRateId: null as string | null }));
+
+vi.mock("@/lib/war-room/store", () => ({
+  getSavedReportIds: vi.fn(async () => ({ booked: null, allTimeCloseRate: asked.closeRateId })),
+}));
 
 vi.mock("@/lib/salesforce-reports/relay", () => {
   const report = (label: string) => ({ label, reportId: `id ${label}`, details: false, path: "site-metrics" });
   return {
     SITE_METRIC_REPORTS: [report("Site Joins - Life At Lakewood"), report("Hand Raises - Life At Lakewood")],
     SITE_METRIC_DAY_REPORTS: [report("Site Joins by Day - Life At Lakewood")],
+    allTimeCloseRateReport: (id: string) => ({ ...report("Close Rate (All Time)"), reportId: id, path: "war-room/close-rates" }),
     requestReports: vi.fn(async (reports: { label: string }[]) => {
       asked.labels.push(reports.map((r) => r.label));
       return { requested: reports.length, failed: [] };
@@ -24,6 +29,7 @@ const BOTH = ["Site Joins - Life At Lakewood", "Hand Raises - Life At Lakewood",
 
 beforeEach(() => {
   asked.labels = [];
+  asked.closeRateId = null;
   process.env.CRON_SECRET = "cron-secret";
 });
 
@@ -41,6 +47,14 @@ describe("asking for the site metric reports", () => {
     );
     expect(res.status).toBe(200);
     expect(asked.labels).toEqual([BOTH]);
+  });
+
+  it("the daily cron also asks for the overall close rates, once that report exists", async () => {
+    asked.closeRateId = "00OUp000002EfGhMAK";
+    await cron(
+      new NextRequest("http://localhost/api/cron/salesforce-reports", { headers: { authorization: "Bearer cron-secret" } }),
+    );
+    expect(asked.labels).toEqual([[...BOTH, "Close Rate (All Time)"]]);
   });
 
   it("the half-hourly cron asks for the daily reports only", async () => {
