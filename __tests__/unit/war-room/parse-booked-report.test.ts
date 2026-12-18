@@ -44,6 +44,18 @@ describe("parseBookedReport", () => {
     expect(problems).toEqual(["1 row with no Contract Executed month left out"]);
   });
 
+  it("keeps the report's Salesforce id, and nothing that isn't one", () => {
+    expect(parseBookedReport(fresh()).reportId).toBe("00OHs000000AbCdMAK");
+    const elsewhere = fresh();
+    delete elsewhere.attributes.reportId;
+    elsewhere.reportMetadata.id = "00OHs000000AbCdMAK";
+    expect(parseBookedReport(elsewhere).reportId).toBe("00OHs000000AbCdMAK");
+    const none = fresh();
+    none.attributes.reportId = "https://example.com/00O";
+    delete none.reportMetadata.id;
+    expect(parseBookedReport(none).reportId).toBeNull();
+  });
+
   it("takes the report as text, or inside Zapier's envelope", () => {
     const report = fresh();
     expect(parseBookedReport(JSON.stringify(report)).rows).toHaveLength(3);

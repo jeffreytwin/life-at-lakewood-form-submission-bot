@@ -111,6 +111,53 @@ export default function WarRoomPage() {
     }
   }, []);
 
+  // The Refresh button under the bands (Jeff, 2026-12-18): asks Salesforce
+  // for the booked contracts now. The report comes back through the Zap
+  // over the next several seconds, so the numbers are read again a few
+  // times before the button frees up; if the report never arrives, it says so.
+  const [contractsPull, setContractsPull] = useState<{ state: "idle" | "asking" | "failed"; note?: string | null }>({
+    state: "idle",
+  });
+  const pullContracts = useCallback(async () => {
+    setContractsPull({ state: "asking" });
+    const read = () =>
+      fetch("/api/internal/war-room")
+        .then((x) => x.json())
+        .catch(() => null) as Promise<{ syncedAt?: string | null; syncError?: string | null } | null>;
+    try {
+      const before = (await read())?.syncedAt ?? null;
+      const r = await fetch("/api/internal/war-room/refresh", { method: "POST" });
+      if (!r.ok) {
+        const data = await r.json().catch(() => null);
+        setContractsPull({ state: "failed", note: typeof data?.error === "string" ? data.error : null });
+        return;
+      }
+      let latest: Awaited<ReturnType<typeof read>> = null;
+      let arrived = false;
+      for (const wait of [8000, 12000, 20000]) {
+        await new Promise((done) => setTimeout(done, wait));
+        latest = await read();
+        if (latest?.syncedAt && latest.syncedAt !== before) {
+          arrived = true;
+          break;
+        }
+      }
+      await Promise.all([loadSummary(), loadBands()]);
+      setContractsPull(
+        arrived
+          ? { state: "idle" }
+          : {
+              state: "failed",
+              note: latest?.syncError
+                ? `Salesforce's report was refused: ${latest.syncError}`
+                : "Asked, but the report hasn't come back yet. Check again in a minute.",
+            },
+      );
+    } catch {
+      setContractsPull({ state: "failed" });
+    }
+  }, [loadSummary, loadBands]);
+
   useEffect(() => {
     loadSummary();
     loadBands();
@@ -277,7 +324,7 @@ export default function WarRoomPage() {
                 loading={!bands && !bandsFailed}
               />
             </div>
-            <FreshnessLine feeds={bands?.feeds ?? null} />
+            <FreshnessLine feeds={bands?.feeds ?? null} contractsPull={contractsPull} onPullContracts={pullContracts} />
           </>
         )}
       </div>

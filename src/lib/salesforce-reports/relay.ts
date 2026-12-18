@@ -72,6 +72,20 @@ export const SITE_METRIC_DAY_REPORTS: RelayReport[] = [
   siteMetric("Hand Raises by Day - Life At Sarasota", "00OUp000007qJH3MAM"),
 ];
 
+/**
+ * The War Room's booked contracts: "Booked Commission This Year - Owner",
+ * run with details, to the webhook its own nightly Zap already sends it to
+ * (Jeff, 2026-12-18: a Refresh button on the War Room). Its id isn't a line
+ * here: it is learned from the report each time it comes through
+ * (war-room/store.ts, getBookedReportId).
+ */
+export const bookedReport = (reportId: string): RelayReport => ({
+  label: "Booked Commission This Year - Owner",
+  reportId,
+  details: true,
+  path: "war-room/booked-revenue",
+});
+
 export interface RelayOutcome {
   /** How many reports the Zap was asked for */
   requested: number;

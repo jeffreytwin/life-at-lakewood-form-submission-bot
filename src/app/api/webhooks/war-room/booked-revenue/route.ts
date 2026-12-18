@@ -9,6 +9,7 @@ import {
   recordSyncError,
   recordSyncSuccess,
   replaceContracts,
+  saveBookedReportId,
 } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,9 @@ async function noteFailure(message: string): Promise<void> {
  * are stored and any other held for those months is dropped
  * (store.ts, replaceContracts). The War Room shows these numbers once
  * one send has gone through; until then it shows its sample figures.
+ * A send that goes through also leaves the report's Salesforce id behind,
+ * which is how the War Room's Refresh button knows what to ask for
+ * (internal/war-room/refresh).
  *
  * A report that can't be read is refused with 422 and the reason is shown
  * on the War Room, the stored contracts untouched. So is one with no
@@ -77,6 +81,13 @@ export async function POST(request: NextRequest) {
 
     const { removed } = await replaceContracts(parsed.months, parsed.rows);
     await recordSyncSuccess(BOOKED_FEED, parsed.rows.length);
+    // The report's own id, for the War Room's Refresh button (relay.ts,
+    // bookedReport). Not being able to keep it doesn't undo the sync.
+    if (parsed.reportId) {
+      await saveBookedReportId(parsed.reportId).catch((error) =>
+        logger.warn("War Room: keeping the booked report's id failed", { error: describeError(error) }),
+      );
+    }
     logger.info("War Room: booked contracts synced", {
       contracts: parsed.rows.length,
       removed,

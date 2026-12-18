@@ -1978,6 +1978,7 @@ table tbody tr.fp-fold > td > div {
 }
 
 .wr-freshness-bad { color: var(--danger); }
+.wr-freshness-pull { margin-top: 8px; }
 
 /* Month by month: booked, received, spent */
 .wr-chart { margin-top: 16px; }

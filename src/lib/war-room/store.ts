@@ -188,6 +188,22 @@ export async function recordSyncSuccess(feed: string, rowCount: number): Promise
   if (error) throw error;
 }
 
+/**
+ * The booked commission report's Salesforce id (migration 110), learned
+ * from the report itself each time it comes through, so the hub can ask
+ * the relay Zap for it again. Null until it has come through once since.
+ */
+export async function getBookedReportId(): Promise<string | null> {
+  const { data, error } = await supabase.from("system_settings").select("wr_booked_report_id").eq("id", 1).maybeSingle();
+  if (error) throw error;
+  return (data?.wr_booked_report_id as string | null) ?? null;
+}
+
+export async function saveBookedReportId(reportId: string): Promise<void> {
+  const { error } = await supabase.from("system_settings").update({ wr_booked_report_id: reportId }).eq("id", 1);
+  if (error) throw error;
+}
+
 // A year's contracts run to a few hundred rows, well inside the API's
 // 1,000-row page; .range asks for more in case that grows.
 const MAX_ROWS = 5000;

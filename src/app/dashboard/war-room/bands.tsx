@@ -853,17 +853,45 @@ export function ExpensesBand({
 // HOW FRESH EACH SOURCE IS
 // ============================================================
 
-export function FreshnessLine({ feeds }: { feeds: FeedFreshness[] | null }) {
+export function FreshnessLine({
+  feeds,
+  contractsPull,
+  onPullContracts,
+}: {
+  feeds: FeedFreshness[] | null;
+  /** Where a press of Refresh stands; `note` says why one didn't go through */
+  contractsPull?: { state: "idle" | "asking" | "failed"; note?: string | null };
+  /** Asks Salesforce for the booked contracts now; without it there is no button */
+  onPullContracts?: () => void;
+}) {
   if (!feeds || feeds.length === 0) return null;
   return (
-    <p className="wr-freshness">
-      {feeds.map((f, i) => (
-        <span key={f.label} className={f.error ? "wr-freshness-bad" : undefined} title={f.error ?? undefined}>
-          {i > 0 && <span aria-hidden="true"> · </span>}
-          {f.label}: {f.asOf ? asOf(f.asOf) : "not connected yet"}
-          {f.error ? " (latest send failed)" : ""}
-        </span>
-      ))}
-    </p>
+    <div className="wr-freshness">
+      <p>
+        {feeds.map((f, i) => (
+          <span key={f.label} className={f.error ? "wr-freshness-bad" : undefined} title={f.error ?? undefined}>
+            {i > 0 && <span aria-hidden="true"> · </span>}
+            {f.label}: {f.asOf ? asOf(f.asOf) : "not connected yet"}
+            {f.error ? " (latest send failed)" : ""}
+          </span>
+        ))}
+      </p>
+      {onPullContracts && (
+        <p className="wr-freshness-pull">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onPullContracts}
+            disabled={contractsPull?.state === "asking"}
+            title="Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
+          >
+            {contractsPull?.state === "asking" ? "Refreshing..." : "Refresh Salesforce contracts"}
+          </button>
+          {contractsPull?.state === "failed" && (
+            <span className="wr-freshness-bad"> {contractsPull.note ?? "Refresh failed, try again"}</span>
+          )}
+        </p>
+      )}
+    </div>
   );
 }
