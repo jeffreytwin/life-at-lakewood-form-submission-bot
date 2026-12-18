@@ -35,7 +35,7 @@ describe("the bands, rendered", () => {
     expect(chart).toContain("wr-good");
   });
 
-  it("lists each agent with their picture, tags, hand raises, close rates, goal and pace", () => {
+  it("lists each agent with their picture, tags, close rates, goal and pace", () => {
     const person = (name: string, offeringTotal: number, agentCommission: number, agentCommissionCount: number) => ({
       month: "2026-11",
       name,
@@ -61,11 +61,6 @@ describe("the bands, rendered", () => {
         createElement(AgentPerformanceBand, {
           rows,
           agents,
-          handRaises: [
-            { month: "2026-11", name: "Ada Park", count: 41 },
-            { month: "2026-10", name: "Ada Park", count: 900 },
-          ],
-          handRaisesSince: "2026-03",
           goals: [
             { name: "Ada Park", kind: "contracts", target: 4 },
             { name: "Ben Ortiz", kind: "commission", target: 40000 },
@@ -84,12 +79,11 @@ describe("the bands, rendered", () => {
     // The columns, left to right.
     const headings = [...html.matchAll(/<th[^>]*><button[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(headings).toEqual([
-      "Agent", "Hand Raises", "Contracts", "12-Mo Close", "Overall Close", "Post-Split", "Commission to Agent", "2026 Goal", "Pace", "Avg Deal Size",
+      "Agent", "Contracts", "12-Mo Close", "Overall Close", "Post-Split", "Commission to Agent", "2026 Goal", "Pace", "Avg Deal Size",
     ]);
     const row = (name: string) => html.slice(html.indexOf(`>${name}<`) - 400, html.indexOf("</tr>", html.indexOf(`>${name}<`)));
-    // Ada: her picture, 41 hand raises in the period, 4.1% over twelve months, two of four booked.
+    // Ada: her picture, 4.1% over twelve months, two of four booked.
     expect(row("Ada Park")).toContain("https://photos.example/adapark.jpg");
-    expect(row("Ada Park")).toContain(">41<");
     expect(row("Ada Park")).toContain("4.1%");
     expect(row("Ada Park")).toContain("2 / 4");
     expect(row("Ada Park")).toContain("On pace");
@@ -107,7 +101,9 @@ describe("the bands, rendered", () => {
     expect(html).toContain(">Di Moss<");
     expect(html).not.toContain("fills in the next time");
     expect(html).toContain("Overall close rate arrives with its Salesforce report");
-    expect(html).not.toContain("Hand raises by agent are held from");
+    // Hand raises are off this table (Jeff, 2026-12-18).
+    expect(html).not.toContain("Hand Raises");
+    expect(html).not.toContain("Hand raises");
 
     // Before the report has sent the column, it is blank and the table says why;
     // a commission goal shows, with no pace to give yet.

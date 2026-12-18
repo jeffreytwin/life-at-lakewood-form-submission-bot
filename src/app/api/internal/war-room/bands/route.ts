@@ -5,7 +5,6 @@ import { dayFeedKey, METRICS, SITES } from "@/lib/site-metrics/parse-metric-repo
 import { getSyncs, listDays } from "@/lib/site-metrics/store";
 import {
   agentStandings,
-  buildAgentHandRaiseMonths,
   buildExpenseMonths,
   buildPeopleMonths,
   buildSiteMonths,
@@ -27,10 +26,8 @@ import {
   listAgentRoster,
   listContracts,
   listExpenses,
-  listOwnerHandRaises,
   listSetAside,
   type AdSpendRow,
-  type OwnerHandRaises,
   type RosterAgent,
 } from "@/lib/war-room/store";
 
@@ -54,8 +51,6 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  *   close rates from Salesforce (the overall one null until its report has
  *   come through), and whether each is no longer active or in their first
  *   twelve months;
- * - `agentHandRaiseMonths`: each salesperson's hand raises, held since
- *   `handRaisesSince` ("2026-03": the hub's first month);
  * - `agentGoals`: each salesperson's goal for the year, in contracts or in
  *   commission to the agent;
  * - `expenseMonths`: spending by category, with the estimates that stand
@@ -80,7 +75,7 @@ export async function GET(request: NextRequest) {
       }
     };
     const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
-    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, ownerRaises, agentGoals, allTime] = await Promise.all([
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, agentGoals, allTime] = await Promise.all([
       quiet("contracts", listContracts(year), []),
       quiet("expenses", listExpenses(year), []),
       quiet("last year's expenses", listExpenses(year - 1), []),
@@ -91,7 +86,6 @@ export async function GET(request: NextRequest) {
       quiet("the site reports' syncs", getSyncs(dayFeeds), new Map()),
       listSetAside(year),
       quiet("the agents", listAgentRoster(), [] as RosterAgent[]),
-      quiet("hand raises by agent", listOwnerHandRaises(year), { rows: [] as OwnerHandRaises[], since: null as string | null }),
       quiet("the agents' goals", listAgentGoals(year), [] as AgentGoal[]),
       quiet("the overall close rates' sync", getSync(ALL_TIME_CLOSE_RATE_FEED), null),
     ]);
@@ -117,8 +111,6 @@ export async function GET(request: NextRequest) {
       siteMonths: buildSiteMonths({ year, sites: SITES, contracts, days, adSpend: adRows }),
       peopleMonths: buildPeopleMonths(contracts, year),
       agents: agentStandings(roster, easternDate(now), !!allTime?.syncedAt),
-      agentHandRaiseMonths: buildAgentHandRaiseMonths(ownerRaises.rows, roster),
-      handRaisesSince: ownerRaises.since,
       agentGoals,
       expenseMonths: buildExpenseMonths(expenses, projections),
       setAsideMonths: setAside,
