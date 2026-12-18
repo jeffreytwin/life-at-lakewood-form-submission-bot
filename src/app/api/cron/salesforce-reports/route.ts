@@ -9,9 +9,10 @@ export const dynamic = "force-dynamic";
  * GET /api/cron/salesforce-reports
  *
  * Once a day: asks the relay Zap for each site's Site Joins and Hand
- * Raises report, monthly and (once they exist) daily (relay.ts). The Zap posts each one to
+ * Raises report, monthly and daily (relay.ts). The Zap posts each one to
  * /api/webhooks/site-metrics a few seconds later, which is what the
- * Overview page's two cards read.
+ * Overview page's two cards read. The daily ones, which the cards go by,
+ * are also asked for every half hour (cron/site-metrics).
  */
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get("authorization");

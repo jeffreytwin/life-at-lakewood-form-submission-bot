@@ -247,7 +247,12 @@ interface ContractRow {
   owner_name: string | null;
   revenue: number | string;
   owner_commission: number | string;
+  offering_amount: number | string | null;
+  agent_commission: number | string | null;
 }
+
+/** A NUMERIC column as a number; null when it is empty. */
+const amount = (v: number | string | null): number | null => (v === null || !Number.isFinite(Number(v)) ? null : Number(v));
 
 const toFigures = (r: ContractRow): BookedFigures => ({
   contractMonth: r.contract_month,
@@ -257,9 +262,12 @@ const toFigures = (r: ContractRow): BookedFigures => ({
   ownerName: r.owner_name,
   revenue: Number(r.revenue) || 0,
   ownerCommission: Number(r.owner_commission) || 0,
+  offeringAmount: amount(r.offering_amount),
+  agentCommission: amount(r.agent_commission),
 });
 
-const CONTRACT_COLUMNS = "salesforce_opportunity_id, contract_month, closing_date, stage, lead_source, owner_name, revenue, owner_commission";
+const CONTRACT_COLUMNS =
+  "salesforce_opportunity_id, contract_month, closing_date, stage, lead_source, owner_name, revenue, owner_commission, offering_amount, agent_commission";
 
 /** Contracts booked in `year`, and any others that closed in it. */
 export async function listContracts(year: number): Promise<BookedFigures[]> {
@@ -282,6 +290,17 @@ export async function listContracts(year: number): Promise<BookedFigures[]> {
   const byId = new Map<string, ContractRow>();
   for (const r of [...(booked.data ?? []), ...(closed.data ?? [])]) byId.set(r.salesforce_opportunity_id, r);
   return [...byId.values()].map(toFigures);
+}
+
+/**
+ * The sales agents as the Agents page has them, for the People table's
+ * tags: whether each is still active, and the day they started (migration
+ * 109; null until entered). The frontlines bot isn't a salesperson.
+ */
+export async function listAgentRoster(): Promise<{ name: string; isActive: boolean; startDate: string | null }[]> {
+  const { data, error } = await supabase.from("agents").select("name, is_active, start_date").eq("is_frontlines", false);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ name: r.name, isActive: r.is_active, startDate: r.start_date }));
 }
 
 /** The year's expenses, every month and category entered. */

@@ -6,6 +6,8 @@ import { amountOf, monthOf, parseBookedReport } from "@/lib/war-room/parse-booke
 // Built from the shape the Analytics API returns for a summary report run
 // with details (the commission schedule's real response, parse-closings-
 // report.test.ts): not yet checked against the booked commission report itself.
+// Commission to Agent is the column Jeff added 2026-12-18; its API name here
+// is a guess, so the reader also finds it by its heading.
 const fixturePath = path.resolve(__dirname, "../../fixtures/war-room/booked-commission-report.json");
 const fresh = () => JSON.parse(readFileSync(fixturePath, "utf8"));
 
@@ -27,7 +29,9 @@ describe("parseBookedReport", () => {
       offering_amount: 425000,
       revenue: 11868,
       owner_commission: 5934,
+      agent_commission: 5934,
     });
+    expect(rows.map((r) => r.agent_commission)).toEqual([5934, 4800, null]);
     expect(rows.map((r) => r.contract_month)).toEqual(["2026-01", "2026-01", "2026-03"]);
     expect(rows[1]).toMatchObject({ stage: "Closed - Won", closing_date: "2026-02-27" });
     expect(rows[2]).toMatchObject({ lead_source: "Personal Network", offering_amount: null });
@@ -50,7 +54,7 @@ describe("parseBookedReport", () => {
   it("finds columns by heading when the API names differ, in any order", () => {
     const report = fresh();
     const names: string[] = report.reportMetadata.detailColumns;
-    const order = [9, 7, 5, 3, 1, 0, 2, 4, 6, 8];
+    const order = [9, 7, 10, 5, 3, 1, 0, 2, 4, 6, 8];
     const info = report.reportExtendedMetadata.detailColumnInfo;
     report.reportMetadata.detailColumns = order.map((i) => `X_${i}`);
     report.reportExtendedMetadata.detailColumnInfo = Object.fromEntries(order.map((i) => [`X_${i}`, info[names[i]]]));
@@ -64,9 +68,45 @@ describe("parseBookedReport", () => {
       owner_name: "Sam Rivera",
       revenue: 11868,
       owner_commission: 5934,
+      agent_commission: 5934,
       estimated_close_date: "2026-03-15",
       closing_date: null,
     });
+  });
+
+  it("still reads a report sent without the Commission to Agent column, and says so", () => {
+    const report = fresh();
+    const gone = report.reportMetadata.detailColumns.indexOf("Opportunity.Commission_to_Agent__c");
+    report.reportMetadata.detailColumns.splice(gone, 1);
+    delete report.reportExtendedMetadata.detailColumnInfo["Opportunity.Commission_to_Agent__c"];
+    for (const key of ["0!T", "1!T", "2!T"]) {
+      for (const row of report.factMap[key].rows) row.dataCells.splice(gone, 1);
+    }
+    const { rows, problems, error } = parseBookedReport(report);
+    expect(error).toBeNull();
+    expect(rows.map((r) => r.agent_commission)).toEqual([null, null, null]);
+    expect(rows[0]).toMatchObject({ revenue: 11868, owner_commission: 5934 });
+    expect(problems).toContain("The report has no Commission to Agent column; it is left blank");
+  });
+
+  it("never takes Commission to Business Owner for the agent's", () => {
+    const report = fresh();
+    const info = report.reportExtendedMetadata.detailColumnInfo;
+    // The agent's column gone, and the owner's under a name the reader doesn't know.
+    const names: string[] = report.reportMetadata.detailColumns;
+    const gone = names.indexOf("Opportunity.Commission_to_Agent__c");
+    names.splice(gone, 1);
+    delete info["Opportunity.Commission_to_Agent__c"];
+    const owner = names.indexOf("Opportunity.Business_Owner_Commission__c");
+    names[owner] = "X_owner";
+    info.X_owner = info["Opportunity.Business_Owner_Commission__c"];
+    delete info["Opportunity.Business_Owner_Commission__c"];
+    for (const key of ["0!T", "1!T", "2!T"]) {
+      for (const row of report.factMap[key].rows) row.dataCells.splice(gone, 1);
+    }
+    const { rows, error } = parseBookedReport(report);
+    expect(error).toBeNull();
+    expect(rows[0]).toMatchObject({ owner_commission: 5934, agent_commission: null });
   });
 
   it("reads plain-number and label-only amounts", () => {

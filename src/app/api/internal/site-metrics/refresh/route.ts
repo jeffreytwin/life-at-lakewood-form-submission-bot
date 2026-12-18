@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
  * POST /api/internal/site-metrics/refresh
  * The Overview page's Refresh button (Jeff, 2026-12-14): asks the relay
  * Zap for every site's Site Joins and Hand Raises report now, monthly and
- * (once they exist) daily, rather than waiting for the daily pull. The numbers arrive a few seconds later, so
- * the page reads them again shortly after. Signed-in browsers only
+ * daily, rather than waiting for the next half-hourly pull. The numbers
+ * arrive a few seconds later, so the page reads them again shortly after.
+ * Signed-in browsers only
  * (middleware.ts): each press costs Zap runs.
  */
 export async function POST() {

@@ -71,6 +71,10 @@
     {
       "path": "/api/cron/salesforce-reports",
       "schedule": "19 10 * * *"
+    },
+    {
+      "path": "/api/cron/site-metrics",
+      "schedule": "4,34 * * * *"
     }
   ]
 }

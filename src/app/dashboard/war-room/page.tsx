@@ -6,6 +6,7 @@ import {
   previousPeriodMonths,
   type ExpenseMonth,
   type FeedFreshness,
+  type AgentStanding,
   type PersonMonth,
   type SetAsideMonth,
   type SiteMonth,
@@ -43,6 +44,8 @@ interface Bands {
   sites: string[];
   siteMonths: SiteMonth[];
   peopleMonths: PersonMonth[];
+  /** Left out by a hub still on the version before the tags */
+  agents?: AgentStanding[];
   expenseMonths: ExpenseMonth[];
   setAsideMonths: SetAsideMonth[];
   feeds: FeedFreshness[];
@@ -259,6 +262,7 @@ export default function WarRoomPage() {
             <div className="wr-two">
               <PeopleBand
                 rows={bands?.peopleMonths ?? null}
+                agents={bands?.agents ?? []}
                 months={periodMonths}
                 periodLabel={PERIOD_LABELS[period]}
                 loading={!bands && !bandsFailed}

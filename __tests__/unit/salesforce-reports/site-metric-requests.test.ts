@@ -18,6 +18,7 @@ vi.mock("@/lib/salesforce-reports/relay", () => {
 
 import { POST as refresh } from "@/app/api/internal/site-metrics/refresh/route";
 import { GET as cron } from "@/app/api/cron/salesforce-reports/route";
+import { GET as halfHourly } from "@/app/api/cron/site-metrics/route";
 
 const BOTH = ["Site Joins - Life At Lakewood", "Hand Raises - Life At Lakewood", "Site Joins by Day - Life At Lakewood"];
 
@@ -40,6 +41,21 @@ describe("asking for the site metric reports", () => {
     );
     expect(res.status).toBe(200);
     expect(asked.labels).toEqual([BOTH]);
+  });
+
+  it("the half-hourly cron asks for the daily reports only", async () => {
+    const res = await halfHourly(
+      new NextRequest("http://localhost/api/cron/site-metrics", { headers: { authorization: "Bearer cron-secret" } }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ requested: 1, failed: [] });
+    expect(asked.labels).toEqual([["Site Joins by Day - Life At Lakewood"]]);
+  });
+
+  it("the half-hourly cron asks for nothing without its secret", async () => {
+    const res = await halfHourly(new NextRequest("http://localhost/api/cron/site-metrics"));
+    expect(res.status).toBe(401);
+    expect(asked.labels).toEqual([]);
   });
 
   it("the cron asks for nothing without its secret", async () => {

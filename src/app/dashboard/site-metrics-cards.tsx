@@ -5,8 +5,9 @@
  * 2026-12-14): one card per number, each site's count and all sites
  * together for the dates picked in the dropdown above them on the right (today,
  * yesterday, the last 7 or 30 days, this month, last month, this year or
- * a custom range), from the Salesforce reports the Zap sends daily
- * (/api/internal/site-metrics). The page first asks with no range and
+ * a custom range), from the Salesforce reports the Zap sends every half
+ * hour, as often as the chart above them (Jeff, 2026-12-18;
+ * /api/internal/site-metrics). The page first asks with no range and
  * takes the one it is answered with: Today once the daily reports are
  * connected, This month before then. Each site carries its color from
  * across the hub. Until a number's first report arrives, its card says so
@@ -204,7 +205,7 @@ export default function SiteMetricsCards() {
   }, [query, loaded, refresh]);
 
   useEffect(() => {
-    // The reports come daily; a few refreshes an hour is plenty.
+    // The reports come every half hour; this picks each one up within five minutes.
     const interval = setInterval(refresh, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, [refresh]);
