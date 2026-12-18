@@ -1061,9 +1061,9 @@ export default function AgentsPage() {
                     placeholder="005..."
                   />
                 </div>
-                {/* For the War Room's Rookie tag (Jeff, 2026-12-18). */}
+                {/* For the War Room's Rookie tag: the agent's Created Date under People in Salesforce (Jeff, 2026-12-18). */}
                 <div className="form-group">
-                  <label title="The day they joined the team. The War Room tags an agent Rookie for their first 12 months.">
+                  <label title="The agent's Created Date under People in Salesforce. The War Room tags an agent Rookie for their first 12 months.">
                     Start Date
                   </label>
                   <input

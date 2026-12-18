@@ -13,8 +13,14 @@
 ALTER TABLE wr_contracts
   ADD COLUMN IF NOT EXISTS agent_commission NUMERIC;
 
--- The day the agent joined the team. Null until entered on the Agents page:
--- it is never guessed from created_at, which for most of the team is the
--- day the hub began.
+-- The day the agent joined the team: their Created Date under People in
+-- Salesforce (Jeff, 2026-12-18). Null until entered on the Agents page: it
+-- is never guessed from created_at, which for most of the team is the day
+-- the hub began.
+--
+-- Filled in on production the same day from Jeff's screenshot of that
+-- list, for the ten agents on it. The agents not on it were created before
+-- the oldest one shown (2024-12-14), so they are left empty and are not
+-- rookies either way.
 ALTER TABLE agents
   ADD COLUMN IF NOT EXISTS start_date DATE;

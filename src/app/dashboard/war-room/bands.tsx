@@ -516,7 +516,7 @@ export function PeopleBand({
                           </span>
                         )}
                         {p.standing?.rookie && (
-                          <span className="wr-tag wr-tag-rookie" title="In their first 12 months, by the start date on the Agents page">
+                          <span className="wr-tag wr-tag-rookie" title="In their first 12 months, by the start date on the Agents page (their Created Date in Salesforce)">
                             Rookie
                           </span>
                         )}

@@ -266,9 +266,11 @@ function rookieUntil(startDate: string): string {
 }
 
 /**
- * Each agent's tags as of `today` ("2026-12-18", Eastern). An agent with no
- * start date entered is not a rookie: it isn't guessed from when they were
- * added to the hub, which for most of the team is the day the hub began.
+ * Each agent's tags as of `today` ("2026-12-18", Eastern). The start date
+ * is the agent's Created Date under People in Salesforce (Jeff,
+ * 2026-12-18), entered on the Agents page. An agent with none entered is
+ * not a rookie: it isn't guessed from when they were added to the hub,
+ * which for most of the team is the day the hub began.
  */
 export function agentStandings(
   agents: { name: string; isActive: boolean; startDate: string | null }[],
