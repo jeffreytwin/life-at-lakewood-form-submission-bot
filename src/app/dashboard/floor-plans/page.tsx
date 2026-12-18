@@ -9,7 +9,7 @@ import { troubledConnections, type TroubledConnection } from "@/lib/floorplans/h
 import { runGoing } from "@/lib/floorplans/run-state";
 import { HOME_TYPES, standardGarages } from "@/lib/floorplans/standardize";
 import { siteColors } from "@/app/dashboard/listings/format";
-import { FIRST_DIRECTION, priceOf, sortChanges, type ChangeSort, type ChangeSortKey } from "@/lib/floorplans/sort-changes";
+import { defaultSort, detectedAt, nextSort, priceOf, sortChanges, type ChangeSort, type ChangeSortKey } from "@/lib/floorplans/sort-changes";
 import {
   addToTally,
   batchDelay,
@@ -159,8 +159,8 @@ function inRequests(list: Group[]): Group[][] {
   return requests;
 }
 
-/** What each sortable column orders a plan by (sort-changes.ts). */
-const sortFacts = (g: Group) => ({
+/** What each sortable column orders a plan by (sort-changes.ts), in the list of one status. */
+const sortFacts = (status: string) => (g: Group) => ({
   kind: g.kind,
   quickMoveIn: isQuickMoveIn(g),
   name: g.lead.proposed_record?.name ?? g.lead.plan_key,
@@ -168,7 +168,7 @@ const sortFacts = (g: Group) => ({
   site: g.lead.fp_sites?.domain ?? "",
   community: g.lead.fp_communities?.name ?? "",
   builder: g.lead.fp_builders?.name ?? "",
-  detected: g.createdAt,
+  detected: detectedAt(status, g),
 });
 
 /** The sortable columns, in the table's order. */
@@ -204,8 +204,15 @@ interface LeavingRow {
   foldFrom: number | null;
 }
 
-/** Where this browser remembers the column the queue was last sorted by. */
+/**
+ * Where this browser remembers the column a list was last sorted by. The
+ * Rejected list keeps its own: a column chosen for the queue does not
+ * carry there, where the newest found come first (sort-changes.ts, defaultSort).
+ */
 const SORT_STORAGE_KEY = "floor-plans-changes-sort";
+type SortView = "queue" | "rejected";
+const sortViewOf = (status: string): SortView => (status === "rejected" ? "rejected" : "queue");
+const sortStorageKey = (view: SortView) => (view === "rejected" ? `${SORT_STORAGE_KEY}-rejected` : SORT_STORAGE_KEY);
 
 /** 1 to 10 as the freelancers used it; 11 for a plan that must come first on the site (Jeff, 2026-09-21). */
 const SCORES = Array.from({ length: 11 }, (_, i) => i + 1);
@@ -402,8 +409,11 @@ export default function FloorPlansPage() {
   const [siteFilter, setSiteFilter] = useState("all");
   const [builderFilter, setBuilderFilter] = useState("all");
   const [kindFilter, setKindFilter] = useState<"all" | "plans" | "qmi">("all");
-  // The column the queue is sorted by, or the queue's own order (Jeff, 2026-09-26).
-  const [sort, setSort] = useState<ChangeSort | null>(null);
+  // The column each list is sorted by, or its own order (Jeff, 2026-09-26):
+  // the queue's as it came, the Rejected list's newest found first (Jeff, 2026-12-18).
+  const [chosenSort, setChosenSort] = useState<Record<SortView, ChangeSort | null>>({ queue: null, rejected: null });
+  const sortView = sortViewOf(statusFilter);
+  const sort = useMemo(() => chosenSort[sortView] ?? defaultSort(statusFilter), [chosenSort, sortView, statusFilter]);
   const [troubled, setTroubled] = useState<TroubledConnection[]>([]);
   /** Connections whose Run was just clicked in the banner, until the run's own mark shows. */
   /** Each connection's community page on the builder's site, by builder and community: a removal links it (Jeff, 2026-11-19). */
@@ -897,34 +907,38 @@ export default function FloorPlansPage() {
       sortChanges(
         siteGroups.filter((g) => (kindFilter === "all" ? true : kindFilter === "qmi" ? isQuickMoveIn(g) : !isQuickMoveIn(g))),
         sort,
-        sortFacts
+        sortFacts(statusFilter)
       ),
-    [siteGroups, kindFilter, sort]
+    [siteGroups, kindFilter, sort, statusFilter]
   );
-  // The last column chosen in this browser, once the page is showing.
+  // The last column chosen for each list in this browser, once the page is showing.
   useEffect(() => {
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(SORT_STORAGE_KEY) ?? "null") as ChangeSort | null;
-      if (saved && SORT_COLUMNS.some((c) => c.key === saved.key) && (saved.dir === "asc" || saved.dir === "desc")) setSort(saved);
-    } catch {
-      // nothing remembered, or storage refused: the queue's own order
-    }
+    const remembered = (view: SortView): ChangeSort | null => {
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(sortStorageKey(view)) ?? "null") as ChangeSort | null;
+        return saved && SORT_COLUMNS.some((c) => c.key === saved.key) && (saved.dir === "asc" || saved.dir === "desc") ? saved : null;
+      } catch {
+        // nothing remembered, or storage refused: the list's own order
+        return null;
+      }
+    };
+    setChosenSort({ queue: remembered("queue"), rejected: remembered("rejected") });
   }, []);
   // A column clicked once sorts by it, again turns it around, and a third
-  // time goes back to the queue's own order.
-  const sortBy = useCallback((key: ChangeSortKey) => {
-    setSort((now) => {
-      const next: ChangeSort | null =
-        now?.key !== key ? { key, dir: FIRST_DIRECTION[key] } : now.dir === FIRST_DIRECTION[key] ? { key, dir: now.dir === "asc" ? "desc" : "asc" } : null;
+  // time goes back to the list's own order.
+  const sortBy = useCallback(
+    (key: ChangeSortKey) => {
+      const next = nextSort(sort, key);
       try {
-        if (next) window.localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(next));
-        else window.localStorage.removeItem(SORT_STORAGE_KEY);
+        if (next) window.localStorage.setItem(sortStorageKey(sortView), JSON.stringify(next));
+        else window.localStorage.removeItem(sortStorageKey(sortView));
       } catch {
         // remembered for this visit only
       }
-      return next;
-    });
-  }, []);
+      setChosenSort((now) => ({ ...now, [sortView]: next }));
+    },
+    [sort, sortView]
+  );
   // A plan on its way out is no longer waiting: not counted, ticked or sent again.
   const pendingGroups = useMemo(() => groups.filter((g) => pendingIds(g).length > 0 && !leaving.has(g.key)), [groups, leaving]);
   // One page of the list. A filter or a sort starts again from the first
@@ -1817,12 +1831,13 @@ export default function FloorPlansPage() {
                   <th></th>
                   {SORT_COLUMNS.map((col) => {
                     const on = sort?.key === col.key;
+                    const ownOrder = defaultSort(statusFilter) ? "newest found first" : "the queue's own order";
                     return (
                       <th key={col.key} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
                         <button
                           type="button"
                           onClick={() => sortBy(col.key)}
-                          title={`Sort ${col.hint}${on ? " — click again to reverse, a third time for the queue's own order" : ""}`}
+                          title={`Sort ${col.hint}${on ? ` — click again to reverse, a third time for ${ownOrder}` : ""}`}
                           style={{
                             background: "none",
                             border: "none",
@@ -2106,7 +2121,7 @@ export default function FloorPlansPage() {
                         </div>
                       </td>
                       <td className="text-muted text-sm">
-                        {new Date(g.createdAt).toLocaleDateString()}
+                        {new Date(detectedAt(statusFilter, g)).toLocaleDateString()}
                       </td>
                       <td>
                         {/* A rejection sticks — the sync core will not queue

@@ -17,7 +17,7 @@ export interface ChangeSortFacts {
   site: string;
   community: string;
   builder: string;
-  /** When the plan's first change was queued (ISO). */
+  /** When the plan was found (ISO): its first change queued, or in the Rejected list its latest (detectedAt). */
   detected: string;
 }
 
@@ -29,6 +29,37 @@ export const FIRST_DIRECTION: Record<ChangeSortKey, ChangeSort["dir"]> = {
   where: "asc",
   detected: "desc",
 };
+
+/**
+ * The order a list is in before a column is clicked, and again once a
+ * column is clicked a third time. The Rejected list is newest found first,
+ * whatever column the queue was left sorted by: a change just rejected is
+ * the one looked for there (Jeff, 2026-12-18). The rest keep the queue's
+ * own order.
+ */
+export function defaultSort(status: string): ChangeSort | null {
+  return status === "rejected" ? { key: "detected", dir: "desc" } : null;
+}
+
+/**
+ * When a plan counts as found. In the Rejected list, the latest change of
+ * its rows: a plan first rejected in September and again last night was
+ * found last night. Elsewhere the first, which says how long it has waited.
+ */
+export function detectedAt(status: string, group: { createdAt: string; latestAt: string }): string {
+  return status === "rejected" ? group.latestAt : group.createdAt;
+}
+
+/**
+ * The order a click on a column gives, from the order shown: the column's
+ * first direction, then the other way, then back to the list's own order
+ * (null). A list whose own order is already that column's first direction
+ * (defaultSort) has only the other way to go before coming back.
+ */
+export function nextSort(shown: ChangeSort | null, key: ChangeSortKey): ChangeSort | null {
+  if (shown?.key !== key) return { key, dir: FIRST_DIRECTION[key] };
+  return shown.dir === FIRST_DIRECTION[key] ? { key, dir: shown.dir === "asc" ? "desc" : "asc" } : null;
+}
 
 /** A new plan, then an update, then a removal; floor plans before quick move-ins within each. */
 const KIND_ORDER = { add: 0, update: 1, remove: 2 } as const;

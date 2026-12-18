@@ -54,4 +54,14 @@ describe("groupChanges", () => {
     expect(g.status).toBe("mixed");
     expect(g.createdAt).toBe("2026-09-19T18:10:00Z");
   });
+
+  it("reports when the newest of a plan's rows was queued", () => {
+    const g = groupChanges([
+      row({ id: "1", status: "rejected", created_at: "2026-09-27T06:15:00Z" }),
+      row({ id: "2", status: "rejected", created_at: "2026-12-18T07:08:15Z" }),
+      row({ id: "3", status: "rejected", created_at: "2026-10-01T01:57:43Z" }),
+    ])[0];
+    expect(g.createdAt).toBe("2026-09-27T06:15:00Z");
+    expect(g.latestAt).toBe("2026-12-18T07:08:15Z");
+  });
 });
