@@ -189,19 +189,56 @@ export async function recordSyncSuccess(feed: string, rowCount: number): Promise
 }
 
 /**
- * The booked commission report's Salesforce id (migration 110), learned
- * from the report itself each time it comes through, so the hub can ask
- * the relay Zap for it again. Null until it has come through once since.
+ * The Salesforce reports the hub asks the relay Zap for by an id kept in
+ * system_settings rather than written in relay.ts:
+ * - `booked`: the booked commission report (migration 110), learned from
+ *   the report itself each time it comes through;
+ * - `allTimeCloseRate`: the copy of the close rate report with its dates
+ *   set to All Time (migration 111), once there is one.
+ * Each is null until then.
  */
-export async function getBookedReportId(): Promise<string | null> {
-  const { data, error } = await supabase.from("system_settings").select("wr_booked_report_id").eq("id", 1).maybeSingle();
+export interface SavedReportIds {
+  booked: string | null;
+  allTimeCloseRate: string | null;
+}
+
+export async function getSavedReportIds(): Promise<SavedReportIds> {
+  const { data, error } = await supabase
+    .from("system_settings")
+    .select("wr_booked_report_id, wr_all_time_close_rate_report_id")
+    .eq("id", 1)
+    .maybeSingle();
   if (error) throw error;
-  return (data?.wr_booked_report_id as string | null) ?? null;
+  return {
+    booked: (data?.wr_booked_report_id as string | null) ?? null,
+    allTimeCloseRate: (data?.wr_all_time_close_rate_report_id as string | null) ?? null,
+  };
 }
 
 export async function saveBookedReportId(reportId: string): Promise<void> {
   const { error } = await supabase.from("system_settings").update({ wr_booked_report_id: reportId }).eq("id", 1);
   if (error) throw error;
+}
+
+/** The overall close rates' feed in wr_syncs (webhooks/war-room/close-rates). */
+export const ALL_TIME_CLOSE_RATE_FEED = "close_rate_all_time";
+
+/**
+ * Each agent's overall close rate, by Salesforce user id. Only agents the
+ * hub already has are touched; how many were is returned.
+ */
+export async function saveAllTimeCloseRates(rates: { salesforceUserId: string; rate: number }[]): Promise<number> {
+  let updated = 0;
+  for (const r of rates) {
+    const { data, error } = await supabase
+      .from("agents")
+      .update({ close_rate_all_time: r.rate })
+      .eq("salesforce_user_id", r.salesforceUserId)
+      .select("id");
+    if (error) throw error;
+    updated += (data ?? []).length;
+  }
+  return updated;
 }
 
 // A year's contracts run to a few hundred rows, well inside the API's
@@ -308,15 +345,118 @@ export async function listContracts(year: number): Promise<BookedFigures[]> {
   return [...byId.values()].map(toFigures);
 }
 
-/**
- * The sales agents as the Agents page has them, for the People table's
- * tags: whether each is still active, and the day they started (migration
- * 109; null until entered). The frontlines bot isn't a salesperson.
- */
-export async function listAgentRoster(): Promise<{ name: string; isActive: boolean; startDate: string | null }[]> {
-  const { data, error } = await supabase.from("agents").select("name, is_active, start_date").eq("is_frontlines", false);
+/** An agent as the Agents page has them, for the Agent Performance table. */
+export interface RosterAgent {
+  name: string;
+  isActive: boolean;
+  /** The bot that holds unassigned leads: not a salesperson */
+  isFrontlines: boolean;
+  salesforceUserId: string | null;
+  /** The day they started (migration 109); null until entered */
+  startDate: string | null;
+  /** Their picture, small; null with none uploaded */
+  photo: string | null;
+  /** Salesforce's close rate over the last twelve months, 0–1 */
+  closeRate12m: number;
+  /** Salesforce's close rate over all time, 0–1; 0 until that report is connected */
+  closeRateAllTime: number;
+}
+
+/** Every agent in the hub, the frontlines bot included (so its hand raises can be told apart). */
+export async function listAgentRoster(): Promise<RosterAgent[]> {
+  const { data, error } = await supabase
+    .from("agents")
+    .select(
+      "name, is_active, is_frontlines, salesforce_user_id, start_date, photo_url, photo_thumb_url, close_rate_trailing_12m, close_rate_all_time",
+    );
   if (error) throw error;
-  return (data ?? []).map((r) => ({ name: r.name, isActive: r.is_active, startDate: r.start_date }));
+  return (data ?? []).map((r) => ({
+    name: r.name,
+    isActive: r.is_active,
+    isFrontlines: r.is_frontlines,
+    salesforceUserId: r.salesforce_user_id,
+    startDate: r.start_date,
+    photo: r.photo_thumb_url ?? r.photo_url ?? null,
+    closeRate12m: Number(r.close_rate_trailing_12m) || 0,
+    closeRateAllTime: Number(r.close_rate_all_time) || 0,
+  }));
+}
+
+/** A lead owner's hand raises in a month, as Salesforce's distribution report had them (hand_raise_snapshots). */
+export interface OwnerHandRaises {
+  /** "2026-10" */
+  month: string;
+  salesforceUserId: string | null;
+  /** The owner's name in Salesforce */
+  ownerName: string | null;
+  count: number;
+}
+
+/**
+ * Hand raises by lead owner for each month of `year`, and the first month
+ * of any year they are held for (null: none at all). The hub has kept them
+ * since it began, so a year's early months can be missing.
+ */
+export async function listOwnerHandRaises(year: number): Promise<{ rows: OwnerHandRaises[]; since: string | null }> {
+  const [rows, first] = await Promise.all([
+    supabase
+      .from("hand_raise_snapshots")
+      .select("year_month, salesforce_user_id, agent_name, count")
+      .eq("type", "monthly_by_agent")
+      .gte("year_month", `${year}-01`)
+      .lte("year_month", `${year}-12`)
+      .range(0, MAX_ROWS - 1),
+    supabase
+      .from("hand_raise_snapshots")
+      .select("year_month")
+      .eq("type", "monthly_by_agent")
+      .order("year_month", { ascending: true })
+      .limit(1),
+  ]);
+  if (rows.error) throw rows.error;
+  if (first.error) throw first.error;
+  return {
+    rows: (rows.data ?? []).map((r) => ({
+      month: r.year_month,
+      salesforceUserId: r.salesforce_user_id,
+      ownerName: r.agent_name,
+      count: Number(r.count) || 0,
+    })),
+    since: first.data?.[0]?.year_month ?? null,
+  };
+}
+
+/** A salesperson's goal for the year: contracts booked. */
+export interface AgentGoal {
+  name: string;
+  contracts: number;
+}
+
+/** The lower-case, letters-only name a goal is kept under (bands.ts, personKey). */
+const goalKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
+
+export async function listAgentGoals(year: number): Promise<AgentGoal[]> {
+  const { data, error } = await supabase.from("wr_agent_goals").select("name, contracts").eq("year", year);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ name: r.name, contracts: Number(r.contracts) }));
+}
+
+/** Replace the year's goals: anyone not in `goals` has theirs cleared. */
+export async function saveAgentGoals(year: number, goals: AgentGoal[]): Promise<void> {
+  const now = new Date().toISOString();
+  const rows = goals.map((g) => ({ year, person_key: goalKey(g.name), name: g.name, contracts: g.contracts, updated_at: now }));
+  if (rows.length > 0) {
+    const { error } = await supabase.from("wr_agent_goals").upsert(rows, { onConflict: "year,person_key" });
+    if (error) throw error;
+  }
+  const { data, error } = await supabase.from("wr_agent_goals").select("person_key").eq("year", year);
+  if (error) throw error;
+  const keep = new Set(rows.map((r) => r.person_key));
+  const cleared = (data ?? []).map((r) => r.person_key as string).filter((k) => !keep.has(k));
+  if (cleared.length > 0) {
+    const { error: deleteError } = await supabase.from("wr_agent_goals").delete().eq("year", year).in("person_key", cleared);
+    if (deleteError) throw deleteError;
+  }
 }
 
 /** The year's expenses, every month and category entered. */

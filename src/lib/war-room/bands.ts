@@ -6,7 +6,7 @@
  */
 
 import { daysInMonth, easternParts } from "./sample-metrics";
-import type { BookedFigures, ExpenseCategory, ExpenseEntry, ExpenseProjection, StatusPeriod } from "./metrics";
+import { paceStatus, type BookedFigures, type ExpenseCategory, type ExpenseEntry, type ExpenseProjection, type PaceStatus, type StatusPeriod } from "./metrics";
 
 /** Contracts whose lead source isn't one of the sites ("Personal Network"). */
 export const OTHER_SOURCES = "Other sources";
@@ -249,7 +249,7 @@ export const personKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g,
 /** How long an agent is a rookie: their first twelve months with the team. */
 export const ROOKIE_MONTHS = 12;
 
-/** A salesperson's tags on the People table (Jeff, 2026-12-18). */
+/** An agent as the Agents page has them, with their tags, for the Agent Performance table (Jeff, 2026-12-18). */
 export interface AgentStanding {
   /** As the hub's Agents page has it */
   name: string;
@@ -257,6 +257,12 @@ export interface AgentStanding {
   inactive: boolean;
   /** Less than twelve months since the start date on the Agents page; never for someone who has left */
   rookie: boolean;
+  /** Their picture; null with none uploaded */
+  photo: string | null;
+  /** Salesforce's close rate over the last twelve months, 0–1 */
+  closeRate12m: number | null;
+  /** Salesforce's close rate over all time, 0–1; null until that report has come through */
+  closeRateAllTime: number | null;
 }
 
 /** The day twelve months after "2026-01-31", as "2027-01-31" (a Feb 29 start runs to Mar 1). */
@@ -266,24 +272,175 @@ function rookieUntil(startDate: string): string {
 }
 
 /**
- * Each agent's tags as of `today` ("2026-12-18", Eastern). The start date
+ * Each sales agent's tags as of `today` ("2026-12-18", Eastern), with their
+ * picture and close rates; the frontlines bot is left out. The start date
  * is the agent's Created Date under People in Salesforce (Jeff,
  * 2026-12-18), entered on the Agents page. An agent with none entered is
  * not a rookie: it isn't guessed from when they were added to the hub,
- * which for most of the team is the day the hub began.
+ * which for most of the team is the day the hub began. The overall close
+ * rate is null until `allTimeReady`: the hub holds 0 for everyone before
+ * that report first comes through, which is not a close rate of zero.
  */
 export function agentStandings(
-  agents: { name: string; isActive: boolean; startDate: string | null }[],
+  agents: {
+    name: string;
+    isActive: boolean;
+    isFrontlines?: boolean;
+    startDate: string | null;
+    photo?: string | null;
+    closeRate12m?: number;
+    closeRateAllTime?: number;
+  }[],
   today: string,
+  allTimeReady = false,
 ): AgentStanding[] {
-  return agents.map((a) => {
-    const started = a.startDate && /^\d{4}-\d{2}-\d{2}$/.test(a.startDate) ? a.startDate : null;
+  return agents
+    .filter((a) => !a.isFrontlines)
+    .map((a) => {
+      const started = a.startDate && /^\d{4}-\d{2}-\d{2}$/.test(a.startDate) ? a.startDate : null;
+      return {
+        name: a.name,
+        inactive: !a.isActive,
+        rookie: a.isActive && started !== null && started <= today && today < rookieUntil(started),
+        photo: a.photo ?? null,
+        closeRate12m: a.closeRate12m ?? null,
+        closeRateAllTime: allTimeReady ? (a.closeRateAllTime ?? null) : null,
+      };
+    });
+}
+
+/** A salesperson's hand raises in a month. */
+export interface AgentHandRaiseMonth {
+  month: string;
+  name: string;
+  count: number;
+}
+
+/**
+ * Salesforce's hand raises by lead owner, under the name each salesperson
+ * goes by on the table: the hub's name for an owner who is one of its
+ * agents (matched by Salesforce user id), else the owner's name in
+ * Salesforce. The frontlines bot's are left out: leads nobody has taken.
+ */
+export function buildAgentHandRaiseMonths(
+  rows: { month: string; salesforceUserId: string | null; ownerName: string | null; count: number }[],
+  agents: { name: string; isFrontlines?: boolean; salesforceUserId?: string | null }[],
+): AgentHandRaiseMonth[] {
+  const byId = new Map(agents.filter((a) => a.salesforceUserId).map((a) => [a.salesforceUserId as string, a]));
+  const totals = new Map<string, AgentHandRaiseMonth>();
+  for (const r of rows) {
+    const agent = r.salesforceUserId ? byId.get(r.salesforceUserId) : undefined;
+    if (agent?.isFrontlines) continue;
+    const name = agent?.name ?? r.ownerName?.trim();
+    if (!name) continue;
+    const key = `${r.month}|${personKey(name)}`;
+    const held = totals.get(key) ?? { month: r.month, name, count: 0 };
+    held.count += r.count;
+    totals.set(key, held);
+  }
+  return [...totals.values()].sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name));
+}
+
+/** How a salesperson stands against their goal for the year. */
+export interface AgentPace {
+  /** Contracts booked this year so far */
+  booked: number;
+  /** booked ÷ goal */
+  progress: number;
+  /** Against the share of the year gone by, as the page's Big Goals are judged */
+  status: PaceStatus;
+  /** Where the year ends at this rate, in contracts */
+  projected: number;
+}
+
+export interface AgentRow {
+  name: string;
+  /** Null for a salesperson who isn't on the Agents page */
+  standing: AgentStanding | null;
+  /** In the period; null when nothing is held for them (someone who isn't an agent in the hub and owns no hand raises) */
+  handRaises: number | null;
+  /** In the period */
+  contracts: number;
+  closeRate12m: number | null;
+  closeRateAllTime: number | null;
+  /** In the period */
+  postSplit: number;
+  /** In the period; null when none of its contracts has it */
+  agentCommission: number | null;
+  /** Their goal for the year, in contracts; null with none set */
+  goal: number | null;
+  /** Null with no goal */
+  pace: AgentPace | null;
+  /** In the period; null when none of its contracts has an offering amount */
+  avgDealSize: number | null;
+}
+
+/**
+ * The Agent Performance table: everyone who booked a contract in `months`,
+ * biggest post-split first, then the active agents who haven't, most hand
+ * raises first. Hand raises, contracts, post-split, commission and deal
+ * size are for `months`; the goal is for the year and pace is the year's
+ * contracts so far against it, whatever the period.
+ */
+export function agentPerformance(input: {
+  people: PersonMonth[];
+  /** The period picked */
+  months: string[];
+  /** Every month of the year, for pace */
+  yearMonths: string[];
+  agents: AgentStanding[];
+  handRaises: AgentHandRaiseMonth[];
+  goals: { name: string; contracts: number }[];
+  /** The share of the year gone by, 0–1 */
+  yearShare: number;
+}): AgentRow[] {
+  const wanted = new Set(input.months);
+  const standing = new Map(input.agents.map((a) => [personKey(a.name), a]));
+  const goals = new Map(input.goals.map((g) => [personKey(g.name), g.contracts]));
+  const raises = new Map<string, number>();
+  const ownsRaises = new Set<string>();
+  for (const h of input.handRaises) {
+    const key = personKey(h.name);
+    ownsRaises.add(key);
+    if (wanted.has(h.month)) raises.set(key, (raises.get(key) ?? 0) + h.count);
+  }
+  const ytd = new Map(sumPeople(input.people, input.yearMonths).map((p) => [personKey(p.name), p.contracts]));
+
+  const row = (p: PersonTotals): AgentRow => {
+    const key = personKey(p.name);
+    const who = standing.get(key) ?? null;
+    const goal = goals.get(key) ?? null;
+    const booked = ytd.get(key) ?? 0;
+    const progress = goal ? booked / goal : 0;
     return {
-      name: a.name,
-      inactive: !a.isActive,
-      rookie: a.isActive && started !== null && started <= today && today < rookieUntil(started),
+      name: p.name,
+      standing: who,
+      handRaises: who || ownsRaises.has(key) ? (raises.get(key) ?? 0) : null,
+      contracts: p.contracts,
+      closeRate12m: who?.closeRate12m ?? null,
+      closeRateAllTime: who?.closeRateAllTime ?? null,
+      postSplit: p.postSplit,
+      agentCommission: p.agentCommission,
+      goal,
+      pace: goal
+        ? {
+            booked,
+            progress,
+            status: paceStatus(progress, input.yearShare),
+            projected: input.yearShare > 0 ? booked / input.yearShare : 0,
+          }
+        : null,
+      avgDealSize: p.avgDealSize,
     };
-  });
+  };
+
+  const booked = sumPeople(input.people, input.months).map(row);
+  const listed = new Set(booked.map((r) => personKey(r.name)));
+  const waiting = input.agents
+    .filter((a) => !a.inactive && !listed.has(personKey(a.name)))
+    .map((a) => row({ name: a.name, contracts: 0, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null }))
+    .sort((a, b) => (b.handRaises ?? 0) - (a.handRaises ?? 0) || a.name.localeCompare(b.name));
+  return [...booked, ...waiting];
 }
 
 // ============================================================

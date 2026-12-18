@@ -2,12 +2,13 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const state = vi.hoisted(() => ({
   reportId: null as string | null,
+  closeRateId: null as string | null,
   asked: [] as { reportId: string; details: boolean; path: string }[],
   refuse: false,
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
-  getBookedReportId: vi.fn(async () => state.reportId),
+  getSavedReportIds: vi.fn(async () => ({ booked: state.reportId, allTimeCloseRate: state.closeRateId })),
 }));
 
 vi.mock("@/lib/salesforce-reports/relay", async (original) => {
@@ -25,7 +26,7 @@ vi.mock("@/lib/salesforce-reports/relay", async (original) => {
 import { POST } from "@/app/api/internal/war-room/refresh/route";
 
 beforeEach(() => {
-  Object.assign(state, { reportId: null, asked: [], refuse: false });
+  Object.assign(state, { reportId: null, closeRateId: null, asked: [], refuse: false });
 });
 
 describe("POST /api/internal/war-room/refresh", () => {
@@ -35,6 +36,14 @@ describe("POST /api/internal/war-room/refresh", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ requested: 1, failed: [] });
     expect(state.asked).toEqual([{ reportId: "00OUp000001AbCdMAK", details: true, path: "war-room/booked-revenue" }]);
+  });
+
+  it("asks for the overall close rates as well, once that report exists", async () => {
+    state.reportId = "00OUp000001AbCdMAK";
+    state.closeRateId = "00OUp000002EfGhMAK";
+    const res = await POST();
+    expect(await res.json()).toEqual({ requested: 2, failed: [] });
+    expect(state.asked[1]).toEqual({ reportId: "00OUp000002EfGhMAK", details: false, path: "war-room/close-rates" });
   });
 
   it("asks for nothing until the report's id has been learned, and says when it will be", async () => {

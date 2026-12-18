@@ -3,22 +3,35 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { dayFeedKey, METRICS, SITES } from "@/lib/site-metrics/parse-metric-report";
 import { getSyncs, listDays } from "@/lib/site-metrics/store";
-import { agentStandings, buildExpenseMonths, buildPeopleMonths, buildSiteMonths, type FeedFreshness } from "@/lib/war-room/bands";
+import {
+  agentStandings,
+  buildAgentHandRaiseMonths,
+  buildExpenseMonths,
+  buildPeopleMonths,
+  buildSiteMonths,
+  type FeedFreshness,
+} from "@/lib/war-room/bands";
 import { easternDate, projectExpenses } from "@/lib/war-room/metrics";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import {
   AD_SOURCE_LABELS,
+  ALL_TIME_CLOSE_RATE_FEED,
   BOOKED_FEED,
   EXPENSES_FEED,
   adSourceSyncs,
   adSpendForRows,
   getSync,
   listAdSpendRows,
+  listAgentGoals,
   listAgentRoster,
   listContracts,
   listExpenses,
+  listOwnerHandRaises,
   listSetAside,
   type AdSpendRow,
+  type AgentGoal,
+  type OwnerHandRaises,
+  type RosterAgent,
 } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
@@ -37,8 +50,13 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  *   raises and booked contracts;
  * - `peopleMonths`: each salesperson's booked contracts, with their
  *   offering amounts and commission to the agent;
- * - `agents`: who on the Agents page is no longer active, and who is in
- *   their first twelve months, for the tags beside their names;
+ * - `agents`: the Agents page's salespeople, with their picture, their
+ *   close rates from Salesforce (the overall one null until its report has
+ *   come through), and whether each is no longer active or in their first
+ *   twelve months;
+ * - `agentHandRaiseMonths`: each salesperson's hand raises, held since
+ *   `handRaisesSince` ("2026-03": the hub's first month);
+ * - `agentGoals`: each salesperson's goal for the year, in contracts;
  * - `expenseMonths`: spending by category, with the estimates that stand
  *   in while QuickBooks is behind marked;
  * - `setAsideMonths`: giving, taxes and distributions, which are not
@@ -61,7 +79,7 @@ export async function GET(request: NextRequest) {
       }
     };
     const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
-    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster] = await Promise.all([
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, ownerRaises, agentGoals, allTime] = await Promise.all([
       quiet("contracts", listContracts(year), []),
       quiet("expenses", listExpenses(year), []),
       quiet("last year's expenses", listExpenses(year - 1), []),
@@ -71,7 +89,10 @@ export async function GET(request: NextRequest) {
       quiet("the QuickBooks report's sync", getSync(EXPENSES_FEED), null),
       quiet("the site reports' syncs", getSyncs(dayFeeds), new Map()),
       listSetAside(year),
-      quiet("the agents", listAgentRoster(), []),
+      quiet("the agents", listAgentRoster(), [] as RosterAgent[]),
+      quiet("hand raises by agent", listOwnerHandRaises(year), { rows: [] as OwnerHandRaises[], since: null as string | null }),
+      quiet("the agents' goals", listAgentGoals(year), [] as AgentGoal[]),
+      quiet("the overall close rates' sync", getSync(ALL_TIME_CLOSE_RATE_FEED), null),
     ]);
 
     // The same estimates the page's main numbers use, so the bands add up to them.
@@ -94,7 +115,10 @@ export async function GET(request: NextRequest) {
       sites: SITES,
       siteMonths: buildSiteMonths({ year, sites: SITES, contracts, days, adSpend: adRows }),
       peopleMonths: buildPeopleMonths(contracts, year),
-      agents: agentStandings(roster, easternDate(now)),
+      agents: agentStandings(roster, easternDate(now), !!allTime?.syncedAt),
+      agentHandRaiseMonths: buildAgentHandRaiseMonths(ownerRaises.rows, roster),
+      handRaisesSince: ownerRaises.since,
+      agentGoals,
       expenseMonths: buildExpenseMonths(expenses, projections),
       setAsideMonths: setAside,
       feeds,

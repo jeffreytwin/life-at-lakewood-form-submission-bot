@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { requestReports, SITE_METRIC_DAY_REPORTS, SITE_METRIC_REPORTS } from "@/lib/salesforce-reports/relay";
+import {
+  allTimeCloseRateReport,
+  requestReports,
+  SITE_METRIC_DAY_REPORTS,
+  SITE_METRIC_REPORTS,
+  type RelayReport,
+} from "@/lib/salesforce-reports/relay";
+import { getSavedReportIds } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +20,10 @@ export const dynamic = "force-dynamic";
  * /api/webhooks/site-metrics a few seconds later, which is what the
  * Overview page's two cards read. The daily ones, which the cards go by,
  * are also asked for every half hour (cron/site-metrics).
+ *
+ * With them, once that report exists, the agents' overall close rates for
+ * the War Room (relay.ts, allTimeCloseRateReport): they move slowly, so
+ * once a day is plenty.
  */
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get("authorization");
@@ -20,7 +31,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const outcome = await requestReports([...SITE_METRIC_REPORTS, ...SITE_METRIC_DAY_REPORTS]);
+    // Not being able to read which report it is doesn't hold up the site reports.
+    const closeRates: RelayReport[] = await getSavedReportIds()
+      .then((ids) => (ids.allTimeCloseRate ? [allTimeCloseRateReport(ids.allTimeCloseRate)] : []))
+      .catch((error) => {
+        logger.warn("Salesforce reports: reading the close rate report's id failed", { error: describeError(error) });
+        return [];
+      });
+    const outcome = await requestReports([...SITE_METRIC_REPORTS, ...SITE_METRIC_DAY_REPORTS, ...closeRates]);
     if (outcome.failed.length > 0) {
       logger.error("Salesforce reports: some could not be requested", { failed: outcome.failed });
     }

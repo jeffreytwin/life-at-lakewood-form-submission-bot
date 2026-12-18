@@ -86,6 +86,32 @@ export const bookedReport = (reportId: string): RelayReport => ({
   path: "war-room/booked-revenue",
 });
 
+/**
+ * The agents' overall close rates (Jeff, 2026-12-18, for the War Room's
+ * Agent Performance table): a copy of the Salesforce report "Close Rate
+ * (Trailing 12 Months)" with its dates set to All Time, to
+ * webhooks/war-room/close-rates. Its id is kept in system_settings
+ * (war-room/store.ts, getSavedReportIds) once Jeff has made the report.
+ */
+export const allTimeCloseRateReport = (reportId: string): RelayReport => ({
+  label: "Close Rate (All Time)",
+  reportId,
+  details: false,
+  path: "war-room/close-rates",
+});
+
+/**
+ * The reports asked for by an id kept in system_settings rather than
+ * written above: whichever of the booked contracts and the overall close
+ * rates the hub has an id for.
+ */
+export function savedReports(ids: { booked?: string | null; allTimeCloseRate?: string | null }): RelayReport[] {
+  return [
+    ...(ids.booked ? [bookedReport(ids.booked)] : []),
+    ...(ids.allTimeCloseRate ? [allTimeCloseRateReport(ids.allTimeCloseRate)] : []),
+  ];
+}
+
 export interface RelayOutcome {
   /** How many reports the Zap was asked for */
   requested: number;

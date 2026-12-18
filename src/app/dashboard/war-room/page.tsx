@@ -6,6 +6,7 @@ import {
   previousPeriodMonths,
   type ExpenseMonth,
   type FeedFreshness,
+  type AgentHandRaiseMonth,
   type AgentStanding,
   type PersonMonth,
   type SetAsideMonth,
@@ -22,15 +23,16 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
-import { ExpensesBand, FreshnessLine, MoneyChart, PeopleBand, SitesBand } from "./bands";
+import { AgentPerformanceBand, ExpensesBand, FreshnessLine, MoneyChart, SitesBand } from "./bands";
 import { GoalsCard, StatusCard } from "./cards";
 
 /**
  * War Room (Jeff, 2026-11-07), laid out as a leadership dashboard since
  * 2026-12-15, top to bottom: the art; the year against its
  * goals; the period's money, booked and realized, with the months charted;
- * what each site spent and brought in; what each salesperson booked; where
- * the money went; and how fresh each source is. The to-do list (Current
+ * what each site spent and brought in; where the money went; how each
+ * agent is doing (Agent Performance, on a line of its own since
+ * 2026-12-18); and how fresh each source is. The to-do list (Current
  * Objectives) came off the page that day: it is a to-do list, not a
  * dashboard. Its tasks are still stored.
  *
@@ -44,8 +46,11 @@ interface Bands {
   sites: string[];
   siteMonths: SiteMonth[];
   peopleMonths: PersonMonth[];
-  /** Left out by a hub still on the version before the tags */
+  /** These four are left out by a hub still on a version before them */
   agents?: AgentStanding[];
+  agentHandRaiseMonths?: AgentHandRaiseMonth[];
+  handRaisesSince?: string | null;
+  agentGoals?: { name: string; contracts: number }[];
   expenseMonths: ExpenseMonth[];
   setAsideMonths: SetAsideMonth[];
   feeds: FeedFreshness[];
@@ -298,7 +303,7 @@ export default function WarRoomPage() {
         {/* The bands below are real numbers only: nothing to show beside sample figures. */}
         {summary && !summary.sample && (
           <>
-            {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, people and expenses.</div>}
+            {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, expenses and agents.</div>}
             <SitesBand
               rows={bands?.siteMonths ?? null}
               months={periodMonths}
@@ -306,24 +311,29 @@ export default function WarRoomPage() {
               periodLabel={PERIOD_LABELS[period]}
               loading={!bands && !bandsFailed}
             />
-            <div className="wr-two">
-              <PeopleBand
-                rows={bands?.peopleMonths ?? null}
-                agents={bands?.agents ?? []}
-                months={periodMonths}
-                periodLabel={PERIOD_LABELS[period]}
-                loading={!bands && !bandsFailed}
-              />
-              <ExpensesBand
-                rows={bands?.expenseMonths ?? null}
-                setAside={bands?.setAsideMonths ?? null}
-                months={periodMonths}
-                previous={previousMonths}
-                periodLabel={PERIOD_LABELS[period]}
-                partMonth={period !== "last_month" && monthElapsed(now) < 1}
-                loading={!bands && !bandsFailed}
-              />
-            </div>
+            <ExpensesBand
+              rows={bands?.expenseMonths ?? null}
+              setAside={bands?.setAsideMonths ?? null}
+              months={periodMonths}
+              previous={previousMonths}
+              periodLabel={PERIOD_LABELS[period]}
+              partMonth={period !== "last_month" && monthElapsed(now) < 1}
+              loading={!bands && !bandsFailed}
+            />
+            {/* On a line of its own, under where the money goes (Jeff, 2026-12-18). */}
+            <AgentPerformanceBand
+              rows={bands?.peopleMonths ?? null}
+              agents={bands?.agents ?? []}
+              handRaises={bands?.agentHandRaiseMonths ?? []}
+              handRaisesSince={bands?.handRaisesSince ?? null}
+              goals={bands?.agentGoals ?? []}
+              months={periodMonths}
+              year={summary.year}
+              yearShare={yearElapsed(summary.year, now)}
+              periodLabel={PERIOD_LABELS[period]}
+              loading={!bands && !bandsFailed}
+              onGoalsSaved={loadBands}
+            />
             <FreshnessLine feeds={bands?.feeds ?? null} contractsPull={contractsPull} onPullContracts={pullContracts} />
           </>
         )}

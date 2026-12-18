@@ -2,8 +2,8 @@
 
 /**
  * The War Room's lower bands (Jeff, 2026-12-15): the month-by-month chart
- * under Mission Status, what each site spent and brought in, what each
- * salesperson booked, where the money went, and how fresh each source is.
+ * under Mission Status, what each site spent and brought in, where the
+ * money went, how each agent is doing, and how fresh each source is.
  * They follow the period picked in Mission Status; the arithmetic is in
  * lib/war-room/bands.ts.
  */
@@ -15,9 +15,10 @@ import {
   sumExpenses,
   sumSetAside,
   SET_ASIDE_LABELS,
+  agentPerformance,
+  type AgentHandRaiseMonth,
   type AgentStanding,
   type SetAsideMonth,
-  sumPeople,
   sumSites,
   type ExpenseMonth,
   type FeedFreshness,
@@ -428,35 +429,92 @@ export function SitesBand({
 }
 
 // ============================================================
-// PEOPLE
+// AGENT PERFORMANCE
 // ============================================================
 
-export function PeopleBand({
+/** "4.1%" from 0.041. */
+const pct = (rate: number | null) => (rate === null ? "—" : `${(rate * 100).toFixed(1)}%`);
+
+const PACE_WORD = { ahead: "Ahead", on_pace: "On pace", behind: "Behind" } as const;
+
+/** A salesperson's picture, or their initial with none. */
+function Avatar({ name, photo }: { name: string; photo: string | null }) {
+  return (
+    <span className="wr-avatar" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {photo ? <img src={photo} alt="" loading="lazy" /> : name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+/**
+ * Agent Performance (Jeff, 2026-12-18; it was People): everyone who booked
+ * in the period and every active agent, on a line of its own under Where
+ * the Money Goes. The arithmetic is agentPerformance (lib/war-room/bands.ts).
+ */
+export function AgentPerformanceBand({
   rows,
   agents,
+  handRaises,
+  handRaisesSince,
+  goals,
   months,
+  year,
+  yearShare,
   periodLabel,
   loading,
+  onGoalsSaved,
 }: {
   rows: PersonMonth[] | null;
-  /** The Agents page's people and their tags; a salesperson not among them has none */
+  /** The Agents page's salespeople; someone who books and isn't among them has no picture, tags or close rates */
   agents: AgentStanding[];
+  handRaises: AgentHandRaiseMonth[];
+  /** The first month hand raises by agent are held for ("2026-03"); null: none */
+  handRaisesSince: string | null;
+  /** Each salesperson's goal for the year, in contracts */
+  goals: { name: string; contracts: number }[];
   months: string[];
+  year: number;
+  /** The share of the year gone by, 0–1 */
+  yearShare: number;
   periodLabel: string;
   loading: boolean;
+  onGoalsSaved: () => void;
 }) {
-  // Everyone who booked in the period. Hand raises and response time came
-  // off this table 2026-12-18 (Jeff), for average deal size and commission
-  // to the agent.
-  const people = useMemo(() => {
-    const standing = new Map(agents.map((a) => [personKey(a.name), a]));
-    return sumPeople(rows ?? [], months).map((p) => ({ ...p, standing: standing.get(personKey(p.name)) ?? null }));
-  }, [rows, agents, months]);
-  type PersonKey = "name" | "contracts" | "postSplit" | "avgDealSize" | "agentCommission";
-  const [sort, onSort] = useSort<PersonKey>();
-  const listed = inOrder(people, sort, (p, key) => p[key]);
+  const people = useMemo(
+    () =>
+      agentPerformance({
+        people: rows ?? [],
+        months,
+        yearMonths: Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`),
+        agents,
+        handRaises,
+        goals,
+        yearShare,
+      }),
+    [rows, months, year, agents, handRaises, goals, yearShare],
+  );
+  type AgentKey =
+    | "name"
+    | "handRaises"
+    | "contracts"
+    | "closeRate12m"
+    | "closeRateAllTime"
+    | "postSplit"
+    | "agentCommission"
+    | "goal"
+    | "pace"
+    | "avgDealSize";
+  const [sort, onSort] = useSort<AgentKey>();
+  const listed = inOrder(people, sort, (p, key) => (key === "pace" ? (p.pace?.progress ?? null) : p[key]));
+  const [editing, setEditing] = useState(false);
+
+  const booked = people.filter((p) => p.contracts > 0);
   // Until the Salesforce report has sent the column once, it is blank for everyone.
-  const noAgentCommission = people.length > 0 && people.every((p) => p.agentCommission === null);
+  const noAgentCommission = booked.length > 0 && booked.every((p) => p.agentCommission === null);
+  const noOverallRate = agents.length > 0 && agents.every((a) => a.closeRateAllTime === null);
+  // The hub has kept hand raises by agent since it began: a period reaching before then is short of them.
+  const raisesShort = handRaisesSince !== null && months.some((m) => m < handRaisesSince);
 
   return (
     <section className="card wr-card">
@@ -464,8 +522,11 @@ export function PeopleBand({
         <span className="wr-card-icon">
           <BreakdownIcon />
         </span>
-        <h3>People</h3>
+        <h3>Agent Performance</h3>
         <span className="wr-band-period">{periodLabel}</span>
+        <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || people.length === 0}>
+          ✎ Edit Goals
+        </button>
       </div>
       {loading ? (
         <div className="wr-empty">Loading…</div>
@@ -474,25 +535,26 @@ export function PeopleBand({
       ) : (
         <>
           <div className="table-wrapper">
-            <table>
+            <table className="wr-agents">
               <thead>
                 <tr>
                   <SortTh k="name" sort={sort} onSort={onSort} first="asc" text>
-                    Salesperson
+                    Agent
+                  </SortTh>
+                  <SortTh k="handRaises" sort={sort} onSort={onSort} title="Hand raises received in the period, from Salesforce">
+                    Hand Raises
                   </SortTh>
                   <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked in the period">
                     Contracts
                   </SortTh>
+                  <SortTh k="closeRate12m" sort={sort} onSort={onSort} title="Close rate over the last 12 months, from Salesforce">
+                    12-Mo Close
+                  </SortTh>
+                  <SortTh k="closeRateAllTime" sort={sort} onSort={onSort} title="Close rate over all time, from Salesforce">
+                    Overall Close
+                  </SortTh>
                   <SortTh k="postSplit" sort={sort} onSort={onSort}>
                     Post-Split
-                  </SortTh>
-                  <SortTh
-                    k="avgDealSize"
-                    sort={sort}
-                    onSort={onSort}
-                    title="The average Offering Amount of the contracts booked in the period"
-                  >
-                    Avg Deal Size
                   </SortTh>
                   <SortTh
                     k="agentCommission"
@@ -502,6 +564,25 @@ export function PeopleBand({
                   >
                     Commission to Agent
                   </SortTh>
+                  <SortTh k="goal" sort={sort} onSort={onSort} title={`Contracts to book in ${year}; set with Edit Goals`}>
+                    {year} Goal
+                  </SortTh>
+                  <SortTh
+                    k="pace"
+                    sort={sort}
+                    onSort={onSort}
+                    title={`Contracts booked so far in ${year} against the goal, held to the share of the year gone by`}
+                  >
+                    Pace
+                  </SortTh>
+                  <SortTh
+                    k="avgDealSize"
+                    sort={sort}
+                    onSort={onSort}
+                    title="The average Offering Amount of the contracts booked in the period"
+                  >
+                    Avg Deal Size
+                  </SortTh>
                 </tr>
               </thead>
               <tbody>
@@ -509,6 +590,7 @@ export function PeopleBand({
                   <tr key={p.name}>
                     <td>
                       <span className="wr-person">
+                        <Avatar name={p.name} photo={p.standing?.photo ?? null} />
                         {p.name}
                         {p.standing?.inactive && (
                           <span className="wr-tag wr-tag-inactive" title="No longer with the team: marked Inactive on the Agents page">
@@ -522,23 +604,149 @@ export function PeopleBand({
                         )}
                       </span>
                     </td>
+                    <td style={NUM}>{p.handRaises === null ? "—" : count(p.handRaises)}</td>
                     <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
+                    <td style={NUM}>{pct(p.closeRate12m)}</td>
+                    <td style={NUM}>{pct(p.closeRateAllTime)}</td>
                     <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
-                    <td style={NUM}>{p.avgDealSize === null ? "—" : money(p.avgDealSize)}</td>
                     <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
+                    <td style={NUM}>{p.goal === null ? "—" : count(p.goal)}</td>
+                    <td
+                      style={NUM}
+                      title={
+                        p.pace
+                          ? `${count(p.pace.booked)} of ${count(p.goal ?? 0)} booked in ${year}; at this rate the year ends at ${count(Math.round(p.pace.projected))}`
+                          : undefined
+                      }
+                    >
+                      {p.pace ? (
+                        <>
+                          {count(p.pace.booked)} / {count(p.goal ?? 0)}
+                          <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td style={NUM}>{p.avgDealSize === null ? "—" : money(p.avgDealSize)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="wr-status-foot">
-            Every column follows the period above. Average deal size is the average Offering Amount of the
-            contracts booked.
+            Hand raises, contracts, post-split, commission and deal size follow the period above. Close rates are
+            Salesforce&apos;s, whatever the period. Goal and pace are for {year}: contracts booked so far against the
+            goal.
+            {raisesShort && ` Hand raises by agent are held from ${monthLabel(handRaisesSince)} on.`}
+            {noOverallRate && " Overall close rate arrives with its Salesforce report."}
             {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
           </p>
         </>
       )}
+      {editing && (
+        <EditAgentGoalsModal
+          year={year}
+          people={people.map((p) => ({ name: p.name, goal: p.goal }))}
+          others={goals.filter((g) => !people.some((p) => personKey(p.name) === personKey(g.name)))}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            onGoalsSaved();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/**
+ * Each listed salesperson's goal for the year. `others` are goals held for
+ * people not on the table just now (someone with no contracts in the
+ * period who is no longer active): kept as they are, since a save replaces
+ * the year's goals.
+ */
+function EditAgentGoalsModal({
+  year,
+  people,
+  others,
+  onClose,
+  onSaved,
+}: {
+  year: number;
+  people: { name: string; goal: number | null }[];
+  others: { name: string; contracts: number }[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(people.map((p) => [p.name, p.goal === null ? "" : String(p.goal)])),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    const goals: { name: string; contracts: number }[] = [...others];
+    for (const p of people) {
+      const typed = (values[p.name] ?? "").replace(/[,\s]/g, "");
+      if (typed === "") continue;
+      const contracts = Number(typed);
+      if (!Number.isInteger(contracts) || contracts <= 0) {
+        setError(`${p.name}: enter a whole number of contracts above zero, or leave it blank`);
+        return;
+      }
+      goals.push({ name: p.name, contracts });
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/internal/war-room/agent-goals", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year, goals }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} agent goals`}>
+        <h3>{year} Agent Goals</h3>
+        <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 16 }}>
+          Contracts each agent is to book in {year}. Leave one blank to remove it.
+        </p>
+        <div className="wr-agent-goals">
+          {people.map((p, i) => (
+            <label key={p.name} htmlFor={`agent-goal-${i}`}>
+              <span>{p.name}</span>
+              <input
+                id={`agent-goal-${i}`}
+                className="form-input"
+                inputMode="numeric"
+                placeholder="Contracts"
+                value={values[p.name] ?? ""}
+                onChange={(e) => setValues({ ...values, [p.name]: e.target.value })}
+              />
+            </label>
+          ))}
+        </div>
+        {error && <div className="wr-error">{error}</div>}
+        <div className="modal-actions">
+          <button className="btn btn-secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" onClick={save} disabled={saving}>
+            {saving ? "Saving…" : "Save Goals"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

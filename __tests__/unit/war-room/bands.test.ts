@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   OTHER_SOURCES,
+  agentPerformance,
   agentStandings,
+  buildAgentHandRaiseMonths,
   buildExpenseMonths,
   buildPeopleMonths,
   buildSiteMonths,
@@ -117,10 +119,11 @@ describe("people", () => {
         { name: "Cy Lane", isActive: true, startDate: null },
         { name: "Di Moss", isActive: false, startDate: "2026-09-01" },
         { name: "Ed Roy", isActive: true, startDate: "2027-01-04" },
+        { name: "Solid Snake Bot", isActive: true, isFrontlines: true, startDate: null },
       ],
       "2026-12-18",
     );
-    expect(standings).toEqual([
+    expect(standings.map(({ name, inactive, rookie }) => ({ name, inactive, rookie }))).toEqual([
       // One day short of twelve months.
       { name: "Ada Park", inactive: false, rookie: true },
       // Twelve months to the day: no longer a rookie.
@@ -131,7 +134,92 @@ describe("people", () => {
       { name: "Di Moss", inactive: true, rookie: false },
       // Hasn't started yet.
       { name: "Ed Roy", inactive: false, rookie: false },
+      // The frontlines bot isn't a salesperson.
     ]);
+  });
+
+  it("carries an agent's picture and close rates, the overall one only once its report has come through", () => {
+    const agent = { name: "Ada Park", isActive: true, startDate: null, photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: 0 };
+    expect(agentStandings([agent], "2026-12-18")[0]).toMatchObject({ photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: null });
+    expect(agentStandings([{ ...agent, closeRateAllTime: 0.036 }], "2026-12-18", true)[0].closeRateAllTime).toBe(0.036);
+  });
+});
+
+describe("agent performance", () => {
+  const roster = [
+    { name: "Ada Park", isActive: true, startDate: null, salesforceUserId: "005ADA", closeRate12m: 0.05 },
+    { name: "Ben Ortiz", isActive: false, startDate: null, salesforceUserId: "005BEN", closeRate12m: 0.02 },
+    { name: "Cy Lane", isActive: true, startDate: "2026-11-01", salesforceUserId: "005CY", closeRate12m: 0 },
+    { name: "Di Moss", isActive: true, startDate: null, salesforceUserId: "005DI", closeRate12m: 0.03 },
+    { name: "Solid Snake Bot", isActive: true, isFrontlines: true, startDate: null, salesforceUserId: "005BOT" },
+  ];
+  const raises = buildAgentHandRaiseMonths(
+    [
+      { month: "2026-01", salesforceUserId: "005ADA", ownerName: "Ada M. Park", count: 20 },
+      { month: "2026-02", salesforceUserId: "005ADA", ownerName: "Ada M. Park", count: 30 },
+      { month: "2026-02", salesforceUserId: "005CY", ownerName: "Cy Lane", count: 4 },
+      { month: "2026-02", salesforceUserId: "005DI", ownerName: "Di Moss", count: 9 },
+      { month: "2026-02", salesforceUserId: "005BOT", ownerName: "Solid Snake Bot", count: 77 },
+      { month: "2026-02", salesforceUserId: "005OWNER", ownerName: "Pat Owner", count: 2 },
+      { month: "2026-02", salesforceUserId: null, ownerName: null, count: 5 },
+    ],
+    roster,
+  );
+
+  it("puts hand raises under the hub's name for the owner, and leaves the frontlines bot's out", () => {
+    expect(raises).toEqual([
+      { month: "2026-01", name: "Ada Park", count: 20 },
+      { month: "2026-02", name: "Ada Park", count: 30 },
+      { month: "2026-02", name: "Cy Lane", count: 4 },
+      { month: "2026-02", name: "Di Moss", count: 9 },
+      // Not an agent in the hub: under the name Salesforce has.
+      { month: "2026-02", name: "Pat Owner", count: 2 },
+    ]);
+  });
+
+  const rows = (months: string[], yearShare = 0.5) =>
+    agentPerformance({
+      people: buildPeopleMonths(contracts, 2026),
+      months,
+      yearMonths: ["2026-01", "2026-02", "2026-03"],
+      agents: agentStandings(roster, "2026-12-18"),
+      handRaises: raises,
+      goals: [
+        { name: "ada park", contracts: 4 },
+        { name: "Cy Lane", contracts: 6 },
+      ],
+      yearShare,
+    });
+
+  it("lists everyone who booked, then the active agents who haven't, most hand raises first", () => {
+    const listed = rows(["2026-02"]);
+    // Ada and "Not set" booked in February; Ben booked only in January and has left; Di and Cy are active.
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Di Moss", "Cy Lane"]);
+    expect(listed[0]).toMatchObject({ handRaises: 30, contracts: 1, closeRate12m: 0.05, closeRateAllTime: null, postSplit: 6000 });
+    // Booked, but not an agent in the hub and owns no hand raises: nothing is held, which isn't zero.
+    expect(listed[1]).toMatchObject({ standing: null, handRaises: null, closeRate12m: null, goal: null, pace: null });
+    expect(listed[2]).toMatchObject({ handRaises: 9, contracts: 0, postSplit: 0, avgDealSize: null, agentCommission: null });
+    expect(listed[3].standing).toMatchObject({ rookie: true });
+    // An agent who booked in the period stays listed after leaving.
+    // Neither Cy nor Di had a hand raise in January: by name.
+    expect(rows(["2026-01"]).map((r) => r.name)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    expect(rows(["2026-01"])[1].standing).toMatchObject({ inactive: true });
+    // An active agent with no hand raises in the period has none, not an unknown number.
+    expect(rows(["2026-01"])[2]).toMatchObject({ name: "Cy Lane", handRaises: 0 });
+  });
+
+  it("holds the year's contracts against the goal, whatever the period", () => {
+    // Ada booked two of her four this year; half the year has gone.
+    for (const months of [["2026-01"], ["2026-02"], ["2026-01", "2026-02"]]) {
+      expect(rows(months)[0]).toMatchObject({ goal: 4, pace: { booked: 2, progress: 0.5, status: "on_pace", projected: 4 } });
+    }
+    expect(rows(["2026-02"], 0.9)[0].pace).toMatchObject({ status: "behind" });
+    expect(rows(["2026-02"], 0.25)[0].pace).toMatchObject({ status: "ahead", projected: 8 });
+    // A goal and nothing booked yet.
+    const cy = rows(["2026-02"]).find((r) => r.name === "Cy Lane")!;
+    expect(cy).toMatchObject({ goal: 6, pace: { booked: 0, progress: 0, status: "behind", projected: 0 } });
+    // No goal, no pace.
+    expect(rows(["2026-02"]).find((r) => r.name === "Di Moss")).toMatchObject({ goal: null, pace: null });
   });
 });
 
