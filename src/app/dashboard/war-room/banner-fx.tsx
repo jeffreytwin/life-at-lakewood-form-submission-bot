@@ -7,7 +7,7 @@
  * asked for less motion.
  *
  * The places are spots in the picture itself, which is 2000 × 813
- * (war-room-banner-v3.jpg): a new picture needs new places.
+ * (war-room-banner-v4.jpg): a new picture needs new places.
  */
 
 const WIDTH = 2000;
