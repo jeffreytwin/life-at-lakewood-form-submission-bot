@@ -23,6 +23,7 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
+import { BannerFx } from "./banner-fx";
 import { AgentPerformanceBand, ExpensesBand, FreshnessLine, MoneyChart, SitesBand } from "./bands";
 import { GoalsCard, StatusCard } from "./cards";
 
@@ -249,6 +250,7 @@ export default function WarRoomPage() {
             width={2000}
             height={813}
           />
+          <BannerFx />
           <div className="wr-title wr-title-over">
             <h2>
               <span className="wr-bracket">[</span>WAR ROOM<span className="wr-bracket">]</span>

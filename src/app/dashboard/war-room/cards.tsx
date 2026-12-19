@@ -84,6 +84,11 @@ export interface NumbersSource {
 // BIG GOALS
 // ============================================================
 
+/**
+ * The year's big goals against how the year is going, with a tab for next
+ * year's (Jeff, 2026-12-19): what has been set for it, each beside this
+ * year's goal, since there is nothing to measure it against until it begins.
+ */
 export function GoalsCard({
   year,
   goals,
@@ -93,6 +98,7 @@ export function GoalsCard({
   error,
   onSaved,
 }: {
+  /** The year in progress */
   year: number;
   goals: GoalProgress[];
   targets: GoalTarget[];
@@ -102,19 +108,58 @@ export function GoalsCard({
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [picked, setPicked] = useState(year);
+  // The year in progress once the year turns, whatever was picked before it.
+  const shown = goalYears(year).includes(picked) ? picked : year;
+  // Next year's goals, read when its tab is first opened and again after a save.
+  const [upcoming, setUpcoming] = useState<{ year: number; targets: GoalTarget[] } | null>(null);
+  const [upcomingError, setUpcomingError] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
+  useEffect(() => {
+    if (shown === year) return;
+    let live = true;
+    readGoals<GoalTarget>("/api/internal/war-room/goals", shown)
+      .then((read) => {
+        if (!live) return;
+        setUpcoming({ year: shown, targets: read });
+        setUpcomingError(null);
+      })
+      .catch((e) => live && setUpcomingError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [shown, year, saves]);
+  const next = upcoming?.year === shown ? upcoming.targets : null;
+
   return (
     <section className="card wr-card">
       <div className="wr-card-head">
         <span className="wr-card-icon">
           <TargetIcon />
         </span>
-        <h3>Big Goals ({year})</h3>
-        <SampleChip show={sample} />
+        <h3>Big Goals ({shown})</h3>
+        <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />
+        <SampleChip show={sample && shown === year} />
         <button className="btn btn-secondary btn-sm wr-head-btn" onClick={() => setEditing(true)} disabled={loading || error !== null}>
           ✎ Edit Goals
         </button>
       </div>
-      {error ? (
+      {shown !== year ? (
+        upcomingError ? (
+          <div className="wr-error">Couldn&apos;t load {shown}&apos;s goals: {upcomingError}</div>
+        ) : next === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : next.length === 0 ? (
+          <div className="wr-empty">
+            No goals set for {shown} yet.{" "}
+            <button className="wr-link" onClick={() => setEditing(true)}>
+              Set them
+            </button>
+          </div>
+        ) : (
+          <UpcomingGoals year={shown} thisYear={year} targets={next} current={targets} />
+        )
+      ) : error ? (
         <div className="wr-error">Couldn&apos;t load goals: {error}</div>
       ) : loading ? (
         <div className="wr-empty">Loading…</div>
@@ -135,15 +180,80 @@ export function GoalsCard({
       {editing && (
         <EditGoalsModal
           year={year}
+          openOn={shown}
           targets={targets}
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
+            setSaves((n) => n + 1);
             onSaved();
           }}
         />
       )}
     </section>
+  );
+}
+
+/** "Up 14% on", "Down 5% on" or "The same as": a goal against the one before it. */
+function againstLastGoal(target: number, before: number): string {
+  if (target === before) return "The same as";
+  const change = Math.abs(target - before) / before;
+  const size = change < 0.005 ? "under 1%" : `${Math.round(change * 100)}%`;
+  return `${target > before ? "Up" : "Down"} ${size} on`;
+}
+
+/**
+ * A year's goals before the year has begun: what each is set to, and how
+ * that stands against this year's goal. No bar is filled and no pace is
+ * given: nothing has been booked in it yet.
+ */
+export function UpcomingGoals({
+  year,
+  thisYear,
+  targets,
+  current,
+}: {
+  year: number;
+  thisYear: number;
+  targets: GoalTarget[];
+  /** This year's goals, to hold next year's against */
+  current: GoalTarget[];
+}) {
+  return (
+    <ul className="wr-goals">
+      {targets.map((t) => {
+        const before = current.find((c) => c.metric === t.metric);
+        return (
+          <li className="wr-goal wr-goal-upcoming" key={t.metric}>
+            <span className="wr-goal-icon">
+              <GoalIcon metric={t.metric} />
+            </span>
+            <div className="wr-goal-body">
+              <div className="wr-goal-top">
+                <div>
+                  <div className="wr-goal-label">{GOAL_LABELS[t.metric]}</div>
+                  <div className="wr-goal-sub">
+                    {year} goal{t.stretchTarget ? ` · stretch ${fmtGoal(t.metric, t.stretchTarget)}` : ""}
+                  </div>
+                </div>
+                <div className="wr-goal-nums">
+                  <strong>{fmtGoal(t.metric, t.target)}</strong>
+                </div>
+              </div>
+              <div className="wr-bar" aria-hidden="true" />
+              <div className="wr-goal-foot">
+                <span className="wr-pace-text">
+                  {before
+                    ? `${againstLastGoal(t.target, before.target)} ${thisYear}'s goal of ${fmtGoal(t.metric, before.target)}`
+                    : `No ${thisYear} goal to hold it against`}
+                </span>
+                <span className="wr-goal-pct">Starts Jan 1</span>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -269,12 +379,15 @@ const goalValues = (targets: GoalTarget[]): GoalValues =>
  */
 function EditGoalsModal({
   year: thisYear,
+  openOn,
   targets,
   onClose,
   onSaved,
 }: {
   /** The year in progress, which the page shows */
   year: number;
+  /** The year the window opens on: the tab the card is showing */
+  openOn?: number;
   targets: GoalTarget[];
   onClose: () => void;
   onSaved: () => void;
@@ -283,6 +396,7 @@ function EditGoalsModal({
     thisYear,
     goalValues(targets),
     async (y) => goalValues(await readGoals<GoalTarget>("/api/internal/war-room/goals", y)),
+    openOn,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
