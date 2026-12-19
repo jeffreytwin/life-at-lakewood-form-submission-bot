@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { signSession, verifySession, sessionConfigured, constantTimeEqual } from "@/lib/auth/session";
+import { readSession, signSession, verifySession, sessionConfigured, constantTimeEqual } from "@/lib/auth/session";
 
 const SECRET = "a".repeat(32) + "-test-session-secret";
 const OTHER = "b".repeat(32) + "-other-session-secret";
@@ -11,6 +11,18 @@ function b64url(text: string): string {
 describe("session tokens", () => {
   beforeEach(() => vi.stubEnv("SESSION_SECRET", SECRET));
   afterEach(() => vi.unstubAllEnvs());
+
+  it("says whose session it is: no one's for the shared login, the person's for their own", async () => {
+    const shared = await signSession({ now: 1_000 });
+    expect(await readSession(shared, { now: 1_001 })).toEqual({ userId: null, issuedAt: 1_000 });
+    const own = await signSession({ now: 1_000, userId: "11111111-1111-4111-8111-111111111111" });
+    expect(await readSession(own, { now: 1_001 })).toEqual({ userId: "11111111-1111-4111-8111-111111111111", issuedAt: 1_000 });
+    // The name is under the signature: it can't be written in afterwards.
+    const [body, sig] = shared!.split(".");
+    const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url").toString()), uid: "someone" })).toString("base64url");
+    expect(await readSession(`${forged}.${sig}`, { now: 1_001 })).toBeNull();
+    expect(await readSession("garbage")).toBeNull();
+  });
 
   it("verifies a token it signed", async () => {
     const token = await signSession();

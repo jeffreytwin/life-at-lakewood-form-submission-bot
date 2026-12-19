@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE, hasMachineCredential, verifySession } from "@/lib/auth/session";
+import { SESSION_COOKIE, hasMachineCredential, readSession } from "@/lib/auth/session";
+import { sessionStillAllowed } from "@/lib/auth/user-check";
 
 /**
  * Internal API routes that answer without a session. Each one is here on
@@ -10,6 +11,9 @@ const OPEN_INTERNAL_ROUTES = new Set([
   "/api/internal/login",
   // Signing out only clears the cookie, and must work with an expired one.
   "/api/internal/logout",
+  // Choosing a password from a one-time link is how a new person first gets
+  // in: the link's token is the credential, checked by the route itself.
+  "/api/internal/set-password",
 ]);
 
 /**
@@ -23,7 +27,9 @@ const MACHINE_CREDENTIAL_PREFIXES = ["/api/internal/listings/", "/api/internal/v
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const signedIn = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+  const session = await readSession(request.cookies.get(SESSION_COOKIE)?.value);
+  // A person's own login also has to be one that still stands (lib/auth/user-check.ts).
+  const signedIn = session !== null && (await sessionStillAllowed(session));
 
   if (pathname.startsWith("/dashboard")) {
     if (!signedIn) {

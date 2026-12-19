@@ -4,9 +4,14 @@
  * the middleware and route handlers check the signature, so the cookie can
  * no longer be written by hand. The token is
  *
- *   base64url(JSON { exp, nonce }) + "." + base64url(HMAC-SHA-256 signature)
+ *   base64url(JSON { exp, nonce, iat, uid? }) + "." + base64url(HMAC-SHA-256 signature)
  *
- * signed with SESSION_SECRET. Web Crypto only, so the same code runs in the
+ * signed with SESSION_SECRET. Since 2026-12-19 a person can also have a
+ * login of their own (lib/auth/users.ts): their token carries `uid`, their
+ * hub_users id, and `iat`, when it was signed. A token from the shared
+ * login has no `uid`.
+ *
+ * Web Crypto only, so the same code runs in the
  * middleware (edge runtime) and in route handlers.
  *
  * Fails closed: with SESSION_SECRET missing or shorter than 32 characters
@@ -26,6 +31,18 @@ const decoder = new TextDecoder();
 interface SessionPayload {
   exp: number;
   nonce: string;
+  /** When it was signed, in seconds; absent on tokens from before 2026-12-19 */
+  iat?: number;
+  /** The hub_users id of the person signed in; absent for the shared login */
+  uid?: string;
+}
+
+/** Who a verified session belongs to. */
+export interface Session {
+  /** Their hub_users id; null for the shared login */
+  userId: string | null;
+  /** When the token was signed, in seconds; null on an older token */
+  issuedAt: number | null;
 }
 
 /** The signing secret, or null when the server is not set up to sign anyone in. */
@@ -69,7 +86,7 @@ function hmacKey(secret: string): Promise<CryptoKey> {
  * is missing or too short.
  */
 export async function signSession(
-  options: { secret?: string; maxAge?: number; now?: number } = {}
+  options: { secret?: string; maxAge?: number; now?: number; userId?: string } = {}
 ): Promise<string | null> {
   const secret = sessionSecret("secret" in options ? options.secret : process.env.SESSION_SECRET);
   if (!secret) return null;
@@ -77,6 +94,8 @@ export async function signSession(
   const payload: SessionPayload = {
     exp: now + (options.maxAge ?? SESSION_MAX_AGE),
     nonce: toBase64Url(crypto.getRandomValues(new Uint8Array(16))),
+    iat: now,
+    ...(options.userId ? { uid: options.userId } : {}),
   };
   const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
   const signature = await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(body));
@@ -84,34 +103,48 @@ export async function signSession(
 }
 
 /**
- * True only for a token this server signed that has not expired. Anything
- * else (no token, the old fixed cookie value, a changed payload or
- * signature, the wrong secret, no secret) is false; it never throws.
+ * Whose session a token is, for a token this server signed that has not
+ * expired. Anything else (no token, the old fixed cookie value, a changed
+ * payload or signature, the wrong secret, no secret) is null; it never
+ * throws. Whether that person may still use the Hub is a separate check
+ * (lib/auth/user-check.ts).
  */
+export async function readSession(
+  token: string | null | undefined,
+  options: { secret?: string; now?: number } = {}
+): Promise<Session | null> {
+  try {
+    const secret = sessionSecret("secret" in options ? options.secret : process.env.SESSION_SECRET);
+    if (!secret || !token) return null;
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
+    const signature = fromBase64Url(sig);
+    if (!body || !signature || signature.length === 0) return null;
+    // crypto.subtle.verify compares in constant time.
+    const valid = await crypto.subtle.verify("HMAC", await hmacKey(secret), signature, encoder.encode(body));
+    if (!valid) return null;
+    const bytes = fromBase64Url(body);
+    if (!bytes) return null;
+    const payload = JSON.parse(decoder.decode(bytes)) as Partial<SessionPayload> | null;
+    if (!payload || typeof payload.exp !== "number" || typeof payload.nonce !== "string") return null;
+    const now = options.now ?? Math.floor(Date.now() / 1000);
+    if (payload.exp <= now) return null;
+    return {
+      userId: typeof payload.uid === "string" && payload.uid !== "" ? payload.uid : null,
+      issuedAt: typeof payload.iat === "number" ? payload.iat : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** True only for a token this server signed that has not expired; it never throws. */
 export async function verifySession(
   token: string | null | undefined,
   options: { secret?: string; now?: number } = {}
 ): Promise<boolean> {
-  try {
-    const secret = sessionSecret("secret" in options ? options.secret : process.env.SESSION_SECRET);
-    if (!secret || !token) return false;
-    const parts = token.split(".");
-    if (parts.length !== 2) return false;
-    const [body, sig] = parts;
-    const signature = fromBase64Url(sig);
-    if (!body || !signature || signature.length === 0) return false;
-    // crypto.subtle.verify compares in constant time.
-    const valid = await crypto.subtle.verify("HMAC", await hmacKey(secret), signature, encoder.encode(body));
-    if (!valid) return false;
-    const bytes = fromBase64Url(body);
-    if (!bytes) return false;
-    const payload = JSON.parse(decoder.decode(bytes)) as Partial<SessionPayload> | null;
-    if (!payload || typeof payload.exp !== "number" || typeof payload.nonce !== "string") return false;
-    const now = options.now ?? Math.floor(Date.now() / 1000);
-    return payload.exp > now;
-  } catch {
-    return false;
-  }
+  return (await readSession(token, options)) !== null;
 }
 
 /**
