@@ -8,6 +8,8 @@
 -- hash, and a new person gets a one-time link to a page where they set
 -- their own (setup_token_hash is the SHA-256 of the link's token, so the
 -- link can't be rebuilt from this table).
+--
+-- (Applied to production 2026-12-19 via MCP.)
 
 CREATE TABLE IF NOT EXISTS hub_users (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
