@@ -22,6 +22,7 @@ import {
   closeRateStanding,
   goalSettingNames,
   monthExpenses,
+  sumPeople,
   type AgentGoal,
   type AgentGoalKind,
   type AgentRow,
@@ -32,6 +33,7 @@ import {
   type FeedFreshness,
   type MonthContract,
   type PersonMonth,
+  type PersonTotals,
   type SiteMonth,
   type SiteTotals,
 } from "@/lib/war-room/bands";
@@ -39,7 +41,7 @@ import type { ExpenseItem } from "@/lib/war-room/expense-items";
 import { EXPENSE_LABELS, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
-import { money } from "./cards";
+import { againstLastGoal, money } from "./cards";
 import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
 import { BreakdownIcon, SignalIcon } from "./icons";
 import { MoneyInput, dollarsTyped, formatDollars } from "./money-input";
@@ -793,6 +795,34 @@ export function AgentPerformanceBand({
         : p[key],
   );
   const [editing, setEditing] = useState(false);
+  // The agent whose contracts are open, for the period shown (Jeff, 2026-12-19).
+  const [openAgent, setOpenAgent] = useState<string | null>(null);
+
+  // A tab for next year, as on Big Goals (Jeff, 2026-12-19): its goals, read when the tab is first opened and again after a save.
+  const [picked, setPicked] = useState(year);
+  const shown = goalYears(year).includes(picked) ? picked : year;
+  const [upcoming, setUpcoming] = useState<{ year: number; goals: AgentGoal[] } | null>(null);
+  const [upcomingError, setUpcomingError] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
+  useEffect(() => {
+    if (shown === year) return;
+    let live = true;
+    readGoals<AgentGoal>("/api/internal/war-room/agent-goals", shown)
+      .then((read) => {
+        if (!live) return;
+        setUpcoming({ year: shown, goals: read });
+        setUpcomingError(null);
+      })
+      .catch((e) => live && setUpcomingError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [shown, year, saves]);
+  const nextGoals = upcoming?.year === shown ? upcoming.goals : null;
+  const yearTotals = useMemo(
+    () => sumPeople(rows ?? [], Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`)),
+    [rows, year],
+  );
 
   const booked = people.filter((p) => p.contracts > 0);
   // Until the Salesforce report has sent the column once, it is blank for everyone.
@@ -806,13 +836,23 @@ export function AgentPerformanceBand({
           <BreakdownIcon />
         </span>
         <h3>Agent Performance</h3>
-        <span className="wr-band-period">{periodLabel}</span>
+        <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />
+        {/* The period is this year's: next year's tab has none. */}
+        <span className="wr-band-period">{shown === year ? periodLabel : ""}</span>
         <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || people.length === 0}>
           ✎ Edit Goals
         </button>
       </div>
       {loading ? (
         <div className="wr-empty">Loading…</div>
+      ) : shown !== year ? (
+        upcomingError ? (
+          <div className="wr-error">Couldn&apos;t load {shown}&apos;s goals: {upcomingError}</div>
+        ) : nextGoals === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : (
+          <UpcomingAgentGoals year={shown} thisYear={year} people={people} goals={nextGoals} yearTotals={yearTotals} onSet={() => setEditing(true)} />
+        )
       ) : people.length === 0 ? (
         <div className="wr-empty">No contracts booked in this period yet.</div>
       ) : (
@@ -876,7 +916,9 @@ export function AgentPerformanceBand({
                     <td>
                       <span className="wr-person">
                         <Avatar name={p.name} photo={p.standing?.photo ?? null} />
-                        {p.name}
+                        <button type="button" className="wr-line-open" title={`See ${p.name}'s contracts for the period`} onClick={() => setOpenAgent(p.name)}>
+                          {p.name}
+                        </button>
                         {p.standing?.inactive && (
                           <span className="wr-tag wr-tag-inactive" title="No longer with the team: marked Inactive on the Agents page">
                             Inactive
@@ -930,7 +972,7 @@ export function AgentPerformanceBand({
             </table>
           </div>
           <p className="wr-status-foot">
-            Contracts, post-split, commission and deal size follow the period above. Close rates are
+            Open an agent for their contracts in the period. Contracts, post-split, commission and deal size follow the period above. Close rates are
             Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
             {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
             so far against the goal.
@@ -942,16 +984,258 @@ export function AgentPerformanceBand({
       {editing && (
         <EditAgentGoalsModal
           year={year}
+          openOn={shown}
           people={people}
           goals={goals}
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
+            setSaves((n) => n + 1);
             onGoalsSaved();
           }}
         />
       )}
+      {openAgent && <AgentContracts name={openAgent} months={months} periodLabel={periodLabel} onClose={() => setOpenAgent(null)} />}
     </section>
+  );
+}
+
+/**
+ * Next year's goals for the agents, before the year has begun (Jeff,
+ * 2026-12-19): each beside this year's goal, and what the agent has done
+ * so far this year in what the new goal counts. No pace is given: nothing
+ * has been booked in it. The agents who have left are not listed
+ * (goalSettingNames).
+ */
+export function UpcomingAgentGoals({
+  year,
+  thisYear,
+  people,
+  goals,
+  yearTotals,
+  onSet,
+}: {
+  year: number;
+  thisYear: number;
+  /** Everyone on this year's table, with their goal for it */
+  people: Pick<AgentRow, "name" | "standing" | "goal">[];
+  /** The goals set for `year`, everyone's */
+  goals: AgentGoal[];
+  /** Each salesperson's contracts and commission over this year so far */
+  yearTotals: PersonTotals[];
+  onSet: () => void;
+}) {
+  const next = new Map(goals.filter((g) => g.target > 0).map((g) => [personKey(g.name), g]));
+  const soFar = new Map(yearTotals.map((t) => [personKey(t.name), t]));
+  const names = new Set(goalSettingNames(people, year, thisYear));
+  const listed = people.filter((p) => names.has(p.name));
+  const leftOut = people.length - listed.length;
+  const anySet = listed.some((p) => next.has(personKey(p.name)));
+
+  if (listed.length === 0) return <div className="wr-empty">No active agents to set {year} goals for.</div>;
+  return (
+    <>
+      {!anySet && (
+        <div className="wr-empty" style={{ paddingBottom: 8 }}>
+          No agent goals set for {year} yet.{" "}
+          <button className="wr-link" onClick={onSet}>
+            Set them
+          </button>
+        </div>
+      )}
+      <div className="table-wrapper">
+        <table className="wr-agents">
+          <thead>
+            <tr>
+              <th>Agent</th>
+              <th style={NUM} title={`The goal for ${year}: contracts to book, or commission to the agent`}>
+                {year} Goal
+              </th>
+              <th style={NUM}>{thisYear} Goal</th>
+              <th style={NUM} title={`The ${year} goal against the ${thisYear} one, when both count the same thing`}>
+                Change
+              </th>
+              <th style={NUM} title={`${thisYear} so far, in what the ${year} goal counts: contracts booked, or commission to the agent`}>
+                {thisYear} So Far
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {listed.map((p) => {
+              const goal = next.get(personKey(p.name)) ?? null;
+              const before = p.goal;
+              // In what the new goal counts; with none set, what this year's does; with neither, contracts.
+              const kind = goal?.kind ?? before?.kind ?? "contracts";
+              const done = soFar.get(personKey(p.name));
+              const doneAmount = kind === "commission" ? (done ? done.agentCommission : 0) : (done?.contracts ?? 0);
+              return (
+                <tr key={p.name}>
+                  <td>
+                    <span className="wr-person">
+                      <Avatar name={p.name} photo={p.standing?.photo ?? null} />
+                      {p.name}
+                      {p.standing?.rookie && <span className="wr-tag wr-tag-rookie">Rookie</span>}
+                    </span>
+                  </td>
+                  <td style={NUM} title={goal ? GOAL_KIND_LABELS[goal.kind] : undefined}>
+                    {goal ? <b>{goalAmount(goal.kind, goal.target)}</b> : "—"}
+                  </td>
+                  <td style={NUM} title={before ? GOAL_KIND_LABELS[before.kind] : undefined}>
+                    {before ? goalAmount(before.kind, before.target) : "—"}
+                  </td>
+                  <td style={NUM}>
+                    {goal && before
+                      ? goal.kind === before.kind
+                        ? againstLastGoal(goal.target, before.target).replace(/ on$| as$/, "")
+                        : "A different kind"
+                      : "—"}
+                  </td>
+                  <td style={NUM}>{doneAmount === null ? "—" : goalAmount(kind, doneAmount)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="wr-status-foot">
+        {year}&apos;s goals are measured from January 1. {thisYear} So Far is in what the {year} goal counts: contracts
+        booked, or commission to the agent.
+        {leftOut > 0 && ` ${leftOut === 1 ? "One agent who is" : `${leftOut} agents who are`} no longer active ${leftOut === 1 ? "isn't" : "aren't"} listed.`}
+      </p>
+    </>
+  );
+}
+
+/**
+ * An agent's contracts for the period the page is showing (Jeff,
+ * 2026-12-19): each with its client, the month it was booked, its site
+ * and stage, the deal size, and what it is worth before the split, to the
+ * business and to the agent, with totals. Read when the window opens.
+ */
+export function AgentContracts({ name, months, periodLabel, onClose }: { name: string; months: string[]; periodLabel: string; onClose: () => void }) {
+  const [contracts, setContracts] = useState<MonthContract[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  type ContractKey = "client" | "month" | "site" | "stage" | "dealSize" | "preSplit" | "postSplit" | "agentCommission";
+  const [sort, onSort] = useSort<ContractKey>();
+  const wanted = months.join(",");
+
+  useEffect(() => {
+    // A period with no months in it (last month, in January) has no contracts to ask for.
+    if (wanted === "") return;
+    let live = true;
+    fetch(`/api/internal/war-room/contracts?months=${wanted}&agent=${encodeURIComponent(name)}`)
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+        if (live) setContracts(Array.isArray(data.contracts) ? data.contracts : []);
+      })
+      .catch((e) => live && setFailed(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [name, wanted]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const shown = wanted === "" ? [] : contracts;
+  const listed = inOrder(shown ?? [], sort, (c, key) => c[key]);
+  const total = (key: "preSplit" | "postSplit") => (shown ?? []).reduce((s, c) => s + c[key], 0);
+  const withCommission = (shown ?? []).filter((c) => c.agentCommission !== null);
+  const commission = withCommission.reduce((s, c) => s + (c.agentCommission ?? 0), 0);
+  const without = (shown ?? []).length - withCommission.length;
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal wr-month" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${name}: contracts, ${periodLabel}`}>
+        <div className="wr-entries-head">
+          <h3>
+            {name}
+            <span>{periodLabel}</span>
+          </h3>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {failed ? (
+          <div className="wr-error">Couldn&apos;t load the contracts: {failed}</div>
+        ) : shown === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : shown.length === 0 ? (
+          <div className="wr-empty">No contracts booked by {name} in this period.</div>
+        ) : (
+          <>
+            <div className="table-wrapper wr-month-table">
+              <table>
+                <thead>
+                  <tr>
+                    <SortTh k="client" sort={sort} onSort={onSort} first="asc" text>
+                      Client
+                    </SortTh>
+                    <SortTh k="month" sort={sort} onSort={onSort} text title="The month the contract was signed">
+                      Booked
+                    </SortTh>
+                    <SortTh k="site" sort={sort} onSort={onSort} first="asc" text title="The site the client came from">
+                      Site
+                    </SortTh>
+                    <SortTh k="stage" sort={sort} onSort={onSort} first="asc" text>
+                      Stage
+                    </SortTh>
+                    <SortTh k="dealSize" sort={sort} onSort={onSort} title="The home's price: Offering Amount in Salesforce">
+                      Deal Size
+                    </SortTh>
+                    <SortTh k="preSplit" sort={sort} onSort={onSort} title="Gross commission before the split">
+                      Pre-Split
+                    </SortTh>
+                    <SortTh k="postSplit" sort={sort} onSort={onSort} title="The business's share">
+                      Post-Split
+                    </SortTh>
+                    <SortTh k="agentCommission" sort={sort} onSort={onSort} title="The agent's share">
+                      Commission to Agent
+                    </SortTh>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        {c.client || <span className="text-muted">No name</span>}
+                        {c.opportunity && c.opportunity !== c.client && <div className="wr-month-sub">{c.opportunity}</div>}
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>{monthLabel(c.month)}</td>
+                      <td>{c.site || "—"}</td>
+                      <td>{c.stage || "—"}</td>
+                      <td style={NUM}>{c.dealSize === null ? "—" : money(c.dealSize)}</td>
+                      <td style={NUM}>{exact(c.preSplit)}</td>
+                      <td style={NUM}>{exact(c.postSplit)}</td>
+                      <td style={NUM}>{c.agentCommission === null ? "—" : exact(c.agentCommission)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={5}>
+                      {count(shown.length)} {shown.length === 1 ? "contract" : "contracts"}
+                    </td>
+                    <td style={NUM}>{exact(total("preSplit"))}</td>
+                    <td style={NUM}>{exact(total("postSplit"))}</td>
+                    <td style={NUM}>{withCommission.length === 0 ? "—" : exact(commission)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <p className="wr-status-foot">
+              A contract counts in the month it was signed, closed or not.
+              {without > 0 &&
+                ` ${without === 1 ? "One contract has" : `${count(without)} contracts have`} no commission to the agent in Salesforce yet, so the total leaves ${without === 1 ? "it" : "them"} out.`}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -992,6 +1276,7 @@ const agentGoalsDraft = (names: string[], goals: AgentGoal[]): AgentGoalsDraft =
  */
 function EditAgentGoalsModal({
   year: thisYear,
+  openOn,
   people,
   goals: thisYearGoals,
   onClose,
@@ -999,6 +1284,8 @@ function EditAgentGoalsModal({
 }: {
   /** The year in progress, which the table shows */
   year: number;
+  /** The year the window opens on: the tab the card is showing */
+  openOn?: number;
   /** Everyone on the table */
   people: Pick<AgentRow, "name" | "standing">[];
   /** The year in progress's goals, everyone's */
@@ -1011,6 +1298,7 @@ function EditAgentGoalsModal({
     thisYear,
     agentGoalsDraft(namesFor(thisYear), thisYearGoals),
     async (y) => agentGoalsDraft(namesFor(y), await readGoals<AgentGoal>("/api/internal/war-room/agent-goals", y)),
+    openOn,
   );
   const names = namesFor(year);
   // Said under the list, so a missing name isn't a puzzle.

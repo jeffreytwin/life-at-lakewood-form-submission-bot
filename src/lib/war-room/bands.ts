@@ -529,9 +529,15 @@ export function sumExpenses(rows: ExpenseMonth[], months: string[], previous: st
 // ONE MONTH, OPENED UP
 // ============================================================
 
-/** A contract booked in a month, for the window a month of the chart opens (Jeff, 2026-12-19). */
+/**
+ * A booked contract, for the windows that list them (Jeff, 2026-12-19): the
+ * one a month of the chart opens, and the one an agent's name opens on the
+ * Agent Performance table.
+ */
 export interface MonthContract {
   id: string;
+  /** "2026-11": the month it was signed, which is the month it counts in */
+  month: string;
   /** The client: the account's name in Salesforce */
   client: string | null;
   /** The opportunity's own name in Salesforce */
@@ -549,6 +555,17 @@ export interface MonthContract {
   preSplit: number;
   /** The business's share, which is what the chart's Booked bar adds up */
   postSplit: number;
+  /** Commission to the agent; null when Salesforce has none, or the report hasn't carried it yet */
+  agentCommission: number | null;
+}
+
+/** The name a contract's salesperson goes by on the Agent Performance table: "Not set" when Salesforce has none. */
+export const contractAgentName = (agent: string | null) => agent?.trim() || "Not set";
+
+/** A salesperson's contracts among `contracts`, whoever's name is spaced or cased differently between Salesforce and the hub. */
+export function contractsOf(contracts: MonthContract[], name: string): MonthContract[] {
+  const key = personKey(name);
+  return contracts.filter((c) => personKey(contractAgentName(c.agent)) === key);
 }
 
 /** A month's spending by category, biggest first, as the chart's Spent bar adds it up. */

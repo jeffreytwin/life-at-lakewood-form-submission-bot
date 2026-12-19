@@ -319,19 +319,26 @@ const toFigures = (r: ContractRow): BookedFigures => ({
   agentCommission: amount(r.agent_commission),
 });
 
-/** The contracts booked in one month ("2026-11"), biggest share to the business first: what is behind a month of the chart. */
-export async function listMonthContracts(month: string): Promise<MonthContract[]> {
+/**
+ * The contracts booked in `months` ("2026-11"), newest month first and the
+ * biggest share to the business first within a month: what is behind a
+ * month of the chart, or an agent's line on the Agent Performance table.
+ */
+export async function listMonthContracts(months: string[]): Promise<MonthContract[]> {
+  if (months.length === 0) return [];
   const { data, error } = await supabase
     .from("wr_contracts")
     .select(
-      "salesforce_opportunity_id, opportunity_name, account_name, owner_name, lead_source, stage, closing_date, offering_amount, revenue, owner_commission",
+      "salesforce_opportunity_id, contract_month, opportunity_name, account_name, owner_name, lead_source, stage, closing_date, offering_amount, revenue, owner_commission, agent_commission",
     )
-    .eq("contract_month", month)
+    .in("contract_month", months)
+    .order("contract_month", { ascending: false })
     .order("owner_commission", { ascending: false })
     .range(0, MAX_ROWS - 1);
   if (error) throw error;
   return (data ?? []).map((r) => ({
     id: r.salesforce_opportunity_id,
+    month: r.contract_month,
     client: r.account_name,
     opportunity: r.opportunity_name,
     agent: r.owner_name,
@@ -341,6 +348,7 @@ export async function listMonthContracts(month: string): Promise<MonthContract[]
     dealSize: amount(r.offering_amount),
     preSplit: Number(r.revenue) || 0,
     postSplit: Number(r.owner_commission) || 0,
+    agentCommission: amount(r.agent_commission),
   }));
 }
 
