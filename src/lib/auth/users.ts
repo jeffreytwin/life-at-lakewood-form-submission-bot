@@ -7,7 +7,9 @@ import { decoyHash, hashPassword, passwordProblem, verifyPassword } from "./pass
  * 113, hub_users). Someone is added with a name and an email and gets a
  * one-time link to a page where they choose their password; nobody is ever
  * sent one. The shared login (LOGIN_USERNAME, LOGIN_PASSWORD) is separate
- * and still works: it is the owner's, and the only one that manages this list.
+ * and still works: it is the owner's. It manages this list, and so does
+ * anyone on it who is an admin (migration 114), so that access to the Hub
+ * does not hang on one person.
  */
 
 /** How long a set-password link is good for. */
@@ -22,6 +24,8 @@ export interface HubUser {
   name: string;
   /** False: their access has been removed */
   isActive: boolean;
+  /** They can open Hub Access: add people, remove them, send links, and say who else is an admin */
+  isAdmin: boolean;
   /** They have set a password, so they can sign in */
   hasPassword: boolean;
   /** When the set-password link that is out stops working; null with none out, or once it has lapsed */
@@ -35,6 +39,7 @@ interface Row {
   email: string;
   name: string;
   is_active: boolean;
+  is_admin: boolean;
   password_hash: string | null;
   setup_token_hash: string | null;
   setup_expires_at: string | null;
@@ -45,13 +50,14 @@ interface Row {
 }
 
 const COLUMNS =
-  "id, email, name, is_active, password_hash, setup_token_hash, setup_expires_at, failed_logins, locked_until, last_login_at, created_at";
+  "id, email, name, is_active, is_admin, password_hash, setup_token_hash, setup_expires_at, failed_logins, locked_until, last_login_at, created_at";
 
 const toUser = (r: Row, now = Date.now()): HubUser => ({
   id: r.id,
   email: r.email,
   name: r.name,
   isActive: r.is_active,
+  isAdmin: r.is_admin === true,
   hasPassword: r.password_hash !== null,
   setupExpiresAt:
     r.setup_token_hash && r.setup_expires_at && Date.parse(r.setup_expires_at) > now ? r.setup_expires_at : null,
@@ -85,7 +91,7 @@ export async function listUsers(): Promise<HubUser[]> {
 export class HubUserError extends Error {}
 
 /** Add someone. `token` goes in their set-password link, and is not kept: only its hash is. */
-export async function createUser(input: { name: string; email: string }): Promise<{ user: HubUser; token: string }> {
+export async function createUser(input: { name: string; email: string; admin?: boolean }): Promise<{ user: HubUser; token: string }> {
   const email = normalizeEmail(input.email);
   const { data: existing, error: lookupError } = await supabase.from("hub_users").select("id").eq("email", email).maybeSingle();
   if (lookupError) throw lookupError;
@@ -93,7 +99,7 @@ export async function createUser(input: { name: string; email: string }): Promis
   const setup = newSetup();
   const { data, error } = await supabase
     .from("hub_users")
-    .insert({ email, name: input.name.trim(), ...setup.columns })
+    .insert({ email, name: input.name.trim(), is_admin: input.admin === true, ...setup.columns })
     .select(COLUMNS)
     .single();
   if (error) throw error;
@@ -118,7 +124,30 @@ export async function newSetupLink(id: string): Promise<{ user: HubUser; token: 
   return data ? { user: toUser(data as Row), token: setup.token } : null;
 }
 
-/** Remove someone's access, or give it back. Removing it ends the sessions they have open and any link that is out. */
+/** Make someone an admin, or no longer one. Their login is otherwise untouched. */
+export async function setUserAdmin(id: string, admin: boolean): Promise<HubUser | null> {
+  const { data, error } = await supabase
+    .from("hub_users")
+    .update({ is_admin: admin, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select(COLUMNS)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? toUser(data as Row) : null;
+}
+
+/** Whether this person is an admin whose access still stands: read fresh each time, not from their session. */
+export async function isActiveAdmin(id: string): Promise<boolean> {
+  const { data, error } = await supabase.from("hub_users").select("is_active, is_admin").eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data?.is_active === true && data?.is_admin === true;
+}
+
+/**
+ * Remove someone's access, or give it back. Removing it ends the sessions
+ * they have open and any link that is out. Whether they are an admin is
+ * kept, and counts again only if access is given back.
+ */
 export async function setUserActive(id: string, active: boolean): Promise<HubUser | null> {
   const now = new Date().toISOString();
   const { data, error } = await supabase

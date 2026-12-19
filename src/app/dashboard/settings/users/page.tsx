@@ -9,6 +9,10 @@ import type { HubUser } from "@/lib/auth/users";
  * a one-time link to a page where they choose their own password, to send
  * them by email. No password is ever shown or sent. A link is shown once,
  * when it is made: the Hub keeps only a fingerprint of it.
+ *
+ * Anyone marked Admin can use this page too (Jeff, 2026-12-19), so access
+ * to the Hub does not hang on one person. An admin can't take away their
+ * own access or admin status here: another admin, or the owner's login, does.
  */
 
 /** How long a link lasts, as lib/auth/users.ts has it. */
@@ -49,6 +53,9 @@ export default function HubAccessPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [asAdmin, setAsAdmin] = useState(false);
+  // Who is looking: the owner's login, or an admin (their own id), to mark their row and guard it.
+  const [viewer, setViewer] = useState<{ owner: boolean; you: string | null }>({ owner: false, you: null });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Links made since the page opened, by person: shown once, never read back.
@@ -61,6 +68,7 @@ export default function HubAccessPage() {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
       setUsers(data.users ?? []);
+      setViewer({ owner: data.owner === true, you: typeof data.you === "string" ? data.you : null });
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e));
@@ -90,11 +98,12 @@ export default function HubAccessPage() {
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    const made = await send("add", "/api/internal/users", "POST", { name, email });
+    const made = await send("add", "/api/internal/users", "POST", { name, email, admin: asAdmin });
     if (made?.user && made.token) {
       setLinks((l) => ({ ...l, [made.user!.id]: { link: linkFor(made.token!), isNew: true } }));
       setName("");
       setEmail("");
+      setAsAdmin(false);
     }
   }
 
@@ -107,6 +116,11 @@ export default function HubAccessPage() {
     if (!active && !window.confirm(`Remove ${u.name}'s access to the Hub? They are signed out within a minute.`)) return;
     const done = await send(u.id, `/api/internal/users/${u.id}`, "PATCH", { active });
     if (done && !active) setLinks((l) => Object.fromEntries(Object.entries(l).filter(([id]) => id !== u.id)));
+  }
+
+  async function setAdmin(u: HubUser, admin: boolean) {
+    if (!admin && !window.confirm(`Take admin status away from ${u.name}? They keep their login, and can no longer open Hub Access.`)) return;
+    await send(u.id, `/api/internal/users/${u.id}`, "PATCH", { admin });
   }
 
   async function copy(u: HubUser) {
@@ -125,7 +139,10 @@ export default function HubAccessPage() {
         <h2>Hub Access</h2>
         <p>
           Who has a login of their own. Add someone, then send them their link: it opens a page where they choose their
-          own password. The login you are using now keeps working as it always has.
+          own password. Admins can open this page and do everything on it.{" "}
+          {viewer.owner
+            ? "The login you are using now keeps working as it always has."
+            : "The original owner login keeps working as it always has."}
         </p>
       </div>
 
@@ -154,6 +171,12 @@ export default function HubAccessPage() {
                 />
               </div>
             </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, cursor: "pointer" }}>
+              <input type="checkbox" checked={asAdmin} onChange={(e) => setAsAdmin(e.target.checked)} />
+              <span>
+                Admin <span className="text-muted">(can open Hub Access: add and remove people, reset passwords)</span>
+              </span>
+            </label>
             <button className="btn btn-primary" type="submit" disabled={busy !== null || !name.trim() || !email.trim()}>
               {busy === "add" ? "Adding…" : "Add and make their link"}
             </button>
@@ -168,30 +191,59 @@ export default function HubAccessPage() {
           <div className="card" style={{ padding: 20 }}>
             {users === null ? (
               <div className="text-muted">Loading…</div>
-            ) : users.length === 0 ? (
-              <div className="text-muted">No one has a login of their own yet.</div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {/* The login the Hub began with: not a row in the table, and not to be changed here. */}
+                <div style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                    <div style={{ minWidth: 200, flex: 1 }}>
+                      <div style={{ fontWeight: 600, color: "var(--text-heading)" }}>
+                        Original owner login{viewer.owner && <span className="text-muted"> · you</span>}
+                      </div>
+                      <div className="text-muted text-sm">Kept in the server&apos;s settings. It always has access and can&apos;t be changed here.</div>
+                    </div>
+                    <span className="badge badge-purple">Owner</span>
+                  </div>
+                </div>
+                {users.length === 0 && <div className="text-muted">No one has a login of their own yet.</div>}
                 {users.map((u) => {
                   const s = status(u);
                   const made = links[u.id];
+                  const isYou = viewer.you === u.id;
                   return (
                     <div key={u.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                         <div style={{ minWidth: 200, flex: 1 }}>
-                          <div style={{ fontWeight: 600, color: "var(--text-heading)" }}>{u.name}</div>
+                          <div style={{ fontWeight: 600, color: "var(--text-heading)" }}>
+                            {u.name}
+                            {isYou && <span className="text-muted"> · you</span>}
+                          </div>
                           <div className="text-muted text-sm">
                             {u.email}
                             {u.lastLoginAt && ` · last signed in ${day(u.lastLoginAt)}`}
                           </div>
                         </div>
+                        {u.isAdmin && <span className="badge badge-info">Admin</span>}
                         <span className={`badge ${s.tone}`}>{s.text}</span>
                         {u.isActive ? (
                           <>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setAdmin(u, !u.isAdmin)}
+                              disabled={busy !== null || (isYou && u.isAdmin)}
+                              title={isYou && u.isAdmin ? "Another admin can take your admin status away, not you" : undefined}
+                            >
+                              {u.isAdmin ? "Remove admin" : "Make admin"}
+                            </button>
                             <button className="btn btn-secondary btn-sm" onClick={() => newLink(u)} disabled={busy !== null}>
                               {u.hasPassword ? "Reset password" : "New link"}
                             </button>
-                            <button className="btn btn-danger btn-sm" onClick={() => setActive(u, false)} disabled={busy !== null}>
+                            <button
+                              className="btn btn-danger btn-sm"
+                              onClick={() => setActive(u, false)}
+                              disabled={busy !== null || isYou}
+                              title={isYou ? "Another admin can remove your access, not you" : undefined}
+                            >
                               Remove access
                             </button>
                           </>

@@ -10,6 +10,8 @@ const users = vi.hoisted(() => ({
   listUsers: vi.fn(),
   newSetupLink: vi.fn(),
   setUserActive: vi.fn(),
+  setUserAdmin: vi.fn(),
+  isActiveAdmin: vi.fn(),
 }));
 vi.mock("@/lib/auth/users", () => ({ ...users, HubUserError: class HubUserError extends Error {} }));
 
@@ -109,37 +111,72 @@ describe("/api/internal/set-password", () => {
 });
 
 describe("managing who has access", () => {
+  const BEN = "22222222-2222-4222-8222-222222222222";
   let owner: string;
+  let admin: string;
   let person: string;
   beforeEach(async () => {
     owner = (await signSession())!;
-    person = (await signSession({ userId: ADA }))!;
+    admin = (await signSession({ userId: ADA }))!;
+    person = (await signSession({ userId: BEN }))!;
+    // Ada is an admin; Ben has a login and is not.
+    users.isActiveAdmin.mockImplementation(async (id: string) => id === ADA);
   });
+  const patch = (cookie: string | undefined, body: unknown, id = BEN) =>
+    change(req(`/api/internal/users/${id}`, { method: "PATCH", cookie, body }), { params: Promise.resolve({ id }) });
 
-  it("is for the shared login only: a person's own session, and no session, are refused", async () => {
+  it("is for the owner's login and admins: a login that isn't an admin, and no session, are refused", async () => {
     for (const cookie of [person, undefined]) {
-      expect((await list(req("/api/internal/users", { cookie }))).status).toBe(403);
-      expect((await add(req("/api/internal/users", { method: "POST", cookie, body: { name: "Ben Ortiz", email: "ben@example.test" } }))).status).toBe(403);
-      expect(
-        (await change(req(`/api/internal/users/${ADA}`, { method: "PATCH", cookie, body: { active: false } }), { params: Promise.resolve({ id: ADA }) })).status,
-      ).toBe(403);
+      const listed = await list(req("/api/internal/users", { cookie }));
+      expect(listed.status).toBe(403);
+      expect(await listed.json()).toEqual({ error: "Only an admin can manage who has access" });
+      expect((await add(req("/api/internal/users", { method: "POST", cookie, body: { name: "Cy Lane", email: "cy@example.test" } }))).status).toBe(403);
+      for (const body of [{ active: false }, { admin: true }, { newLink: true }]) expect((await patch(cookie, body, ADA)).status).toBe(403);
     }
     expect(users.listUsers).not.toHaveBeenCalled();
     expect(users.createUser).not.toHaveBeenCalled();
     expect(users.setUserActive).not.toHaveBeenCalled();
+    expect(users.setUserAdmin).not.toHaveBeenCalled();
+    expect(users.newSetupLink).not.toHaveBeenCalled();
   });
 
-  it("lists people, and adds one with their link's token", async () => {
-    users.listUsers.mockResolvedValue([{ id: ADA, name: "Ada Park" }]);
-    expect(await (await list(req("/api/internal/users", { cookie: owner }))).json()).toEqual({ users: [{ id: ADA, name: "Ada Park" }] });
-    users.createUser.mockResolvedValue({ user: { id: ADA }, token: "link-token" });
-    const res = await add(req("/api/internal/users", { method: "POST", cookie: owner, body: { name: " Ada Park ", email: " Ada@Example.Test " } }));
-    expect(await res.json()).toEqual({ user: { id: ADA }, token: "link-token" });
-    expect(users.createUser).toHaveBeenCalledWith({ name: "Ada Park", email: "Ada@Example.Test" });
+  it("can't be had by making oneself an admin", async () => {
+    expect((await patch(person, { admin: true }, BEN)).status).toBe(403);
+    expect(users.setUserAdmin).not.toHaveBeenCalled();
+  });
+
+  it("refuses an admin whose standing can't be read, rather than letting them in on a guess", async () => {
+    users.isActiveAdmin.mockRejectedValue(new Error("column hub_users.is_admin does not exist"));
+    expect((await list(req("/api/internal/users", { cookie: admin }))).status).toBe(403);
+    // The owner's login never depends on that read.
+    users.listUsers.mockResolvedValue([]);
+    expect((await list(req("/api/internal/users", { cookie: owner }))).status).toBe(200);
+  });
+
+  it("lists people, and says who is asking", async () => {
+    users.listUsers.mockResolvedValue([{ id: ADA, name: "Ada Park", isAdmin: true }]);
+    expect(await (await list(req("/api/internal/users", { cookie: owner }))).json()).toEqual({
+      users: [{ id: ADA, name: "Ada Park", isAdmin: true }],
+      owner: true,
+      you: null,
+    });
+    expect(await (await list(req("/api/internal/users", { cookie: admin }))).json()).toMatchObject({ owner: false, you: ADA });
+    // Asked of the table each time, not taken from the session.
+    expect(users.isActiveAdmin).toHaveBeenCalledWith(ADA);
+  });
+
+  it("adds someone with their link's token, as an admin when asked, from the owner or an admin", async () => {
+    users.createUser.mockResolvedValue({ user: { id: BEN, isAdmin: false }, token: "link-token" });
+    const res = await add(req("/api/internal/users", { method: "POST", cookie: owner, body: { name: " Ben Ortiz ", email: " Ben@Example.Test " } }));
+    expect(await res.json()).toEqual({ user: { id: BEN, isAdmin: false }, token: "link-token" });
+    expect(users.createUser).toHaveBeenLastCalledWith({ name: "Ben Ortiz", email: "Ben@Example.Test" });
+    users.createUser.mockResolvedValue({ user: { id: BEN, isAdmin: true }, token: "link-token" });
+    expect((await add(req("/api/internal/users", { method: "POST", cookie: admin, body: { name: "Cy Lane", email: "cy@example.test", admin: true } }))).status).toBe(200);
+    expect(users.createUser).toHaveBeenLastCalledWith({ name: "Cy Lane", email: "cy@example.test", admin: true });
   });
 
   it("refuses no name, something that isn't an email address, and an email that already has a login", async () => {
-    for (const body of [{ name: "", email: "ada@example.test" }, { name: "Ada Park", email: "ada" }, { name: "Ada Park" }, null]) {
+    for (const body of [{ name: "", email: "ada@example.test" }, { name: "Ada Park", email: "ada" }, { name: "Ada Park" }, { name: "Ada Park", email: "ada@example.test", admin: "yes" }, null]) {
       expect((await add(req("/api/internal/users", { method: "POST", cookie: owner, body }))).status).toBe(400);
     }
     expect(users.createUser).not.toHaveBeenCalled();
@@ -149,19 +186,43 @@ describe("managing who has access", () => {
     expect(await res.json()).toEqual({ error: "ada@example.test already has a login" });
   });
 
-  it("removes access, gives it back, and makes a new link", async () => {
-    const patch = (body: unknown, id = ADA) =>
-      change(req(`/api/internal/users/${id}`, { method: "PATCH", cookie: owner, body }), { params: Promise.resolve({ id }) });
-    users.setUserActive.mockResolvedValue({ id: ADA, isActive: false });
-    expect(await (await patch({ active: false })).json()).toEqual({ user: { id: ADA, isActive: false } });
-    expect(users.setUserActive).toHaveBeenCalledWith(ADA, false);
-    users.newSetupLink.mockResolvedValue({ user: { id: ADA }, token: "new-token" });
-    expect(await (await patch({ newLink: true })).json()).toEqual({ user: { id: ADA }, token: "new-token" });
-    users.newSetupLink.mockResolvedValue(null);
-    expect((await patch({ newLink: true })).status).toBe(404);
-    for (const body of [{}, { active: "no" }, { active: true, newLink: true }, { newLink: false }]) {
-      expect((await patch(body)).status).toBe(400);
+  it("removes access, gives it back, makes a new link, and makes an admin or takes it away", async () => {
+    for (const cookie of [owner, admin]) {
+      users.setUserActive.mockResolvedValue({ id: BEN, isActive: false });
+      expect(await (await patch(cookie, { active: false })).json()).toEqual({ user: { id: BEN, isActive: false } });
+      expect(users.setUserActive).toHaveBeenLastCalledWith(BEN, false);
+      users.newSetupLink.mockResolvedValue({ user: { id: BEN }, token: "new-token" });
+      expect(await (await patch(cookie, { newLink: true })).json()).toEqual({ user: { id: BEN }, token: "new-token" });
+      users.setUserAdmin.mockResolvedValue({ id: BEN, isAdmin: true });
+      expect(await (await patch(cookie, { admin: true })).json()).toEqual({ user: { id: BEN, isAdmin: true } });
+      expect(users.setUserAdmin).toHaveBeenLastCalledWith(BEN, true);
+      expect((await patch(cookie, { admin: false })).status).toBe(200);
+      expect(users.setUserAdmin).toHaveBeenLastCalledWith(BEN, false);
     }
-    expect((await patch({ active: false }, "not-an-id")).status).toBe(400);
+    users.newSetupLink.mockResolvedValue(null);
+    expect((await patch(owner, { newLink: true })).status).toBe(404);
+    users.setUserAdmin.mockResolvedValue(null);
+    expect((await patch(owner, { admin: true })).status).toBe(404);
+    for (const body of [{}, { active: "no" }, { active: true, newLink: true }, { admin: true, active: true }, { admin: "yes" }, { newLink: false }]) {
+      expect((await patch(owner, body)).status).toBe(400);
+    }
+    expect((await patch(owner, { active: false }, "not-an-id")).status).toBe(400);
+  });
+
+  it("won't let an admin take away their own access or admin status, though the owner can take either", async () => {
+    users.setUserActive.mockResolvedValue({ id: ADA });
+    users.setUserAdmin.mockResolvedValue({ id: ADA });
+    users.newSetupLink.mockResolvedValue({ user: { id: ADA }, token: "t" });
+    for (const body of [{ active: false }, { admin: false }]) {
+      const res = await patch(admin, body, ADA);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "You can't remove your own access or admin status. Another admin can do it for you." });
+    }
+    expect(users.setUserActive).not.toHaveBeenCalled();
+    expect(users.setUserAdmin).not.toHaveBeenCalled();
+    // What can't lock them out is theirs to do: a new password link for themselves.
+    expect((await patch(admin, { newLink: true }, ADA)).status).toBe(200);
+    expect((await patch(owner, { admin: false }, ADA)).status).toBe(200);
+    expect((await patch(owner, { active: false }, ADA)).status).toBe(200);
   });
 });

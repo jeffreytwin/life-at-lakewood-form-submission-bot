@@ -17,6 +17,7 @@ vi.mock("@/lib/supabase/client", () => ({
           const row: Row = {
             id: `00000000-0000-4000-8000-${String(db.next++).padStart(12, "0")}`,
             is_active: true,
+            is_admin: false,
             password_hash: null,
             setup_token_hash: null,
             setup_expires_at: null,
@@ -58,7 +59,7 @@ vi.mock("@/lib/auth/passwords", async (real) => ({
   decoyHash: async () => "hashed:nobody",
 }));
 
-import { checkLogin, completeSetup, createUser, findSetup, listUsers, newSetupLink, setUserActive } from "@/lib/auth/users";
+import { checkLogin, completeSetup, createUser, findSetup, isActiveAdmin, listUsers, newSetupLink, setUserActive, setUserAdmin } from "@/lib/auth/users";
 
 const PASSWORD = "a long enough password";
 
@@ -153,6 +154,29 @@ describe("a login of one's own", () => {
     expect(await setUserActive(user.id, true)).toMatchObject({ isActive: true, hasPassword: true });
     expect(await checkLogin("ada@example.test", PASSWORD)).toMatchObject({ ok: true });
     expect(await setUserActive("00000000-0000-4000-8000-999999999999", false)).toBeNull();
+  });
+
+  it("is an admin only when made one, and only while their access stands", async () => {
+    const { user: ada } = await createUser({ name: "Ada Park", email: "ada@example.test" });
+    const { user: ben } = await createUser({ name: "Ben Ortiz", email: "ben@example.test", admin: true });
+    expect(ada.isAdmin).toBe(false);
+    expect(ben.isAdmin).toBe(true);
+    expect(await isActiveAdmin(ada.id)).toBe(false);
+    expect(await isActiveAdmin(ben.id)).toBe(true);
+    expect(await isActiveAdmin("00000000-0000-4000-8000-999999999999")).toBe(false);
+
+    expect(await setUserAdmin(ada.id, true)).toMatchObject({ isAdmin: true, isActive: true });
+    expect(await isActiveAdmin(ada.id)).toBe(true);
+    expect((await listUsers()).map((u) => u.isAdmin)).toEqual([true, true]);
+    expect(await setUserAdmin(ada.id, false)).toMatchObject({ isAdmin: false });
+    expect(await isActiveAdmin(ada.id)).toBe(false);
+    expect(await setUserAdmin("00000000-0000-4000-8000-999999999999", true)).toBeNull();
+
+    // Access removed: no longer an admin in effect. Given back: an admin again.
+    await setUserActive(ben.id, false);
+    expect(await isActiveAdmin(ben.id)).toBe(false);
+    expect(await setUserActive(ben.id, true)).toMatchObject({ isAdmin: true });
+    expect(await isActiveAdmin(ben.id)).toBe(true);
   });
 
   it("gives no sign of whether an email has a login", async () => {
