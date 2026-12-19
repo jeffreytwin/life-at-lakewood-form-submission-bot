@@ -157,6 +157,12 @@ describe("the bands, rendered", () => {
       ]),
     );
     expect(short).not.toContain("wr-goal-met");
+    // Fireworks are for a goal met: three small bursts of twelve sparks, hidden from screen readers.
+    expect(short).not.toContain("wr-fireworks");
+    expect(exact).toContain('<span class="wr-fireworks" aria-hidden="true">');
+    expect(exact.split('class="wr-burst"').length - 1).toBe(3);
+    expect(exact.split("<i ").length - 1).toBe(36);
+    expect(unmeasured).not.toContain("wr-fireworks");
     expect(short).toContain("Ahead of pace");
     expect(short).toContain("wr-bar-pace");
     for (const row of [exact, past, stretch]) {

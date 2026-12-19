@@ -244,7 +244,7 @@ export default function WarRoomPage() {
         <section className="wr-banner" aria-label="War Room">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/war-room/war-room-banner-v2.jpg"
+            src="/war-room/war-room-banner-v3.jpg"
             alt="The team around a map table, with Parrish, Lakewood Ranch and Wellen Park marked on a map of Florida"
             width={2000}
             height={813}

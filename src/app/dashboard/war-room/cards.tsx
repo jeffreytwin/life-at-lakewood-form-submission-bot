@@ -26,6 +26,7 @@ import {
 import type { TaskPriority, WarRoomTask } from "@/lib/war-room/store";
 import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
 import { BreakdownIcon, ChecklistIcon, GoalIcon, SignalIcon, TargetIcon } from "./icons";
+import { MoneyInput, dollarsTyped, formatDollars } from "./money-input";
 
 // ============================================================
 // FORMATTING
@@ -148,6 +149,45 @@ export function GoalsCard({
 
 const PACE_TEXT = { ahead: "Ahead of pace", on_pace: "On pace", behind: "Behind pace" } as const;
 
+/** Where along the bar each burst goes off (%), and how long after the bar shows (s). */
+const BURSTS = [
+  { at: 20, delay: 0.2 },
+  { at: 57, delay: 0.55 },
+  { at: 90, delay: 0.9 },
+];
+const SPARKS_PER_BURST = 12;
+/** Mostly white, with the bar's own pale tints. */
+const SPARK_COLORS = ["#ffffff", "#fff4c4", "#ffffff", "#c9eeff", "#ffffff", "#ffd0f0"];
+
+/**
+ * The few small fireworks a met goal sets off when its bar first shows
+ * (Jeff, 2026-12-19: nothing too big). Drawn once: they play when the row
+ * appears, on loading the page or when a goal is reached while it is open,
+ * and not again on the page's minute-by-minute refresh. The motion is in
+ * globals.css (.wr-fireworks); a spark is only told which way to fly and how far.
+ */
+function GoalFireworks() {
+  return (
+    <span className="wr-fireworks" aria-hidden="true">
+      {BURSTS.map((burst, b) => (
+        <span key={b} className="wr-burst" style={{ left: `${burst.at}%`, "--delay": `${burst.delay}s` } as React.CSSProperties}>
+          {Array.from({ length: SPARKS_PER_BURST }, (_, i) => {
+            // Evenly round the burst, each burst turned a little, every other spark thrown further.
+            const turn = (360 * i) / SPARKS_PER_BURST + b * 11;
+            const reach = i % 2 === 0 ? 40 : 24;
+            return (
+              <i
+                key={i}
+                style={{ "--r": `${turn}deg`, "--d": `${reach}px`, "--c": SPARK_COLORS[(i + b) % SPARK_COLORS.length] } as React.CSSProperties}
+              />
+            );
+          })}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function GoalRow({ goal: g }: { goal: GoalProgress }) {
   const fill = Math.min(1, g.progress);
   // The goal is reached, or passed (Jeff, 2026-12-19): the bar lights up, white and rainbow (globals.css, .wr-goal-met).
@@ -192,6 +232,7 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
           aria-label={`${g.label}: ${pct(g.progress)} of goal`}
         >
           <div className="wr-bar-fill" style={{ width: `${fill * 100}%` }} />
+          {met && <GoalFireworks />}
           {/* The pace mark has nothing left to say once the goal is met. */}
           {!met && g.expected > 0 && g.expected < 1 && (
             <div className="wr-bar-pace" style={{ left: `${g.expected * 100}%` }} title={`Today's pace mark: ${pct(g.expected)} of the year is gone`} />
@@ -212,12 +253,13 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
 
 type GoalValues = Record<GoalMetric, { target: string; stretch: string }>;
 
-/** A year's goals as the window's boxes hold them: blank where none is set. */
+/** A year's goals as the window's boxes hold them: dollar goals written as money, blank where none is set. */
 const goalValues = (targets: GoalTarget[]): GoalValues =>
   Object.fromEntries(
     GOAL_METRICS.map((m) => {
       const t = targets.find((x) => x.metric === m);
-      return [m, { target: t ? String(t.target) : "", stretch: t?.stretchTarget ? String(t.stretchTarget) : "" }];
+      const shown = (n: number) => (isMoney(m) ? formatDollars(String(n)) : String(n));
+      return [m, { target: t ? shown(t.target) : "", stretch: t?.stretchTarget ? shown(t.stretchTarget) : "" }];
     }),
   ) as GoalValues;
 
@@ -245,7 +287,7 @@ function EditGoalsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const num = (s: string) => Number(s.replace(/[$,\s]/g, ""));
+  const num = dollarsTyped;
 
   async function save() {
     const changed: { year: number; goals: GoalTarget[] }[] = [];
@@ -303,7 +345,7 @@ function EditGoalsModal({
           disabled={saving}
         />
         <p className="text-muted text-sm" style={{ marginBottom: 16 }}>
-          Dollar goals in whole dollars (2800000). Leave a goal blank to remove it.
+          Dollar goals in whole dollars ($2,800,000). Leave a goal blank to remove it.
           {year > thisYear && ` The War Room measures against these from January 1, ${year}.`}
         </p>
         {!values
@@ -312,24 +354,44 @@ function EditGoalsModal({
               <div className="form-row" key={m}>
                 <div className="form-group">
                   <label htmlFor={`goal-${m}`}>{GOAL_LABELS[m]}</label>
-                  <input
-                    id={`goal-${m}`}
-                    className="form-input"
-                    inputMode="numeric"
-                    value={values[m].target}
-                    placeholder={isMoney(m) ? "Dollars" : "Contracts"}
-                    onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], target: e.target.value } }))}
-                  />
+                  {isMoney(m) ? (
+                    <MoneyInput
+                      id={`goal-${m}`}
+                      className="form-input"
+                      value={values[m].target}
+                      placeholder="$"
+                      onChange={(typed) => edit((v) => ({ ...v, [m]: { ...v[m], target: typed } }))}
+                    />
+                  ) : (
+                    <input
+                      id={`goal-${m}`}
+                      className="form-input"
+                      inputMode="numeric"
+                      value={values[m].target}
+                      placeholder="Contracts"
+                      onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], target: e.target.value } }))}
+                    />
+                  )}
                 </div>
                 <div className="form-group">
                   <label htmlFor={`stretch-${m}`}>Stretch (optional)</label>
-                  <input
-                    id={`stretch-${m}`}
-                    className="form-input"
-                    inputMode="numeric"
-                    value={values[m].stretch}
-                    onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: e.target.value } }))}
-                  />
+                  {isMoney(m) ? (
+                    <MoneyInput
+                      id={`stretch-${m}`}
+                      className="form-input"
+                      value={values[m].stretch}
+                      placeholder="$"
+                      onChange={(typed) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: typed } }))}
+                    />
+                  ) : (
+                    <input
+                      id={`stretch-${m}`}
+                      className="form-input"
+                      inputMode="numeric"
+                      value={values[m].stretch}
+                      onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: e.target.value } }))}
+                    />
+                  )}
                 </div>
               </div>
             ))}
