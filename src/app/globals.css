@@ -1756,14 +1756,20 @@ table tbody tr.fp-fold > td > div {
 .wr-pace-behind .wr-goal-pct { color: var(--warning); }
 
 /*
- * A goal reached or passed (Jeff, 2026-12-19): the bar is full of energy.
- * A rainbow runs along it under a white core, white light sweeps across,
- * sparks twinkle around it and its glow breathes.
+ * A goal reached or passed (Jeff, 2026-12-19): the bar is white light with
+ * a hint of rainbow running through it. White light sweeps across, sparks
+ * twinkle around it, its glow breathes, and a few small fireworks go off
+ * from it when it first shows.
  */
+.wr-goal-met,
+.wr-agent-pace-met {
+  /* Pale on purpose: the rainbow is a tint in the white, not a colour of its own. */
+  --wr-rainbow: linear-gradient(90deg, #ffc9d9, #ffe0c2, #fff4c4, #cdffe0, #c9eeff, #dcd3ff, #ffd0f0, #ffc9d9);
+}
+
 .wr-goal-met {
-  --wr-rainbow: linear-gradient(90deg, #ff5d8f, #ffa94d, #ffe66d, #6dffa8, #5cd6ff, #9d8cff, #ff7ad9, #ff5d8f);
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow: 0 0 18px rgba(157, 140, 255, 0.14), inset 0 0 22px rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.07), inset 0 0 22px rgba(255, 255, 255, 0.03);
 }
 
 .wr-goal-met .wr-bar { height: 10px; background: rgba(255, 255, 255, 0.14); }
@@ -1771,11 +1777,11 @@ table tbody tr.fp-fold > td > div {
 .wr-goal-met .wr-bar-fill {
   position: relative;
   overflow: hidden;
-  /* A white core over the running rainbow */
+  /* White through the middle, the tint showing at its edges as it runs */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0) 12%, rgba(255, 255, 255, 0.85) 46%, rgba(255, 255, 255, 0) 84%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.9) 45%, rgba(255, 255, 255, 0.2) 100%),
     var(--wr-rainbow) 0 0 / 200% 100% repeat-x;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.85), 0 0 14px rgba(92, 214, 255, 0.55), 0 0 26px rgba(255, 122, 217, 0.35);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9), 0 0 16px rgba(255, 255, 255, 0.45), 0 0 28px rgba(201, 238, 255, 0.25);
   animation: wrRainbowRun 2.4s linear infinite, wrGoalGlow 1.6s ease-in-out infinite;
 }
 
@@ -1798,9 +1804,9 @@ table tbody tr.fp-fold > td > div {
   background-image:
     radial-gradient(circle, #fff 0 1px, transparent 1.6px),
     radial-gradient(circle, #fff 0 1.2px, transparent 1.9px),
-    radial-gradient(circle, #ffe66d 0 1px, transparent 1.6px),
-    radial-gradient(circle, #5cd6ff 0 1px, transparent 1.6px),
-    radial-gradient(circle, #ff7ad9 0 1px, transparent 1.6px);
+    radial-gradient(circle, #fff4c4 0 1px, transparent 1.6px),
+    radial-gradient(circle, #c9eeff 0 1px, transparent 1.6px),
+    radial-gradient(circle, #ffd0f0 0 1px, transparent 1.6px);
   background-size: 97px 24px, 139px 24px, 113px 24px, 167px 24px, 151px 24px;
   background-position: 11px -9px, 63px 9px, 37px 10px, 5px -10px, 90px -8px;
   animation: wrGoalSparks 1.3s ease-in-out infinite;
@@ -1814,7 +1820,7 @@ table tbody tr.fp-fold > td > div {
 .wr-goal-met .wr-pace-text,
 .wr-goal-met .wr-goal-pct,
 .wr-agent-pace-met {
-  background: var(--wr-rainbow, linear-gradient(90deg, #ff5d8f, #ffa94d, #ffe66d, #6dffa8, #5cd6ff, #9d8cff, #ff7ad9, #ff5d8f)) 0 0 / 200% 100% repeat-x;
+  background: var(--wr-rainbow) 0 0 / 200% 100% repeat-x;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1837,7 +1843,7 @@ table tbody tr.fp-fold > td > div {
 }
 
 @keyframes wrGoalGlow {
-  50% { box-shadow: 0 0 10px #fff, 0 0 22px rgba(255, 230, 109, 0.7), 0 0 38px rgba(157, 140, 255, 0.5); }
+  50% { box-shadow: 0 0 10px #fff, 0 0 24px rgba(255, 255, 255, 0.6), 0 0 40px rgba(220, 211, 255, 0.35); }
 }
 
 @keyframes wrGoalSweep {
@@ -1848,6 +1854,70 @@ table tbody tr.fp-fold > td > div {
 @keyframes wrGoalSparks {
   0%, 100% { opacity: 0; transform: scale(0.98); }
   50% { opacity: 1; transform: scale(1); }
+}
+
+/*
+ * The fireworks a met goal sets off when it first shows (cards.tsx,
+ * GoalFireworks): a few small bursts along the bar, once. Each spark is a
+ * short streak told which way it flies (--r), how far (--d) and what
+ * colour it is (--c).
+ */
+.wr-fireworks {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.wr-burst {
+  position: absolute;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+
+/* The flash a burst opens with */
+.wr-burst::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 12px 4px rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  animation: wrBurstFlash 0.45s ease-out var(--delay, 0s) 1 both;
+}
+
+.wr-burst i {
+  position: absolute;
+  left: 0;
+  top: -1.25px;
+  width: 15px;
+  height: 2.5px;
+  border-radius: 2px;
+  /* Bright at its head, fading back along its tail */
+  background: linear-gradient(90deg, transparent, var(--c, #fff) 70%, #fff);
+  filter: drop-shadow(0 0 3px var(--c, #fff));
+  transform-origin: 0 50%;
+  opacity: 0;
+  animation: wrBurstSpark 0.95s cubic-bezier(0.1, 0.7, 0.25, 1) var(--delay, 0s) 1 both;
+}
+
+@keyframes wrBurstFlash {
+  0% { opacity: 0; transform: scale(0.3); }
+  25% { opacity: 0.95; }
+  100% { opacity: 0; transform: scale(1.8); }
+}
+
+@keyframes wrBurstSpark {
+  0% { opacity: 0; transform: rotate(var(--r, 0deg)) translateX(0) scaleX(0.3); }
+  10% { opacity: 1; }
+  65% { opacity: 1; }
+  /* Thrown out along its own line, shortening as it burns out */
+  100% { opacity: 0; transform: rotate(var(--r, 0deg)) translateX(var(--d, 30px)) scaleX(0.55); }
 }
 
 /* Tasks */
@@ -2400,4 +2470,5 @@ table tbody tr.fp-fold > td > div {
   .wr-goal-met .wr-bar-fill::after { display: none; }
   .wr-goal-met .wr-bar::before { animation: none; opacity: 0.9; }
   .wr-goal-met .wr-bar::after { display: none; }
+  .wr-fireworks { display: none; }
 }
