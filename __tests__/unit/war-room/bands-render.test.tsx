@@ -235,6 +235,9 @@ describe("the bands, rendered", () => {
     expect(html).toContain('<div class="wr-banner-fx" aria-hidden="true">');
     expect(html.split("wr-fx-pin").length - 1).toBe(3);
     expect(html.split("wr-fx-light").length - 1).toBe(5);
+    // Steam off both coffees: three wisps a mug.
+    expect(html.split("wr-fx-steam").length - 1).toBe(2);
+    expect(html.split("<i ").length - 1).toBe(6);
     // Lakewood Ranch's pin: 1028 of 2000 across, 322 of 813 down.
     expect(html).toMatch(/left:51\.4%;top:39\.6\d*%/);
     // Every spot is inside the picture.

@@ -1,9 +1,10 @@
 /**
  * A little life in the War Room's art (Jeff, 2026-12-19): the three map
  * pins ping, the lamp flickers, the indicator lights blink, the table's map
- * glows and a scan line runs down the wall screen. All of it is light laid
- * over the picture, which stays as it is; the motion is in globals.css
- * (.wr-banner-fx) and stops for anyone who has asked for less motion.
+ * glows, a scan line runs down the wall screen, and steam comes off the two
+ * coffees. All of it is laid over the picture, which stays as it is; the
+ * motion is in globals.css (.wr-banner-fx) and stops for anyone who has
+ * asked for less motion.
  *
  * The places are spots in the picture itself, which is 2000 × 813
  * (war-room-banner-v3.jpg): a new picture needs new places.
@@ -31,6 +32,23 @@ const LIGHTS: [number, number][] = [
   [1456, 227],
 ];
 
+/**
+ * The mouths of the two coffee mugs on the table, where the steam rises
+ * from. The right-hand mug's is taken a little right of its middle: left of
+ * that the steam would rise in front of a white shirt and not be seen.
+ */
+const MUGS: [number, number][] = [
+  [627, 588],
+  [1361, 584],
+];
+
+/** A mug's wisps: how far each starts from the middle of the mug (in the banner's width), when, and which way it drifts. */
+const WISPS = [
+  { from: -0.5, delay: 0, sway: 1 },
+  { from: 0.05, delay: 1.4, sway: -1 },
+  { from: 0.5, delay: 2.8, sway: 1 },
+];
+
 export function BannerFx() {
   return (
     <div className="wr-banner-fx" aria-hidden="true">
@@ -43,6 +61,23 @@ export function BannerFx() {
       />
       {PINS.map(([x, y], i) => (
         <span key={`pin-${i}`} className="wr-fx wr-fx-pin" style={{ ...at(x, y), animationDelay: `${i * 0.7}s` }} />
+      ))}
+      {MUGS.map(([x, y], m) => (
+        <span key={`steam-${m}`} className="wr-fx wr-fx-steam" style={at(x, y)}>
+          {WISPS.map((w, i) => (
+            <i
+              key={i}
+              style={
+                {
+                  left: `${w.from}cqw`,
+                  // The second mug's wisps rise out of step with the first's.
+                  animationDelay: `${w.delay + m * 0.7}s`,
+                  "--sway": w.sway,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </span>
       ))}
       {LIGHTS.map(([x, y], i) => (
         <span key={`light-${i}`} className="wr-fx wr-fx-light" style={{ ...at(x, y), animationDelay: `${i * 0.55}s` }} />
