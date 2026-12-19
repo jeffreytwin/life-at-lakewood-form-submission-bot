@@ -4,6 +4,7 @@ import {
   agentPerformance,
   closeRateStanding,
   contractAgentName,
+  contractGoalsTotal,
   contractsOf,
   goalSettingNames,
   monthExpenses,
@@ -146,6 +147,36 @@ describe("people", () => {
     const agent = { name: "Ada Park", isActive: true, startDate: null, photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: 0 };
     expect(agentStandings([agent], "2026-12-18")[0]).toMatchObject({ photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: null });
     expect(agentStandings([{ ...agent, closeRateAllTime: 0.036 }], "2026-12-18", true)[0].closeRateAllTime).toBe(0.036);
+  });
+});
+
+describe("the contracts goals, added up", () => {
+  it("counts the goals in contracts, and keeps the ones in commission apart", () => {
+    expect(
+      contractGoalsTotal([
+        { kind: "contracts", target: 30 },
+        { kind: "contracts", target: 24 },
+        { kind: "commission", target: 250000 },
+        null,
+        undefined,
+      ]),
+    ).toEqual({ contracts: 54, agents: 2, inCommission: 1 });
+    expect(contractGoalsTotal([])).toEqual({ contracts: 0, agents: 0, inCommission: 0 });
+  });
+
+  it("reads what is typed in a goals window, and leaves out what isn't a number yet", () => {
+    expect(
+      contractGoalsTotal([
+        { kind: "contracts", target: "36" },
+        { kind: "contracts", target: " 1,200 " },
+        { kind: "contracts", target: "" },
+        { kind: "contracts", target: "abc" },
+        { kind: "contracts", target: "0" },
+        { kind: "contracts", target: "-4" },
+        { kind: "commission", target: "$300,000" },
+        { kind: "commission", target: "" },
+      ]),
+    ).toEqual({ contracts: 1236, agents: 2, inCommission: 1 });
   });
 });
 

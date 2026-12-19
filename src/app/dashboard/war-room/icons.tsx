@@ -53,6 +53,28 @@ export function BreakdownIcon({ size = 22 }: { size?: number }) {
   );
 }
 
+/** A megaphone: what is spent on ads (Jeff, 2026-12-19: Ad Spend's own icon). */
+export function MegaphoneIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg {...base} width={size} height={size}>
+      <path d="M3.5 10v4a1 1 0 0 0 1 1H8l7.5 4.5v-15L8 9H4.5a1 1 0 0 0-1 1z" />
+      <path d="M8 15v3.2a1.6 1.6 0 0 0 3.2 0v-1.3" />
+      <path d="M18.8 9.2a4 4 0 0 1 0 5.6" />
+    </svg>
+  );
+}
+
+/** A wallet: where the money goes (Jeff, 2026-12-19: its own icon). */
+export function WalletIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg {...base} width={size} height={size}>
+      <path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h11v5" />
+      <path d="M3.5 7.5V17A2.5 2.5 0 0 0 6 19.5h14.5V10H6a2.5 2.5 0 0 1-2.5-2.5z" />
+      <circle cx="16.3" cy="14.75" r="1.3" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function GoalIcon({ metric }: { metric: GoalMetric }) {
   switch (metric) {
     case "transactions": // a signed contract
