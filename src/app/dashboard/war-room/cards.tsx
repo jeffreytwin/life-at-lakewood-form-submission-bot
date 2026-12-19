@@ -26,6 +26,7 @@ import {
 import type { TaskPriority, WarRoomTask } from "@/lib/war-room/store";
 import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
 import { BreakdownIcon, ChecklistIcon, GoalIcon, SignalIcon, TargetIcon } from "./icons";
+import { MoneyInput, dollarsTyped, formatDollars } from "./money-input";
 
 // ============================================================
 // FORMATTING
@@ -212,12 +213,13 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
 
 type GoalValues = Record<GoalMetric, { target: string; stretch: string }>;
 
-/** A year's goals as the window's boxes hold them: blank where none is set. */
+/** A year's goals as the window's boxes hold them: dollar goals written as money, blank where none is set. */
 const goalValues = (targets: GoalTarget[]): GoalValues =>
   Object.fromEntries(
     GOAL_METRICS.map((m) => {
       const t = targets.find((x) => x.metric === m);
-      return [m, { target: t ? String(t.target) : "", stretch: t?.stretchTarget ? String(t.stretchTarget) : "" }];
+      const shown = (n: number) => (isMoney(m) ? formatDollars(String(n)) : String(n));
+      return [m, { target: t ? shown(t.target) : "", stretch: t?.stretchTarget ? shown(t.stretchTarget) : "" }];
     }),
   ) as GoalValues;
 
@@ -245,7 +247,7 @@ function EditGoalsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const num = (s: string) => Number(s.replace(/[$,\s]/g, ""));
+  const num = dollarsTyped;
 
   async function save() {
     const changed: { year: number; goals: GoalTarget[] }[] = [];
@@ -303,7 +305,7 @@ function EditGoalsModal({
           disabled={saving}
         />
         <p className="text-muted text-sm" style={{ marginBottom: 16 }}>
-          Dollar goals in whole dollars (2800000). Leave a goal blank to remove it.
+          Dollar goals in whole dollars ($2,800,000). Leave a goal blank to remove it.
           {year > thisYear && ` The War Room measures against these from January 1, ${year}.`}
         </p>
         {!values
@@ -312,24 +314,44 @@ function EditGoalsModal({
               <div className="form-row" key={m}>
                 <div className="form-group">
                   <label htmlFor={`goal-${m}`}>{GOAL_LABELS[m]}</label>
-                  <input
-                    id={`goal-${m}`}
-                    className="form-input"
-                    inputMode="numeric"
-                    value={values[m].target}
-                    placeholder={isMoney(m) ? "Dollars" : "Contracts"}
-                    onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], target: e.target.value } }))}
-                  />
+                  {isMoney(m) ? (
+                    <MoneyInput
+                      id={`goal-${m}`}
+                      className="form-input"
+                      value={values[m].target}
+                      placeholder="$"
+                      onChange={(typed) => edit((v) => ({ ...v, [m]: { ...v[m], target: typed } }))}
+                    />
+                  ) : (
+                    <input
+                      id={`goal-${m}`}
+                      className="form-input"
+                      inputMode="numeric"
+                      value={values[m].target}
+                      placeholder="Contracts"
+                      onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], target: e.target.value } }))}
+                    />
+                  )}
                 </div>
                 <div className="form-group">
                   <label htmlFor={`stretch-${m}`}>Stretch (optional)</label>
-                  <input
-                    id={`stretch-${m}`}
-                    className="form-input"
-                    inputMode="numeric"
-                    value={values[m].stretch}
-                    onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: e.target.value } }))}
-                  />
+                  {isMoney(m) ? (
+                    <MoneyInput
+                      id={`stretch-${m}`}
+                      className="form-input"
+                      value={values[m].stretch}
+                      placeholder="$"
+                      onChange={(typed) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: typed } }))}
+                    />
+                  ) : (
+                    <input
+                      id={`stretch-${m}`}
+                      className="form-input"
+                      inputMode="numeric"
+                      value={values[m].stretch}
+                      onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: e.target.value } }))}
+                    />
+                  )}
                 </div>
               </div>
             ))}

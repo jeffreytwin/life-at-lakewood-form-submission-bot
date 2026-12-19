@@ -35,6 +35,7 @@ import { siteColors } from "../listings/format";
 import { money } from "./cards";
 import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
 import { BreakdownIcon, SignalIcon } from "./icons";
+import { MoneyInput, dollarsTyped, formatDollars } from "./money-input";
 
 const NUM: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
 
@@ -692,7 +693,9 @@ const agentGoalsDraft = (names: string[], goals: AgentGoal[]): AgentGoalsDraft =
     values: Object.fromEntries(
       names.map((name) => {
         const goal = set.get(personKey(name));
-        return [name, { kind: goal?.kind ?? "contracts", target: goal ? String(goal.target) : "" }];
+        // A commission goal is written as money, a contracts goal as the number it is.
+        const shown = goal ? (goal.kind === "commission" ? formatDollars(String(goal.target)) : String(goal.target)) : "";
+        return [name, { kind: goal?.kind ?? "contracts", target: shown }];
       }),
     ),
     others: goals.filter((g) => !listed.has(personKey(g.name))),
@@ -732,7 +735,12 @@ function EditAgentGoalsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (name: string, change: Partial<{ kind: AgentGoalKind; target: string }>) =>
-    edit((d) => ({ ...d, values: { ...d.values, [name]: { ...d.values[name], ...change } } }));
+    edit((d) => {
+      const next = { ...d.values[name], ...change };
+      // A number already typed follows the kind picked: money for commission, a plain number for contracts.
+      if (change.kind) next.target = change.kind === "commission" ? formatDollars(next.target) : next.target.replace(/[^\d.]/g, "");
+      return { ...d, values: { ...d.values, [name]: next } };
+    });
 
   async function save() {
     const changed: { year: number; goals: AgentGoal[] }[] = [];
@@ -740,9 +748,8 @@ function EditAgentGoalsModal({
       const goals: AgentGoal[] = [...drafts[y].others];
       for (const name of names) {
         const { kind, target: raw } = drafts[y].values[name] ?? { kind: "contracts" as const, target: "" };
-        const typed = raw.replace(/[$,\s]/g, "");
-        if (typed === "") continue;
-        const target = Number(typed);
+        if (raw.trim() === "") continue;
+        const target = dollarsTyped(raw);
         if (kind === "contracts" ? !Number.isInteger(target) || target <= 0 : !(target > 0)) {
           // Shown on the year it belongs to.
           pickYear(y);
@@ -795,7 +802,7 @@ function EditAgentGoalsModal({
         />
         <p className="text-muted text-sm" style={{ marginBottom: 16 }}>
           Each agent&apos;s goal for {year} is one or the other: contracts to book, or commission to the agent in whole
-          dollars (250000). Leave one blank to remove it.
+          dollars ($250,000). Leave one blank to remove it.
           {year > thisYear && ` The table measures against these from January 1, ${year}.`}
         </p>
         {!draft ? (
@@ -819,14 +826,24 @@ function EditAgentGoalsModal({
                       </option>
                     ))}
                   </select>
-                  <input
-                    id={`agent-goal-${i}`}
-                    className="form-input"
-                    inputMode="numeric"
-                    placeholder={v.kind === "commission" ? "Dollars" : "Contracts"}
-                    value={v.target}
-                    onChange={(e) => set(name, { target: e.target.value })}
-                  />
+                  {v.kind === "commission" ? (
+                    <MoneyInput
+                      id={`agent-goal-${i}`}
+                      className="form-input"
+                      placeholder="$"
+                      value={v.target}
+                      onChange={(typed) => set(name, { target: typed })}
+                    />
+                  ) : (
+                    <input
+                      id={`agent-goal-${i}`}
+                      className="form-input"
+                      inputMode="numeric"
+                      placeholder="Contracts"
+                      value={v.target}
+                      onChange={(e) => set(name, { target: e.target.value })}
+                    />
+                  )}
                 </div>
               );
             })}
