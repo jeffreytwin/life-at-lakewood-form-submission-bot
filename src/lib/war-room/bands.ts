@@ -434,6 +434,18 @@ export function agentPerformance(input: {
   return [...booked, ...waiting];
 }
 
+/**
+ * Whose goals are set for `year`, of the people on the Agent Performance
+ * table. For the year in progress, everyone on it. For a year still to
+ * come, not the agents who have left (Jeff, 2026-12-19): someone no longer
+ * with the team is on the table for what they booked this year, and has no
+ * next year to set a goal for. Someone who books and isn't on the Agents
+ * page is not known to have left, and stays.
+ */
+export function goalSettingNames(rows: Pick<AgentRow, "name" | "standing">[], year: number, thisYear: number): string[] {
+  return rows.filter((r) => year <= thisYear || !r.standing?.inactive).map((r) => r.name);
+}
+
 // ============================================================
 // WHERE THE MONEY GOES
 // ============================================================

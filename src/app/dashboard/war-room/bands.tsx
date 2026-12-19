@@ -17,8 +17,10 @@ import {
   SET_ASIDE_LABELS,
   AGENT_GOAL_KINDS,
   agentPerformance,
+  goalSettingNames,
   type AgentGoal,
   type AgentGoalKind,
+  type AgentRow,
   type AgentStanding,
   type SetAsideMonth,
   sumSites,
@@ -665,7 +667,7 @@ export function AgentPerformanceBand({
       {editing && (
         <EditAgentGoalsModal
           year={year}
-          names={people.map((p) => p.name)}
+          people={people}
           goals={goals}
           onClose={() => setEditing(false)}
           onSaved={() => {
@@ -706,14 +708,16 @@ const agentGoalsDraft = (names: string[], goals: AgentGoal[]): AgentGoalsDraft =
  * Each listed salesperson's goal for a year: a kind (contracts, or
  * commission to the agent) and its number. The year is picked at the top:
  * the one in progress, or the next, whose goals are set before it begins
- * (Jeff, 2026-12-19). A save writes every year that was changed. Goals
- * held for people not on the table just now (someone with no contracts in
- * the period who is no longer active) are kept as they are, since a save
- * replaces the year's goals.
+ * (Jeff, 2026-12-19). A save writes every year that was changed. Who is
+ * listed is goalSettingNames (lib/war-room/bands.ts): everyone on the
+ * table for the year in progress, and for the next year not the agents who
+ * have left. Goals held for people who aren't listed (someone with no
+ * contracts in the period who is no longer active) are kept as they are,
+ * since a save replaces the year's goals.
  */
 function EditAgentGoalsModal({
   year: thisYear,
-  names,
+  people,
   goals: thisYearGoals,
   onClose,
   onSaved,
@@ -721,17 +725,21 @@ function EditAgentGoalsModal({
   /** The year in progress, which the table shows */
   year: number;
   /** Everyone on the table */
-  names: string[];
+  people: Pick<AgentRow, "name" | "standing">[];
   /** The year in progress's goals, everyone's */
   goals: AgentGoal[];
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const namesFor = (y: number) => goalSettingNames(people, y, thisYear);
   const { year, pickYear, draft, drafts, dirtyYears, loadError, edit } = useYearDrafts(
     thisYear,
-    agentGoalsDraft(names, thisYearGoals),
-    async (y) => agentGoalsDraft(names, await readGoals<AgentGoal>("/api/internal/war-room/agent-goals", y)),
+    agentGoalsDraft(namesFor(thisYear), thisYearGoals),
+    async (y) => agentGoalsDraft(namesFor(y), await readGoals<AgentGoal>("/api/internal/war-room/agent-goals", y)),
   );
+  const names = namesFor(year);
+  // Said under the list, so a missing name isn't a puzzle.
+  const leftOut = people.length - names.length;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (name: string, change: Partial<{ kind: AgentGoalKind; target: string }>) =>
@@ -746,7 +754,7 @@ function EditAgentGoalsModal({
     const changed: { year: number; goals: AgentGoal[] }[] = [];
     for (const y of dirtyYears) {
       const goals: AgentGoal[] = [...drafts[y].others];
-      for (const name of names) {
+      for (const name of namesFor(y)) {
         const { kind, target: raw } = drafts[y].values[name] ?? { kind: "contracts" as const, target: "" };
         if (raw.trim() === "") continue;
         const target = dollarsTyped(raw);
@@ -804,9 +812,13 @@ function EditAgentGoalsModal({
           Each agent&apos;s goal for {year} is one or the other: contracts to book, or commission to the agent in whole
           dollars ($250,000). Leave one blank to remove it.
           {year > thisYear && ` The table measures against these from January 1, ${year}.`}
+          {leftOut > 0 &&
+            ` ${leftOut === 1 ? "One agent who is" : `${leftOut} agents who are`} no longer active ${leftOut === 1 ? "isn't" : "aren't"} listed for ${year}.`}
         </p>
         {!draft ? (
           !loadError && <div className="wr-empty">Loading…</div>
+        ) : names.length === 0 ? (
+          <div className="wr-empty">No active agents to set {year} goals for.</div>
         ) : (
           <div className="wr-agent-goals">
             {names.map((name, i) => {
