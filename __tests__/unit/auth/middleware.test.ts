@@ -157,4 +157,40 @@ describe("middleware", () => {
   it("leaves other paths alone", async () => {
     expect(passedThrough(await middleware(request("/login")))).toBe(true);
   });
+
+  describe("a person's own login", () => {
+    const ADA = "11111111-1111-4111-8111-111111111111";
+    let standing: { is_active: boolean; sessions_valid_from: string }[];
+    let own: string;
+
+    beforeEach(async () => {
+      const { forgetUserStandings } = await import("@/lib/auth/user-check");
+      forgetUserStandings();
+      standing = [{ is_active: true, sessions_valid_from: "2020-01-01T00:00:00Z" }];
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example.test");
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(standing), { status: 200 })));
+      own = (await signSession({ userId: ADA }))!;
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("gets into the dashboard and the internal API while it stands", async () => {
+      expect(passedThrough(await middleware(request("/dashboard/war-room", { cookie: own })))).toBe(true);
+      expect(passedThrough(await middleware(request("/api/internal/leads", { cookie: own })))).toBe(true);
+    });
+
+    it("is turned away once their access is removed, though the cookie is still signed", async () => {
+      standing = [{ is_active: false, sessions_valid_from: "2020-01-01T00:00:00Z" }];
+      const page = await middleware(request("/dashboard/war-room", { cookie: own }));
+      expect(page.status).toBe(307);
+      expect(page.headers.get("location")).toBe("http://localhost/login");
+      await expectUnauthorized(await middleware(request("/api/internal/leads", { cookie: own })));
+    });
+
+    it("leaves the set-password link's route open to a browser with no session", async () => {
+      expect(passedThrough(await middleware(request("/api/internal/set-password?token=abc")))).toBe(true);
+      expect(passedThrough(await middleware(request("/api/internal/set-password", { method: "POST" })))).toBe(true);
+      await expectUnauthorized(await middleware(request("/api/internal/users")));
+    });
+  });
 });

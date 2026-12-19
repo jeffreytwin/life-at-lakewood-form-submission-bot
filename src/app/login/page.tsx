@@ -25,6 +25,9 @@ export default function LoginPage() {
 
       if (res.ok) {
         router.push("/dashboard");
+      } else if (res.status === 429) {
+        // Too many wrong passwords for a person's own login.
+        setError("Too many wrong passwords. Try again in 15 minutes.");
       } else if (res.status >= 500) {
         // The server is missing its sign-in settings: say so, rather than
         // blaming the password.

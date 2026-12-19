@@ -24,6 +24,7 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { TaskPriority, WarRoomTask } from "@/lib/war-room/store";
+import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
 import { BreakdownIcon, ChecklistIcon, GoalIcon, SignalIcon, TargetIcon } from "./icons";
 
 // ============================================================
@@ -149,6 +150,9 @@ const PACE_TEXT = { ahead: "Ahead of pace", on_pace: "On pace", behind: "Behind 
 
 function GoalRow({ goal: g }: { goal: GoalProgress }) {
   const fill = Math.min(1, g.progress);
+  // The goal is reached, or passed (Jeff, 2026-12-19): the bar lights up, white and rainbow (globals.css, .wr-goal-met).
+  const met = g.progress >= 1 && g.countedThrough !== null;
+  const metText = g.stretchTarget && g.actual >= g.stretchTarget ? "Stretch goal met" : "Goal met";
   const stretchNote = g.stretchTarget ? ` (stretch ${fmtGoal(g.metric, g.stretchTarget)})` : "";
   // Profit counts only the months with expenses entered (metrics.ts, goalProgress).
   const expensesNote =
@@ -160,7 +164,7 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
   // Some of those expenses are estimates while QuickBooks is behind (metrics.ts, projectExpenses).
   const projectedNote = g.projectedExpenses ? ` · includes ${money(g.projectedExpenses)} of projected expenses` : "";
   return (
-    <li className={`wr-goal wr-pace-${g.pace}`}>
+    <li className={`wr-goal wr-pace-${g.pace}${met ? " wr-goal-met" : ""}`}>
       <span className="wr-goal-icon">
         <GoalIcon metric={g.metric} />
       </span>
@@ -188,7 +192,8 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
           aria-label={`${g.label}: ${pct(g.progress)} of goal`}
         >
           <div className="wr-bar-fill" style={{ width: `${fill * 100}%` }} />
-          {g.expected > 0 && g.expected < 1 && (
+          {/* The pace mark has nothing left to say once the goal is met. */}
+          {!met && g.expected > 0 && g.expected < 1 && (
             <div className="wr-bar-pace" style={{ left: `${g.expected * 100}%` }} title={`Today's pace mark: ${pct(g.expected)} of the year is gone`} />
           )}
         </div>
@@ -196,7 +201,7 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
           <span className="wr-pace-text">
             {g.countedThrough === null
               ? "Measured once expenses are entered"
-              : `${PACE_TEXT[g.pace]} · on track for ${fmtGoal(g.metric, g.projected)}`}
+              : `${met ? metText : PACE_TEXT[g.pace]} · on track for ${fmtGoal(g.metric, g.projected)}`}
           </span>
           <span className="wr-goal-pct">{pct(g.progress)}</span>
         </div>
@@ -205,52 +210,78 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
   );
 }
 
+type GoalValues = Record<GoalMetric, { target: string; stretch: string }>;
+
+/** A year's goals as the window's boxes hold them: blank where none is set. */
+const goalValues = (targets: GoalTarget[]): GoalValues =>
+  Object.fromEntries(
+    GOAL_METRICS.map((m) => {
+      const t = targets.find((x) => x.metric === m);
+      return [m, { target: t ? String(t.target) : "", stretch: t?.stretchTarget ? String(t.stretchTarget) : "" }];
+    }),
+  ) as GoalValues;
+
+/**
+ * The year's goals, and next year's (Jeff, 2026-12-19): the year is picked
+ * at the top, and a save writes every year that was changed.
+ */
 function EditGoalsModal({
-  year,
+  year: thisYear,
   targets,
   onClose,
   onSaved,
 }: {
+  /** The year in progress, which the page shows */
   year: number;
   targets: GoalTarget[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const initial = Object.fromEntries(
-    GOAL_METRICS.map((m) => {
-      const t = targets.find((x) => x.metric === m);
-      return [m, { target: t ? String(t.target) : "", stretch: t?.stretchTarget ? String(t.stretchTarget) : "" }];
-    }),
-  ) as Record<GoalMetric, { target: string; stretch: string }>;
-  const [values, setValues] = useState(initial);
+  const { year, pickYear, draft: values, drafts, dirtyYears, loadError, edit } = useYearDrafts(
+    thisYear,
+    goalValues(targets),
+    async (y) => goalValues(await readGoals<GoalTarget>("/api/internal/war-room/goals", y)),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const num = (s: string) => Number(s.replace(/[$,\s]/g, ""));
 
   async function save() {
-    const goals: GoalTarget[] = [];
-    for (const m of GOAL_METRICS) {
-      const v = values[m];
-      if (v.target.trim() === "") continue;
-      const target = num(v.target);
-      const stretch = v.stretch.trim() === "" ? null : num(v.stretch);
-      if (!(target > 0) || (stretch !== null && !(stretch > 0))) {
-        setError(`${GOAL_LABELS[m]}: enter a number above zero, or leave it blank`);
-        return;
+    const changed: { year: number; goals: GoalTarget[] }[] = [];
+    for (const y of dirtyYears) {
+      const goals: GoalTarget[] = [];
+      for (const m of GOAL_METRICS) {
+        const v = drafts[y][m];
+        if (v.target.trim() === "") continue;
+        const target = num(v.target);
+        const stretch = v.stretch.trim() === "" ? null : num(v.stretch);
+        if (!(target > 0) || (stretch !== null && !(stretch > 0))) {
+          // Shown on the year it belongs to.
+          pickYear(y);
+          setError(`${GOAL_LABELS[m]}: enter a number above zero, or leave it blank`);
+          return;
+        }
+        goals.push({ metric: m, target, stretchTarget: stretch });
       }
-      goals.push({ metric: m, target, stretchTarget: stretch });
+      changed.push({ year: y, goals });
+    }
+    if (changed.length === 0) {
+      onClose();
+      return;
     }
     setSaving(true);
     setError(null);
     try {
-      const r = await fetch("/api/internal/war-room/goals", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ year, goals }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+      for (const body of changed) {
+        const r = await fetch("/api/internal/war-room/goals", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(`${changed.length > 1 ? `${body.year}: ` : ""}${data?.error ?? `HTTP ${r.status}`}`);
+      }
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -262,40 +293,53 @@ function EditGoalsModal({
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} goals`}>
         <h3>{year} Goals</h3>
-        <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 16 }}>
+        <YearTabs
+          years={goalYears(thisYear)}
+          year={year}
+          onYear={(y) => {
+            setError(null);
+            pickYear(y);
+          }}
+          disabled={saving}
+        />
+        <p className="text-muted text-sm" style={{ marginBottom: 16 }}>
           Dollar goals in whole dollars (2800000). Leave a goal blank to remove it.
+          {year > thisYear && ` The War Room measures against these from January 1, ${year}.`}
         </p>
-        {GOAL_METRICS.map((m) => (
-          <div className="form-row" key={m}>
-            <div className="form-group">
-              <label htmlFor={`goal-${m}`}>{GOAL_LABELS[m]}</label>
-              <input
-                id={`goal-${m}`}
-                className="form-input"
-                inputMode="numeric"
-                value={values[m].target}
-                placeholder={isMoney(m) ? "Dollars" : "Contracts"}
-                onChange={(e) => setValues({ ...values, [m]: { ...values[m], target: e.target.value } })}
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor={`stretch-${m}`}>Stretch (optional)</label>
-              <input
-                id={`stretch-${m}`}
-                className="form-input"
-                inputMode="numeric"
-                value={values[m].stretch}
-                onChange={(e) => setValues({ ...values, [m]: { ...values[m], stretch: e.target.value } })}
-              />
-            </div>
-          </div>
-        ))}
+        {!values
+          ? !loadError && <div className="wr-empty">Loading…</div>
+          : GOAL_METRICS.map((m) => (
+              <div className="form-row" key={m}>
+                <div className="form-group">
+                  <label htmlFor={`goal-${m}`}>{GOAL_LABELS[m]}</label>
+                  <input
+                    id={`goal-${m}`}
+                    className="form-input"
+                    inputMode="numeric"
+                    value={values[m].target}
+                    placeholder={isMoney(m) ? "Dollars" : "Contracts"}
+                    onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], target: e.target.value } }))}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor={`stretch-${m}`}>Stretch (optional)</label>
+                  <input
+                    id={`stretch-${m}`}
+                    className="form-input"
+                    inputMode="numeric"
+                    value={values[m].stretch}
+                    onChange={(e) => edit((v) => ({ ...v, [m]: { ...v[m], stretch: e.target.value } }))}
+                  />
+                </div>
+              </div>
+            ))}
+        {loadError && <div className="wr-error">{loadError}</div>}
         {error && <div className="wr-error">{error}</div>}
         <div className="modal-actions">
           <button className="btn btn-secondary" onClick={onClose} disabled={saving}>
             Cancel
           </button>
-          <button className="btn btn-primary" onClick={save} disabled={saving}>
+          <button className="btn btn-primary" onClick={save} disabled={saving || !values}>
             {saving ? "Saving…" : "Save Goals"}
           </button>
         </div>

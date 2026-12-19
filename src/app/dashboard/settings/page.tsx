@@ -40,6 +40,12 @@ const settingsItems = [
     icon: "\u2317",
   },
   {
+    href: "/dashboard/settings/users",
+    label: "Hub Access",
+    description: "Who has a login of their own, and a set-password link for someone new",
+    icon: "\u263A",
+  },
+  {
     href: "/dashboard/audit",
     label: "Audit Log",
     description: "View system events and routing history",

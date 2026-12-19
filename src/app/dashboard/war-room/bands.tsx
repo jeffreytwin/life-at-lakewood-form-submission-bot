@@ -33,6 +33,7 @@ import { EXPENSE_LABELS, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
 import { money } from "./cards";
+import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
 import { BreakdownIcon, SignalIcon } from "./icons";
 
 const NUM: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
@@ -634,7 +635,12 @@ export function AgentPerformanceBand({
                       {p.goal && p.pace ? (
                         <>
                           {goalAmount(p.goal.kind, p.pace.booked)} / {goalAmount(p.goal.kind, p.goal.target)}
-                          <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
+                          {/* Reached or passed: lit up as the Big Goals' bars are (Jeff, 2026-12-19). */}
+                          {p.pace.progress >= 1 ? (
+                            <span className="wr-agent-pace wr-agent-pace-met">Goal met</span>
+                          ) : (
+                            <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
+                          )}
                         </>
                       ) : (
                         "—"
@@ -658,8 +664,8 @@ export function AgentPerformanceBand({
       {editing && (
         <EditAgentGoalsModal
           year={year}
-          people={people.map((p) => ({ name: p.name, goal: p.goal }))}
-          others={goals.filter((g) => !people.some((p) => personKey(p.name) === personKey(g.name)))}
+          names={people.map((p) => p.name)}
+          goals={goals}
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
@@ -671,63 +677,102 @@ export function AgentPerformanceBand({
   );
 }
 
+/** What the goals window holds for a year. */
+interface AgentGoalsDraft {
+  /** By the name listed: the kind picked and the number typed */
+  values: Record<string, { kind: AgentGoalKind; target: string }>;
+  /** Goals held for people who aren't listed, kept as they are */
+  others: AgentGoal[];
+}
+
+const agentGoalsDraft = (names: string[], goals: AgentGoal[]): AgentGoalsDraft => {
+  const set = new Map(goals.filter((g) => g.target > 0).map((g) => [personKey(g.name), g]));
+  const listed = new Set(names.map((name) => personKey(name)));
+  return {
+    values: Object.fromEntries(
+      names.map((name) => {
+        const goal = set.get(personKey(name));
+        return [name, { kind: goal?.kind ?? "contracts", target: goal ? String(goal.target) : "" }];
+      }),
+    ),
+    others: goals.filter((g) => !listed.has(personKey(g.name))),
+  };
+};
+
 /**
- * Each listed salesperson's goal for the year: a kind (contracts, or
- * commission to the agent) and its number. `others` are goals held for
- * people not on the table just now (someone with no contracts in the
- * period who is no longer active): kept as they are, since a save replaces
- * the year's goals.
+ * Each listed salesperson's goal for a year: a kind (contracts, or
+ * commission to the agent) and its number. The year is picked at the top:
+ * the one in progress, or the next, whose goals are set before it begins
+ * (Jeff, 2026-12-19). A save writes every year that was changed. Goals
+ * held for people not on the table just now (someone with no contracts in
+ * the period who is no longer active) are kept as they are, since a save
+ * replaces the year's goals.
  */
 function EditAgentGoalsModal({
-  year,
-  people,
-  others,
+  year: thisYear,
+  names,
+  goals: thisYearGoals,
   onClose,
   onSaved,
 }: {
+  /** The year in progress, which the table shows */
   year: number;
-  people: { name: string; goal: { kind: AgentGoalKind; target: number } | null }[];
-  others: AgentGoal[];
+  /** Everyone on the table */
+  names: string[];
+  /** The year in progress's goals, everyone's */
+  goals: AgentGoal[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [values, setValues] = useState<Record<string, { kind: AgentGoalKind; target: string }>>(() =>
-    Object.fromEntries(
-      people.map((p) => [p.name, { kind: p.goal?.kind ?? "contracts", target: p.goal ? String(p.goal.target) : "" }]),
-    ),
+  const { year, pickYear, draft, drafts, dirtyYears, loadError, edit } = useYearDrafts(
+    thisYear,
+    agentGoalsDraft(names, thisYearGoals),
+    async (y) => agentGoalsDraft(names, await readGoals<AgentGoal>("/api/internal/war-room/agent-goals", y)),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (name: string, change: Partial<{ kind: AgentGoalKind; target: string }>) =>
-    setValues((v) => ({ ...v, [name]: { ...v[name], ...change } }));
+    edit((d) => ({ ...d, values: { ...d.values, [name]: { ...d.values[name], ...change } } }));
 
   async function save() {
-    const goals: AgentGoal[] = [...others];
-    for (const p of people) {
-      const { kind, target: raw } = values[p.name] ?? { kind: "contracts" as const, target: "" };
-      const typed = raw.replace(/[$,\s]/g, "");
-      if (typed === "") continue;
-      const target = Number(typed);
-      if (kind === "contracts" ? !Number.isInteger(target) || target <= 0 : !(target > 0)) {
-        setError(
-          kind === "contracts"
-            ? `${p.name}: enter a whole number of contracts above zero, or leave it blank`
-            : `${p.name}: enter a dollar amount above zero, or leave it blank`,
-        );
-        return;
+    const changed: { year: number; goals: AgentGoal[] }[] = [];
+    for (const y of dirtyYears) {
+      const goals: AgentGoal[] = [...drafts[y].others];
+      for (const name of names) {
+        const { kind, target: raw } = drafts[y].values[name] ?? { kind: "contracts" as const, target: "" };
+        const typed = raw.replace(/[$,\s]/g, "");
+        if (typed === "") continue;
+        const target = Number(typed);
+        if (kind === "contracts" ? !Number.isInteger(target) || target <= 0 : !(target > 0)) {
+          // Shown on the year it belongs to.
+          pickYear(y);
+          setError(
+            kind === "contracts"
+              ? `${name}: enter a whole number of contracts above zero, or leave it blank`
+              : `${name}: enter a dollar amount above zero, or leave it blank`,
+          );
+          return;
+        }
+        goals.push({ name, kind, target });
       }
-      goals.push({ name: p.name, kind, target });
+      changed.push({ year: y, goals });
+    }
+    if (changed.length === 0) {
+      onClose();
+      return;
     }
     setSaving(true);
     setError(null);
     try {
-      const r = await fetch("/api/internal/war-room/agent-goals", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ year, goals }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+      for (const body of changed) {
+        const r = await fetch("/api/internal/war-room/agent-goals", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(`${changed.length > 1 ? `${body.year}: ` : ""}${data?.error ?? `HTTP ${r.status}`}`);
+      }
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -739,46 +784,61 @@ function EditAgentGoalsModal({
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} agent goals`}>
         <h3>{year} Agent Goals</h3>
-        <p className="text-muted text-sm" style={{ marginTop: -12, marginBottom: 16 }}>
+        <YearTabs
+          years={goalYears(thisYear)}
+          year={year}
+          onYear={(y) => {
+            setError(null);
+            pickYear(y);
+          }}
+          disabled={saving}
+        />
+        <p className="text-muted text-sm" style={{ marginBottom: 16 }}>
           Each agent&apos;s goal for {year} is one or the other: contracts to book, or commission to the agent in whole
           dollars (250000). Leave one blank to remove it.
+          {year > thisYear && ` The table measures against these from January 1, ${year}.`}
         </p>
-        <div className="wr-agent-goals">
-          {people.map((p, i) => {
-            const v = values[p.name] ?? { kind: "contracts" as const, target: "" };
-            return (
-              <div className="wr-agent-goal" key={p.name}>
-                <label htmlFor={`agent-goal-${i}`}>{p.name}</label>
-                <select
-                  className="form-input"
-                  aria-label={`${p.name}: kind of goal`}
-                  value={v.kind}
-                  onChange={(e) => set(p.name, { kind: e.target.value as AgentGoalKind })}
-                >
-                  {AGENT_GOAL_KINDS.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {GOAL_KIND_LABELS[kind]}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  id={`agent-goal-${i}`}
-                  className="form-input"
-                  inputMode="numeric"
-                  placeholder={v.kind === "commission" ? "Dollars" : "Contracts"}
-                  value={v.target}
-                  onChange={(e) => set(p.name, { target: e.target.value })}
-                />
-              </div>
-            );
-          })}
-        </div>
+        {!draft ? (
+          !loadError && <div className="wr-empty">Loading…</div>
+        ) : (
+          <div className="wr-agent-goals">
+            {names.map((name, i) => {
+              const v = draft.values[name] ?? { kind: "contracts" as const, target: "" };
+              return (
+                <div className="wr-agent-goal" key={name}>
+                  <label htmlFor={`agent-goal-${i}`}>{name}</label>
+                  <select
+                    className="form-input"
+                    aria-label={`${name}: kind of goal`}
+                    value={v.kind}
+                    onChange={(e) => set(name, { kind: e.target.value as AgentGoalKind })}
+                  >
+                    {AGENT_GOAL_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {GOAL_KIND_LABELS[kind]}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    id={`agent-goal-${i}`}
+                    className="form-input"
+                    inputMode="numeric"
+                    placeholder={v.kind === "commission" ? "Dollars" : "Contracts"}
+                    value={v.target}
+                    onChange={(e) => set(name, { target: e.target.value })}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {loadError && <div className="wr-error">{loadError}</div>}
         {error && <div className="wr-error">{error}</div>}
         <div className="modal-actions">
           <button className="btn btn-secondary" onClick={onClose} disabled={saving}>
             Cancel
           </button>
-          <button className="btn btn-primary" onClick={save} disabled={saving}>
+          <button className="btn btn-primary" onClick={save} disabled={saving || !draft}>
             {saving ? "Saving…" : "Save Goals"}
           </button>
         </div>

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { AGENT_GOAL_KINDS, personKey } from "@/lib/war-room/bands";
-import { saveAgentGoals } from "@/lib/war-room/store";
+import { listAgentGoals, saveAgentGoals } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,25 @@ const bodySchema = z.object({
     .refine((gs) => gs.every((g) => personKey(g.name) !== ""), "Each goal needs a name")
     .refine((gs) => new Set(gs.map((g) => personKey(g.name))).size === gs.length, "Each salesperson once"),
 });
+
+/**
+ * GET /api/internal/war-room/agent-goals?year=2027
+ * A year's agent goals on their own, for the Edit Goals window: next
+ * year's are set before it begins (Jeff, 2026-12-19), and the bands only
+ * carry the year in progress.
+ */
+export async function GET(request: NextRequest) {
+  const year = Number(request.nextUrl.searchParams.get("year"));
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    return NextResponse.json({ error: "Which year?" }, { status: 400 });
+  }
+  try {
+    return NextResponse.json({ year, goals: await listAgentGoals(year) });
+  } catch (error) {
+    logger.error("War Room: loading agent goals failed", { year, error: describeError(error) });
+    return NextResponse.json({ error: describeError(error) }, { status: 500 });
+  }
+}
 
 /**
  * PUT /api/internal/war-room/agent-goals
