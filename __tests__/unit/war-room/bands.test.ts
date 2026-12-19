@@ -4,6 +4,7 @@ import {
   agentPerformance,
   closeRateStanding,
   goalSettingNames,
+  monthExpenses,
   agentStandings,
   buildExpenseMonths,
   buildPeopleMonths,
@@ -143,6 +144,22 @@ describe("people", () => {
     const agent = { name: "Ada Park", isActive: true, startDate: null, photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: 0 };
     expect(agentStandings([agent], "2026-12-18")[0]).toMatchObject({ photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: null });
     expect(agentStandings([{ ...agent, closeRateAllTime: 0.036 }], "2026-12-18", true)[0].closeRateAllTime).toBe(0.036);
+  });
+});
+
+describe("a month's spending by category", () => {
+  it("adds up that month alone, biggest first, and says which lines are part estimate", () => {
+    const rows = [
+      { month: "2026-11", category: "payroll" as const, amount: 14200, estimated: false },
+      { month: "2026-11", category: "marketing" as const, amount: 18000, estimated: true },
+      { month: "2026-10", category: "marketing" as const, amount: 99999, estimated: false },
+      { month: "2026-11", category: "gifts" as const, amount: 0, estimated: false },
+    ];
+    expect(monthExpenses(rows, "2026-11")).toEqual([
+      { category: "marketing", amount: 18000, estimated: true, previous: null },
+      { category: "payroll", amount: 14200, estimated: false, previous: null },
+    ]);
+    expect(monthExpenses(rows, "2026-09")).toEqual([]);
   });
 });
 

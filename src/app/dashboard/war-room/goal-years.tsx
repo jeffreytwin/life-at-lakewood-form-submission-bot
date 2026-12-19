@@ -15,8 +15,9 @@ export const goalYears = (thisYear: number) => [thisYear, thisYear + 1];
  * with `load` the first time it is picked. Switching years keeps what was
  * typed in each, and `dirtyYears` are the ones to save.
  */
-export function useYearDrafts<T>(thisYear: number, initial: T, load: (year: number) => Promise<T>) {
-  const [year, setYear] = useState(thisYear);
+export function useYearDrafts<T>(thisYear: number, initial: T, load: (year: number) => Promise<T>, openOn = thisYear) {
+  // `openOn`: the year the window opens on, when it is opened from another year's view.
+  const [year, setYear] = useState(openOn);
   const [drafts, setDrafts] = useState<Record<number, T>>({ [thisYear]: initial });
   const [dirtyYears, setDirtyYears] = useState<number[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -75,14 +76,17 @@ export function YearTabs({
   year,
   onYear,
   disabled,
+  inHead,
 }: {
   years: number[];
   year: number;
   onYear: (year: number) => void;
   disabled?: boolean;
+  /** Set in a card's heading, where the tabs sit beside the title */
+  inHead?: boolean;
 }) {
   return (
-    <div className="wr-year-tabs" role="tablist" aria-label="Year">
+    <div className={`wr-year-tabs${inHead ? " wr-year-tabs-head" : ""}`} role="tablist" aria-label="Year">
       {years.map((y) => (
         <button
           key={y}

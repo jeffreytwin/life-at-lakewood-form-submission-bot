@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentPerformanceBand, ExpensesBand, MoneyChart } from "@/app/dashboard/war-room/bands";
-import { GoalsCard } from "@/app/dashboard/war-room/cards";
+import { AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail } from "@/app/dashboard/war-room/bands";
+import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
+import { GoalsCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import type { GoalProgress } from "@/lib/war-room/metrics";
 
 describe("the bands, rendered", () => {
@@ -184,5 +185,126 @@ describe("the bands, rendered", () => {
     expect(past).toContain("130%");
     expect(stretch).toContain("Stretch goal met");
     expect(unmeasured).not.toContain("wr-goal-met");
+  });
+
+  it("has a tab for next year on Big Goals, and opens on the year in progress", () => {
+    const html = renderToStaticMarkup(
+      createElement(GoalsCard, { year: 2026, goals: [], targets: [], sample: false, loading: false, error: null, onSaved: () => {} }),
+    );
+    expect(html).toContain("Big Goals (2026)");
+    const tabs = [...html.matchAll(/<button type="button" role="tab" aria-selected="(true|false)"[^>]*>(\d{4})</g)].map((m) => `${m[2]}:${m[1]}`);
+    expect(tabs).toEqual(["2026:true", "2027:false"]);
+    expect(html).toContain("No goals set for 2026.");
+  });
+
+  it("shows next year's goals beside this year's, with nothing measured yet", () => {
+    const html = renderToStaticMarkup(
+      createElement(UpcomingGoals, {
+        year: 2027,
+        thisYear: 2026,
+        targets: [
+          { metric: "transactions", target: 200, stretchTarget: null },
+          { metric: "pre_split", target: 2800000, stretchTarget: null },
+          { metric: "post_split", target: 1402000, stretchTarget: null },
+          { metric: "profit", target: 700000, stretchTarget: 1200000 },
+        ],
+        current: [
+          { metric: "transactions", target: 175, stretchTarget: null },
+          { metric: "pre_split", target: 2800000, stretchTarget: null },
+          { metric: "post_split", target: 1400000, stretchTarget: null },
+        ],
+      }),
+    );
+    const [contracts, preSplit, postSplit, profit] = html.split("<li ").slice(1);
+    expect(contracts).toContain("<strong>200</strong>");
+    expect(contracts).toContain("Up 14% on 2026&#x27;s goal of 175");
+    expect(preSplit).toContain("The same as 2026&#x27;s goal of $2.80M");
+    // A change too small to round to a percent is not called none.
+    expect(postSplit).toContain("Up under 1% on 2026&#x27;s goal of $1.40M");
+    expect(profit).toContain("2027 goal · stretch $1.20M");
+    expect(profit).toContain("No 2026 goal to hold it against");
+    // Nothing has been booked in it: no filled bar, no pace, no percent.
+    expect(html).not.toContain("wr-bar-fill");
+    for (const word of ["Ahead", "On pace", "Behind", "on track", "wr-bar-pace"]) expect(html).not.toContain(word);
+    expect(html).not.toContain("wr-goal-met");
+    expect(html.split("Starts Jan 1").length - 1).toBe(4);
+  });
+
+  it("lays the art's lights over the picture, each at its own spot, out of a screen reader's way", () => {
+    const html = renderToStaticMarkup(createElement(BannerFx));
+    expect(html).toContain('<div class="wr-banner-fx" aria-hidden="true">');
+    expect(html.split("wr-fx-pin").length - 1).toBe(3);
+    expect(html.split("wr-fx-light").length - 1).toBe(5);
+    // Steam off both coffees: three wisps a mug.
+    expect(html.split("wr-fx-steam").length - 1).toBe(2);
+    expect(html.split("<i ").length - 1).toBe(6);
+    // Lakewood Ranch's pin: 1028 of 2000 across, 322 of 813 down.
+    expect(html).toMatch(/left:51\.4%;top:39\.6\d*%/);
+    // Every spot is inside the picture.
+    for (const [, left, top] of html.matchAll(/left:([\d.]+)%;top:([\d.]+)%/g)) {
+      expect(Number(left)).toBeGreaterThan(0);
+      expect(Number(left)).toBeLessThan(100);
+      expect(Number(top)).toBeGreaterThan(0);
+      expect(Number(top)).toBeLessThan(100);
+    }
+  });
+
+  it("makes each month of the chart something to open, by mouse or keyboard", () => {
+    const html = renderToStaticMarkup(
+      createElement(MoneyChart, {
+        months: [{ month: "2026-01", contracts: 1, closings: 0, preSplit: 100, postSplit: 50, adSpend: 20, otherExpenses: 40, profit: -10 } as never],
+        expenses: [],
+      }),
+    );
+    expect(html).toContain("click it for what is behind them");
+    expect(html).toMatch(/class="wr-chart-month"[^>]*role="button"[^>]*tabindex="0"/);
+    expect(html).toContain("Open for its contracts and expenses");
+    // The table under the chart opens a month too.
+    expect(html).toMatch(/<button type="button" class="wr-line-open"[^>]*>Jan 2026<\/button>/);
+    // Nothing is open until a month is picked.
+    expect(html).not.toContain("wr-month");
+  });
+
+  it("opens a month into its numbers, its contracts and its spending by category", () => {
+    const month = { month: "2026-11", contracts: 3, closings: 2, preSplit: 61500, postSplit: 27400, adSpend: 18000, otherExpenses: 21350.5, profit: -11950.5, realizedIncome: 31000, projectedExpenses: 4000 };
+    const html = renderToStaticMarkup(
+      createElement(MonthDetail, {
+        month: month as never,
+        expenses: [
+          { month: "2026-11", category: "payroll", amount: 14200, estimated: false },
+          { month: "2026-11", category: "marketing", amount: 18000, estimated: true },
+          { month: "2026-11", category: "software", amount: 4150.5, estimated: false },
+          { month: "2026-11", category: "travel", amount: 3000, estimated: false },
+          // Another month's spending is no part of this one.
+          { month: "2026-10", category: "gifts", amount: 999, estimated: false },
+        ],
+        onClose: () => {},
+      }),
+    );
+    expect(html).toContain("<h3>Nov 2026</h3>");
+    // Booked less spent: a loss, said in words and in red.
+    expect(html).toContain("<span>Booked loss</span>");
+    expect(html).toMatch(/<b class="wr-bad">−\$12K<\/b>/);
+    expect(html).toContain("<span>Income received</span>");
+    // The contracts are read when the window opens.
+    expect(html).toContain("contracts booked in the month");
+    expect(html).toContain("Loading…");
+    // Spending by category, biggest first, each something to open, adding up to the month.
+    const categories = [...html.matchAll(/class="wr-line-open"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(categories).toEqual(["Marketing (ad spend)", "Payroll", "Software", "Travel"]);
+    expect(html).not.toContain("Gifts");
+    expect(html).toContain("$39,350.50");
+    expect(html).toContain("4 categories");
+    expect(html).toContain("est.");
+    expect(html).toContain("$4K of this is an estimate");
+
+    // Before the spending has been read, and with none entered.
+    const waiting = renderToStaticMarkup(createElement(MonthDetail, { month: month as never, expenses: null, onClose: () => {} }));
+    expect(waiting.split("Loading…").length - 1).toBe(2);
+    const none = renderToStaticMarkup(
+      createElement(MonthDetail, { month: { ...month, realizedIncome: undefined, projectedExpenses: 0 } as never, expenses: [], onClose: () => {} }),
+    );
+    expect(none).toContain("No expenses entered for Nov 2026 yet.");
+    expect(none).not.toContain("Income received");
   });
 });

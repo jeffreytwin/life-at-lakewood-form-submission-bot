@@ -21,6 +21,7 @@ import {
   CLOSE_RATE_WELL_BELOW,
   closeRateStanding,
   goalSettingNames,
+  monthExpenses,
   type AgentGoal,
   type AgentGoalKind,
   type AgentRow,
@@ -29,6 +30,7 @@ import {
   sumSites,
   type ExpenseMonth,
   type FeedFreshness,
+  type MonthContract,
   type PersonMonth,
   type SiteMonth,
   type SiteTotals,
@@ -169,8 +171,18 @@ function ResultCell({ amount }: { amount: number }) {
   );
 }
 
-export function MoneyChart({ months }: { months: MonthMetrics[] }) {
+export function MoneyChart({
+  months,
+  expenses,
+}: {
+  months: MonthMetrics[];
+  /** Spending by month and category, for the window a month opens; null while it is still being read */
+  expenses?: ExpenseMonth[] | null;
+}) {
   const [hover, setHover] = useState<string | null>(null);
+  // The month opened up: its contracts and its expenses (Jeff, 2026-12-19).
+  const [opened, setOpened] = useState<string | null>(null);
+  const openedMonth = opened ? months.find((m) => m.month === opened) : undefined;
   const hasReceived = months.some((m) => m.realizedIncome !== undefined);
   const data = months.map((m) => {
     const spent = m.adSpend + m.otherExpenses;
@@ -208,7 +220,7 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
             </span>
           )}
         </div>
-        <div>Point at a month for its numbers</div>
+        <div>Point at a month for its numbers, click it for what is behind them</div>
       </div>
       <div className="wr-chart-plot" style={{ height }}>
         {ticks.map((t) => (
@@ -225,8 +237,15 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
               onMouseLeave={() => setHover((h) => (h === d.month ? null : h))}
               onFocus={() => setHover(d.month)}
               onBlur={() => setHover((h) => (h === d.month ? null : h))}
+              onClick={() => setOpened(d.month)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                setOpened(d.month);
+              }}
+              role="button"
               tabIndex={0}
-              aria-label={`${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, received ${money(d.received)}` : ""}, spent ${money(d.spent)}`}
+              aria-label={`${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, received ${money(d.received)}` : ""}, spent ${money(d.spent)}. Open for its contracts and expenses`}
             >
               <div className="wr-chart-bars">
                 {series.map((s) => {
@@ -304,7 +323,11 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
             <tbody>
               {data.map((d) => (
                 <tr key={d.month}>
-                  <td>{monthLabel(d.month)}</td>
+                  <td>
+                    <button type="button" className="wr-line-open" title="See its contracts and expenses" onClick={() => setOpened(d.month)}>
+                      {monthLabel(d.month)}
+                    </button>
+                  </td>
                   <td style={NUM}>{money(d.booked)}</td>
                   {hasReceived && <td style={NUM}>{money(d.received)}</td>}
                   <td style={NUM}>{money(d.spent)}</td>
@@ -317,6 +340,231 @@ export function MoneyChart({ months }: { months: MonthMetrics[] }) {
           </table>
         </div>
       </details>
+      {openedMonth && <MonthDetail month={openedMonth} expenses={expenses ?? null} onClose={() => setOpened(null)} />}
+    </div>
+  );
+}
+
+/**
+ * A month of the chart, opened up (Jeff, 2026-12-19): the contracts behind
+ * what was booked, each with whose it is and what it is worth, and the
+ * month's spending by category. A category opens the QuickBooks entries
+ * behind it, as on Where The Money Goes. The contracts are read when the
+ * window opens; the spending is what the page already holds.
+ */
+export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetrics; expenses: ExpenseMonth[] | null; onClose: () => void }) {
+  const [contracts, setContracts] = useState<MonthContract[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [line, setLine] = useState<OpenLine | null>(null);
+  type ContractKey = "client" | "agent" | "site" | "stage" | "dealSize" | "preSplit" | "postSplit";
+  const [sort, onSort] = useSort<ContractKey>();
+  const label = monthLabel(m.month);
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/internal/war-room/contracts?month=${m.month}`)
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+        if (live) setContracts(Array.isArray(data.contracts) ? data.contracts : []);
+      })
+      .catch((e) => live && setFailed(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [m.month]);
+
+  // Escape closes this window, unless a category's entries are open over it: then it closes those.
+  const lineOpen = line !== null;
+  useEffect(() => {
+    if (lineOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, lineOpen]);
+
+  const listed = inOrder(contracts ?? [], sort, (c, key) => c[key]);
+  const sum = (key: "preSplit" | "postSplit") => (contracts ?? []).reduce((s, c) => s + c[key], 0);
+  const spending = expenses ? monthExpenses(expenses, m.month) : null;
+  const spent = (spending ?? []).reduce((s, t) => s + t.amount, 0);
+  const shownSpent = m.adSpend + m.otherExpenses;
+  const result = m.postSplit - shownSpent;
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal wr-month" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${label}: contracts and expenses`}>
+        <div className="wr-entries-head">
+          <h3>{label}</h3>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <div className="wr-month-tiles">
+          <div>
+            <span>Booked (post-split)</span>
+            <b>{money(m.postSplit)}</b>
+          </div>
+          {m.realizedIncome !== undefined && (
+            <div>
+              <span>Income received</span>
+              <b>{money(m.realizedIncome)}</b>
+            </div>
+          )}
+          <div>
+            <span>Spent</span>
+            <b>{money(shownSpent)}</b>
+          </div>
+          <div>
+            <span>Booked {result < 0 ? "loss" : "profit"}</span>
+            <b className={result > 0 ? "wr-good" : result < 0 ? "wr-bad" : undefined}>
+              {result > 0 ? "+" : ""}
+              {money(result)}
+            </b>
+          </div>
+        </div>
+
+        <h4 className="wr-month-part">
+          Revenue
+          <span>
+            {contracts === null
+              ? "contracts booked in the month"
+              : `${count(contracts.length)} ${contracts.length === 1 ? "contract" : "contracts"} booked in the month`}
+          </span>
+        </h4>
+        {failed ? (
+          <div className="wr-error">Couldn&apos;t load the contracts: {failed}</div>
+        ) : contracts === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : contracts.length === 0 ? (
+          <div className="wr-empty">No contracts booked in {label}.</div>
+        ) : (
+          <div className="table-wrapper wr-month-table">
+            <table>
+              <thead>
+                <tr>
+                  <SortTh k="client" sort={sort} onSort={onSort} first="asc" text>
+                    Client
+                  </SortTh>
+                  <SortTh k="agent" sort={sort} onSort={onSort} first="asc" text>
+                    Agent
+                  </SortTh>
+                  <SortTh k="site" sort={sort} onSort={onSort} first="asc" text title="The site the client came from">
+                    Site
+                  </SortTh>
+                  <SortTh k="stage" sort={sort} onSort={onSort} first="asc" text>
+                    Stage
+                  </SortTh>
+                  <SortTh k="dealSize" sort={sort} onSort={onSort} title="The home's price: Offering Amount in Salesforce">
+                    Deal Size
+                  </SortTh>
+                  <SortTh k="preSplit" sort={sort} onSort={onSort} title="Gross commission before the agent's split">
+                    Pre-Split
+                  </SortTh>
+                  <SortTh k="postSplit" sort={sort} onSort={onSort} title="The business's share: what the chart's Booked bar adds up">
+                    Post-Split
+                  </SortTh>
+                </tr>
+              </thead>
+              <tbody>
+                {listed.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      {c.client || <span className="text-muted">No name</span>}
+                      {c.opportunity && c.opportunity !== c.client && <div className="wr-month-sub">{c.opportunity}</div>}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>{c.agent || <span className="text-muted">Not set</span>}</td>
+                    <td>{c.site || "—"}</td>
+                    <td>{c.stage || "—"}</td>
+                    <td style={NUM}>{c.dealSize === null ? "—" : money(c.dealSize)}</td>
+                    <td style={NUM}>{exact(c.preSplit)}</td>
+                    <td style={NUM}>{exact(c.postSplit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={5}>
+                    {count(contracts.length)} {contracts.length === 1 ? "contract" : "contracts"}
+                  </td>
+                  <td style={NUM}>{exact(sum("preSplit"))}</td>
+                  <td style={NUM}>{exact(sum("postSplit"))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        <p className="wr-status-foot">
+          A contract counts in the month it was signed, closed or not.
+          {m.realizedIncome !== undefined &&
+            ` Income received (${money(m.realizedIncome)}) is what QuickBooks records coming in during ${label}, from whichever contracts closed: it isn't split by contract.`}
+        </p>
+
+        <h4 className="wr-month-part">
+          Expenses
+          <span>by category; open one for the entries behind it</span>
+        </h4>
+        {spending === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : spending.length === 0 ? (
+          <div className="wr-empty">No expenses entered for {label} yet.</div>
+        ) : (
+          <div className="table-wrapper wr-month-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th style={NUM}>Spent</th>
+                  <th style={NUM}>Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                {spending.map((t) => (
+                  <tr key={t.category}>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <button
+                        type="button"
+                        className="wr-line-open"
+                        title="See the entries behind this line"
+                        onClick={() => setLine({ line: t.category, label: EXPENSE_LABELS[t.category], shown: t.amount, estimated: t.estimated })}
+                      >
+                        {EXPENSE_LABELS[t.category]}
+                      </button>
+                      {t.estimated && (
+                        <span className="wr-est" title="Part of this is an estimate while QuickBooks is behind">
+                          est.
+                        </span>
+                      )}
+                    </td>
+                    <td style={NUM}>{exact(t.amount)}</td>
+                    <td style={NUM}>{spent > 0 ? `${Math.round((t.amount / spent) * 100)}%` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>
+                    {count(spending.length)} {spending.length === 1 ? "category" : "categories"}
+                  </td>
+                  <td style={NUM}>{exact(spent)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        {(m.projectedExpenses ?? 0) > 0 && (
+          <p className="wr-status-foot">
+            {money(m.projectedExpenses ?? 0)} of this is an estimate, where QuickBooks looks behind for the month. Only QuickBooks&apos; own
+            entries are listed behind a category.
+          </p>
+        )}
+      </div>
+      {line && (
+        // Over this window; a click in it is not a click outside this one.
+        <div onClick={(e) => e.stopPropagation()}>
+          <LineEntries open={line} months={[m.month]} periodLabel={label} onClose={() => setLine(null)} />
+        </div>
+      )}
     </div>
   );
 }

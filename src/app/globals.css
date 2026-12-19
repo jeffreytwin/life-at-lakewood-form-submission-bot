@@ -1471,6 +1471,162 @@ table tbody tr.fp-fold > td > div {
   height: auto;
 }
 
+/*
+ * A little life in the art (Jeff, 2026-12-19; banner-fx.tsx): light laid
+ * over the picture at spots in it. Sizes are in the banner's own width
+ * (cqw), so they keep to the picture at any size.
+ */
+.wr-banner-fx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Centred on its spot */
+.wr-fx {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+/* A map pin: its core brightens and a ring pings outward */
+.wr-fx-pin { width: 1.1cqw; height: 1.1cqw; }
+
+.wr-fx-pin::before,
+.wr-fx-pin::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  animation-duration: 2.8s;
+  animation-iteration-count: infinite;
+  /* Each pin's own delay (banner-fx.tsx), so they ping one after another */
+  animation-delay: inherit;
+}
+
+.wr-fx-pin::before {
+  background: radial-gradient(circle, #f2ffff 0 22%, rgba(94, 240, 255, 0.85) 38%, transparent 62%);
+  mix-blend-mode: screen;
+  animation-name: wrPinGlow;
+  animation-timing-function: ease-in-out;
+}
+
+.wr-fx-pin::after {
+  border: 0.11cqw solid rgba(140, 250, 255, 0.95);
+  animation-name: wrPinPing;
+  animation-timing-function: ease-out;
+}
+
+@keyframes wrPinGlow {
+  0%, 100% { opacity: 0.1; }
+  35% { opacity: 0.95; }
+}
+
+@keyframes wrPinPing {
+  0% { transform: scale(0.9); opacity: 0.9; }
+  70%, 100% { transform: scale(3.6); opacity: 0; }
+}
+
+/* The lamp: a warm glow that wavers, as a bulb does */
+.wr-fx-lamp {
+  width: 26cqw;
+  height: 5.5cqw;
+  background: radial-gradient(ellipse at center, rgba(255, 246, 200, 0.8), rgba(255, 214, 110, 0.38) 38%, transparent 70%);
+  mix-blend-mode: screen;
+  animation: wrLampFlicker 7s linear infinite;
+}
+
+@keyframes wrLampFlicker {
+  0%, 100% { opacity: 0.25; }
+  9% { opacity: 0.5; }
+  11% { opacity: 0.18; }
+  13% { opacity: 0.45; }
+  38% { opacity: 0.3; }
+  55% { opacity: 0.55; }
+  57% { opacity: 0.32; }
+  80% { opacity: 0.5; }
+}
+
+/* The map on the table: its glow breathes */
+.wr-fx-table {
+  width: 38cqw;
+  height: 7.5cqw;
+  background: radial-gradient(ellipse at center, rgba(94, 240, 255, 0.4), rgba(45, 212, 191, 0.16) 45%, transparent 70%);
+  mix-blend-mode: screen;
+  animation: wrTableGlow 4.6s ease-in-out infinite;
+}
+
+@keyframes wrTableGlow {
+  0%, 100% { opacity: 0.1; }
+  50% { opacity: 0.75; }
+}
+
+/* An indicator light: a short red blink */
+.wr-fx-light {
+  width: 1cqw;
+  height: 1cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 190, 190, 0.95) 0 14%, rgba(255, 60, 60, 0.75) 32%, transparent 66%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: wrLightBlink 2.75s ease-in-out infinite;
+}
+
+@keyframes wrLightBlink {
+  0%, 22%, 100% { opacity: 0; }
+  8% { opacity: 1; }
+}
+
+/* Steam off a coffee: soft wisps that rise from the mug, drift and thin out */
+.wr-fx-steam { width: 0; height: 0; }
+
+.wr-fx-steam i {
+  position: absolute;
+  bottom: 0;
+  width: 0.7cqw;
+  height: 2.1cqw;
+  margin-left: -0.35cqw;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 62%, #fff 0 18%, rgba(240, 248, 255, 0.7) 45%, transparent 72%);
+  /* The faint dark edge lets a wisp be seen where it rises in front of something white. */
+  filter: blur(0.07cqw) drop-shadow(0 0 0.14cqw rgba(40, 60, 90, 0.75));
+  transform-origin: 50% 100%;
+  opacity: 0;
+  animation: wrSteam 4.2s ease-out infinite;
+}
+
+@keyframes wrSteam {
+  /* Out of the mug, curling one way and then the other as it thins */
+  0% { opacity: 0; transform: translate(0, 0) scale(0.5, 0.35); }
+  15% { opacity: 0.9; }
+  35% { opacity: 0.8; transform: translate(calc(var(--sway, 1) * 0.3cqw), -1.1cqw) scale(0.85, 0.9); }
+  70% { opacity: 0.45; transform: translate(calc(var(--sway, 1) * -0.25cqw), -2.4cqw) scale(1.25, 1.15); }
+  100% { opacity: 0; transform: translate(calc(var(--sway, 1) * 0.15cqw), -3.6cqw) scale(1.7, 1.35); }
+}
+
+/* The wall screen: a line of light runs down it, then rests */
+.wr-fx-scan {
+  position: absolute;
+  overflow: hidden;
+}
+
+.wr-fx-scan::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 16%;
+  background: linear-gradient(180deg, transparent, rgba(170, 255, 255, 0.16) 55%, rgba(220, 255, 255, 0.3) 62%, transparent);
+  mix-blend-mode: screen;
+  animation: wrScreenScan 6.5s linear infinite;
+}
+
+@keyframes wrScreenScan {
+  0% { transform: translateY(-110%); }
+  55%, 100% { transform: translateY(640%); }
+}
+
 .wr-title h2 {
   font-family: var(--wr-mono);
   font-size: 34px;
@@ -1754,6 +1910,12 @@ table tbody tr.fp-fold > td > div {
 }
 
 .wr-pace-behind .wr-goal-pct { color: var(--warning); }
+
+/* A goal for a year that hasn't begun: nothing to measure yet, so nothing is coloured. */
+.wr-goal-upcoming .wr-goal-icon { color: var(--text-muted); }
+.wr-goal-upcoming .wr-goal-nums strong { font-size: 18px; }
+.wr-goal-upcoming .wr-pace-text { color: var(--text); }
+.wr-goal-upcoming .wr-goal-pct { color: var(--text-muted); font-weight: 600; white-space: nowrap; }
 
 /*
  * A goal reached or passed (Jeff, 2026-12-19): the bar is white light with
@@ -2124,6 +2286,10 @@ table tbody tr.fp-fold > td > div {
   border-radius: var(--radius);
 }
 
+/* In a card's heading, beside its title */
+.wr-year-tabs-head { margin: 0; }
+.wr-year-tabs-head .wr-year-tab { padding: 3px 12px; font-size: 12px; }
+
 .wr-year-tab {
   padding: 5px 18px;
   background: none;
@@ -2387,6 +2553,46 @@ table tbody tr.fp-fold > td > div {
 .wr-line-open:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; border-radius: 2px; }
 
 .modal.wr-entries { max-width: 980px; display: flex; flex-direction: column; overflow: hidden; }
+
+/* A month of the chart, opened up: its contracts and its spending (bands.tsx, MonthDetail). */
+.wr-chart-month { cursor: pointer; }
+.modal.wr-month { max-width: 1040px; max-height: 88vh; }
+
+.wr-month-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.wr-month-tiles > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.wr-month-tiles span { font-size: 11px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-muted); }
+.wr-month-tiles b { font-size: 18px; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.wr-month-tiles b.wr-good { color: var(--success); }
+.wr-month-tiles b.wr-bad { color: var(--danger); }
+
+.wr-month-part {
+  margin: 20px 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-heading);
+}
+
+.wr-month-part span { margin-left: 10px; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+.wr-month-table td { font-size: 13px; padding: 8px 12px; }
+.wr-month-table tfoot td { border-top: 1px solid var(--border); font-weight: 700; color: var(--text-heading); }
+.wr-month-sub { font-size: 12px; color: var(--text-muted); }
 .wr-entries-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
 .wr-entries-head h3 { margin-bottom: 0; }
 .wr-entries-head h3 span { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
@@ -2475,4 +2681,6 @@ table tbody tr.fp-fold > td > div {
   .wr-goal-met .wr-bar::before { animation: none; opacity: 0.9; }
   .wr-goal-met .wr-bar::after { display: none; }
   .wr-fireworks { display: none; }
+  /* The art stands still. */
+  .wr-banner-fx { display: none; }
 }
