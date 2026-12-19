@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentPerformanceBand, ExpensesBand, MoneyChart } from "@/app/dashboard/war-room/bands";
+import { GoalsCard } from "@/app/dashboard/war-room/cards";
+import type { GoalProgress } from "@/lib/war-room/metrics";
 
 describe("the bands, rendered", () => {
   it("shows each line as something to open, the set-aside section, and profit or loss by month", () => {
@@ -112,9 +114,62 @@ describe("the bands, rendered", () => {
     const benBefore = before.slice(before.indexOf(">Ben Ortiz<"), before.indexOf("</tr>", before.indexOf(">Ben Ortiz<")));
     expect(benBefore).toContain("$40K");
     expect(benBefore).not.toContain("wr-agent-pace");
+    // A goal reached or passed says so, lit up, in place of the pace word (Jeff, 2026-12-19).
+    const met = band([person("Ada Park", 1200000, 18000, 2), person("Ada Park", 1200000, 18000, 2), person("Ben Ortiz", 900000, 15000, 2)]);
+    const adaMet = met.slice(met.indexOf(">Ada Park<"), met.indexOf("</tr>", met.indexOf(">Ada Park<")));
+    expect(adaMet).toContain("4 / 4");
+    expect(adaMet).toContain('wr-agent-pace-met">Goal met<');
+    expect(adaMet).not.toContain("Ahead");
+    expect(met.slice(met.indexOf(">Ben Ortiz<"), met.indexOf("</tr>", met.indexOf(">Ben Ortiz<")))).not.toContain("Goal met");
     // Once the overall close rates have come through, they show and the note goes.
     const after = band([person("Ada Park", 1200000, 18000, 2)], [agent("Ada Park", { closeRateAllTime: 0.0362 })]);
     expect(after).toContain("3.6%");
     expect(after).not.toContain("Overall close rate arrives");
+  });
+
+  it("lights a Big Goal's bar up once the goal is reached, and not before", () => {
+    const goal = (over: Partial<GoalProgress>): GoalProgress => ({
+      metric: "transactions",
+      label: "Booked Contracts",
+      target: 100,
+      stretchTarget: null,
+      actual: 50,
+      progress: 0.5,
+      expected: 0.5,
+      pace: "on_pace",
+      projected: 100,
+      ...over,
+    });
+    const card = (goals: GoalProgress[]) =>
+      renderToStaticMarkup(
+        createElement(GoalsCard, { year: 2026, goals, targets: [], sample: false, loading: false, error: null, onSaved: () => {} }),
+      );
+    const rows = (html: string) => html.split("<li ").slice(1);
+
+    const [short, exact, past, stretch, unmeasured] = rows(
+      card([
+        goal({ actual: 99, progress: 0.99, pace: "ahead" }),
+        goal({ metric: "pre_split", label: "Pre-Split Revenue", actual: 100, progress: 1, pace: "ahead" }),
+        goal({ metric: "post_split", label: "Post-Split Revenue", actual: 130, progress: 1.3, pace: "ahead", stretchTarget: 150 }),
+        goal({ metric: "profit", label: "Booked Profit", actual: 160, progress: 1.6, pace: "ahead", stretchTarget: 150, countedThrough: "2026-11" }),
+        // No expenses entered: the profit goal can't be measured, so it can't be met.
+        goal({ metric: "profit", label: "Booked Profit", actual: 0, progress: 0, countedThrough: null }),
+      ]),
+    );
+    expect(short).not.toContain("wr-goal-met");
+    expect(short).toContain("Ahead of pace");
+    expect(short).toContain("wr-bar-pace");
+    for (const row of [exact, past, stretch]) {
+      expect(row).toContain("wr-goal-met");
+      // The bar is full, never past its track, and the pace mark is gone.
+      expect(row).toContain('style="width:100%"');
+      expect(row).not.toContain("wr-bar-pace");
+      expect(row).not.toContain("Ahead of pace");
+    }
+    expect(exact).toContain("Goal met");
+    expect(past).toContain("Goal met");
+    expect(past).toContain("130%");
+    expect(stretch).toContain("Stretch goal met");
+    expect(unmeasured).not.toContain("wr-goal-met");
   });
 });
