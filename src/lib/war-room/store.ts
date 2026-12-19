@@ -8,7 +8,7 @@
 
 import { supabase } from "@/lib/supabase/client";
 import type { ExpenseItem } from "./expense-items";
-import type { AgentGoal, SetAsideMonth } from "./bands";
+import type { AgentGoal, MonthContract, SetAsideMonth } from "./bands";
 import {
   EXPENSE_CATEGORIES,
   GOAL_METRICS,
@@ -318,6 +318,31 @@ const toFigures = (r: ContractRow): BookedFigures => ({
   offeringAmount: amount(r.offering_amount),
   agentCommission: amount(r.agent_commission),
 });
+
+/** The contracts booked in one month ("2026-11"), biggest share to the business first: what is behind a month of the chart. */
+export async function listMonthContracts(month: string): Promise<MonthContract[]> {
+  const { data, error } = await supabase
+    .from("wr_contracts")
+    .select(
+      "salesforce_opportunity_id, opportunity_name, account_name, owner_name, lead_source, stage, closing_date, offering_amount, revenue, owner_commission",
+    )
+    .eq("contract_month", month)
+    .order("owner_commission", { ascending: false })
+    .range(0, MAX_ROWS - 1);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({
+    id: r.salesforce_opportunity_id,
+    client: r.account_name,
+    opportunity: r.opportunity_name,
+    agent: r.owner_name,
+    site: r.lead_source,
+    stage: r.stage,
+    closingDate: r.closing_date,
+    dealSize: amount(r.offering_amount),
+    preSplit: Number(r.revenue) || 0,
+    postSplit: Number(r.owner_commission) || 0,
+  }));
+}
 
 const CONTRACT_COLUMNS =
   "salesforce_opportunity_id, contract_month, closing_date, stage, lead_source, owner_name, revenue, owner_commission, offering_amount, agent_commission";

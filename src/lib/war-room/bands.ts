@@ -526,6 +526,37 @@ export function sumExpenses(rows: ExpenseMonth[], months: string[], previous: st
 }
 
 // ============================================================
+// ONE MONTH, OPENED UP
+// ============================================================
+
+/** A contract booked in a month, for the window a month of the chart opens (Jeff, 2026-12-19). */
+export interface MonthContract {
+  id: string;
+  /** The client: the account's name in Salesforce */
+  client: string | null;
+  /** The opportunity's own name in Salesforce */
+  opportunity: string | null;
+  /** The salesperson */
+  agent: string | null;
+  /** The site the client came from, or a source that isn't a site */
+  site: string | null;
+  stage: string | null;
+  /** "2026-05-20"; null until it has closed */
+  closingDate: string | null;
+  /** The home's price; null when Salesforce has none */
+  dealSize: number | null;
+  /** Gross commission before the agent's split */
+  preSplit: number;
+  /** The business's share, which is what the chart's Booked bar adds up */
+  postSplit: number;
+}
+
+/** A month's spending by category, biggest first, as the chart's Spent bar adds it up. */
+export function monthExpenses(rows: ExpenseMonth[], month: string): ExpenseTotal[] {
+  return sumExpenses(rows, [month], []);
+}
+
+// ============================================================
 // SET ASIDE: NOT A COST OF RUNNING THE BUSINESS
 // ============================================================
 

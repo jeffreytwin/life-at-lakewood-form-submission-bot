@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentPerformanceBand, ExpensesBand, MoneyChart } from "@/app/dashboard/war-room/bands";
+import { AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
 import { GoalsCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import type { GoalProgress } from "@/lib/war-room/metrics";
@@ -244,5 +244,64 @@ describe("the bands, rendered", () => {
       expect(Number(top)).toBeGreaterThan(0);
       expect(Number(top)).toBeLessThan(100);
     }
+  });
+
+  it("makes each month of the chart something to open, by mouse or keyboard", () => {
+    const html = renderToStaticMarkup(
+      createElement(MoneyChart, {
+        months: [{ month: "2026-01", contracts: 1, closings: 0, preSplit: 100, postSplit: 50, adSpend: 20, otherExpenses: 40, profit: -10 } as never],
+        expenses: [],
+      }),
+    );
+    expect(html).toContain("click it for what is behind them");
+    expect(html).toMatch(/class="wr-chart-month"[^>]*role="button"[^>]*tabindex="0"/);
+    expect(html).toContain("Open for its contracts and expenses");
+    // The table under the chart opens a month too.
+    expect(html).toMatch(/<button type="button" class="wr-line-open"[^>]*>Jan 2026<\/button>/);
+    // Nothing is open until a month is picked.
+    expect(html).not.toContain("wr-month");
+  });
+
+  it("opens a month into its numbers, its contracts and its spending by category", () => {
+    const month = { month: "2026-11", contracts: 3, closings: 2, preSplit: 61500, postSplit: 27400, adSpend: 18000, otherExpenses: 21350.5, profit: -11950.5, realizedIncome: 31000, projectedExpenses: 4000 };
+    const html = renderToStaticMarkup(
+      createElement(MonthDetail, {
+        month: month as never,
+        expenses: [
+          { month: "2026-11", category: "payroll", amount: 14200, estimated: false },
+          { month: "2026-11", category: "marketing", amount: 18000, estimated: true },
+          { month: "2026-11", category: "software", amount: 4150.5, estimated: false },
+          { month: "2026-11", category: "travel", amount: 3000, estimated: false },
+          // Another month's spending is no part of this one.
+          { month: "2026-10", category: "gifts", amount: 999, estimated: false },
+        ],
+        onClose: () => {},
+      }),
+    );
+    expect(html).toContain("<h3>Nov 2026</h3>");
+    // Booked less spent: a loss, said in words and in red.
+    expect(html).toContain("<span>Booked loss</span>");
+    expect(html).toMatch(/<b class="wr-bad">−\$12K<\/b>/);
+    expect(html).toContain("<span>Income received</span>");
+    // The contracts are read when the window opens.
+    expect(html).toContain("contracts booked in the month");
+    expect(html).toContain("Loading…");
+    // Spending by category, biggest first, each something to open, adding up to the month.
+    const categories = [...html.matchAll(/class="wr-line-open"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(categories).toEqual(["Marketing (ad spend)", "Payroll", "Software", "Travel"]);
+    expect(html).not.toContain("Gifts");
+    expect(html).toContain("$39,350.50");
+    expect(html).toContain("4 categories");
+    expect(html).toContain("est.");
+    expect(html).toContain("$4K of this is an estimate");
+
+    // Before the spending has been read, and with none entered.
+    const waiting = renderToStaticMarkup(createElement(MonthDetail, { month: month as never, expenses: null, onClose: () => {} }));
+    expect(waiting.split("Loading…").length - 1).toBe(2);
+    const none = renderToStaticMarkup(
+      createElement(MonthDetail, { month: { ...month, realizedIncome: undefined, projectedExpenses: 0 } as never, expenses: [], onClose: () => {} }),
+    );
+    expect(none).toContain("No expenses entered for Nov 2026 yet.");
+    expect(none).not.toContain("Income received");
   });
 });

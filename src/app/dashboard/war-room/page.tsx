@@ -298,7 +298,7 @@ export default function WarRoomPage() {
             loadSummary();
             loadBands();
           }}
-          chart={summary && !summary.sample ? <MoneyChart months={summary.months} /> : null}
+          chart={summary && !summary.sample ? <MoneyChart months={summary.months} expenses={bands?.expenseMonths ?? null} /> : null}
         />
         {/* The bands below are real numbers only: nothing to show beside sample figures. */}
         {summary && !summary.sample && (
