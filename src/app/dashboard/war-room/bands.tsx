@@ -17,6 +17,9 @@ import {
   SET_ASIDE_LABELS,
   AGENT_GOAL_KINDS,
   agentPerformance,
+  CLOSE_RATE_MARK,
+  CLOSE_RATE_WELL_BELOW,
+  closeRateStanding,
   goalSettingNames,
   type AgentGoal,
   type AgentGoalKind,
@@ -441,6 +444,29 @@ export function SitesBand({
 /** "4.1%" from 0.041. */
 const pct = (rate: number | null) => (rate === null ? "—" : `${(rate * 100).toFixed(1)}%`);
 
+/** "4%" from 0.04, for the mark a close rate is held to. */
+const mark = (rate: number) => `${+(rate * 100).toFixed(1)}%`;
+
+/** A close rate, yellow slightly below the mark and red well below it (closeRateStanding, lib/war-room/bands.ts). */
+function CloseRate({ rate }: { rate: number | null }) {
+  const standing = closeRateStanding(rate);
+  return (
+    <td
+      style={NUM}
+      className={standing ? `wr-rate-${standing}` : undefined}
+      title={
+        standing === "near"
+          ? `Slightly below the ${mark(CLOSE_RATE_MARK)} mark`
+          : standing === "low"
+            ? `Well below the ${mark(CLOSE_RATE_MARK)} mark: under ${mark(CLOSE_RATE_WELL_BELOW)}`
+            : undefined
+      }
+    >
+      {pct(rate)}
+    </td>
+  );
+}
+
 const PACE_WORD = { ahead: "Ahead", on_pace: "On pace", behind: "Behind" } as const;
 
 const GOAL_KIND_LABELS: Record<AgentGoalKind, string> = { contracts: "Contracts", commission: "Agent commission" };
@@ -616,8 +642,8 @@ export function AgentPerformanceBand({
                       </span>
                     </td>
                     <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
-                    <td style={NUM}>{pct(p.closeRate12m)}</td>
-                    <td style={NUM}>{pct(p.closeRateAllTime)}</td>
+                    <CloseRate rate={p.closeRate12m} />
+                    <CloseRate rate={p.closeRateAllTime} />
                     <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
                     <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
                     <td style={NUM} title={p.goal ? GOAL_KIND_LABELS[p.goal.kind] : undefined}>
@@ -657,8 +683,9 @@ export function AgentPerformanceBand({
           </div>
           <p className="wr-status-foot">
             Contracts, post-split, commission and deal size follow the period above. Close rates are
-            Salesforce&apos;s, whatever the period. Goal and pace are for {year}: contracts booked, or commission to
-            the agent, so far against the goal.
+            Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
+            {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
+            so far against the goal.
             {noOverallRate && " Overall close rate arrives with its Salesforce report."}
             {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
           </p>
@@ -796,8 +823,9 @@ function EditAgentGoalsModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} agent goals`}>
+    // No closing on a click outside the window (Jeff, 2026-12-19): that threw away what was typed. Cancel and Save close it.
+    <div className="modal-overlay">
+      <div className="modal" role="dialog" aria-modal="true" aria-label={`${year} agent goals`}>
         <h3>{year} Agent Goals</h3>
         <YearTabs
           years={goalYears(thisYear)}

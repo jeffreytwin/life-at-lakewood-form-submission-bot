@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   OTHER_SOURCES,
   agentPerformance,
+  closeRateStanding,
   goalSettingNames,
   agentStandings,
   buildExpenseMonths,
@@ -142,6 +143,28 @@ describe("people", () => {
     const agent = { name: "Ada Park", isActive: true, startDate: null, photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: 0 };
     expect(agentStandings([agent], "2026-12-18")[0]).toMatchObject({ photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: null });
     expect(agentStandings([{ ...agent, closeRateAllTime: 0.036 }], "2026-12-18", true)[0].closeRateAllTime).toBe(0.036);
+  });
+});
+
+describe("a close rate against the 4% mark", () => {
+  it("is unmarked at or over 4%, slightly below from 3%, and well below under that", () => {
+    for (const rate of [0.04, 0.0411, 0.0627, 1]) expect(closeRateStanding(rate)).toBeNull();
+    for (const rate of [0.03, 0.0328, 0.0372, 0.039]) expect(closeRateStanding(rate)).toBe("near");
+    for (const rate of [0.029, 0.0275, 0.02, 0.0089, 0]) expect(closeRateStanding(rate)).toBe("low");
+  });
+
+  it("goes by the rate as it is written, to a tenth of a percent", () => {
+    // Written "4.0%": not marked, though a hair under.
+    expect(closeRateStanding(0.0396)).toBeNull();
+    // Written "3.9%".
+    expect(closeRateStanding(0.0394)).toBe("near");
+    // Written "3.0%" and "2.9%".
+    expect(closeRateStanding(0.0296)).toBe("near");
+    expect(closeRateStanding(0.0294)).toBe("low");
+  });
+
+  it("says nothing of a rate that isn't there", () => {
+    expect(closeRateStanding(null)).toBeNull();
   });
 });
 

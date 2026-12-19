@@ -124,6 +124,13 @@ describe("the bands, rendered", () => {
     // Once the overall close rates have come through, they show and the note goes.
     const after = band([person("Ada Park", 1200000, 18000, 2)], [agent("Ada Park", { closeRateAllTime: 0.0362 })]);
     expect(after).toContain("3.6%");
+    // A close rate slightly under 4% is marked yellow, one well under it red, and 4.1% not at all (Jeff, 2026-12-19).
+    expect(after).toMatch(/<td[^>]*class="wr-rate-near"[^>]*>3\.6%<\/td>/);
+    expect(after).toMatch(/<td style="[^"]*">4\.1%<\/td>/);
+    const low = band([person("Ada Park", 1200000, 18000, 2)], [{ ...agent("Ada Park", { closeRateAllTime: 0.0088 }), closeRate12m: 0.0275 }]);
+    expect(low).toMatch(/<td[^>]*class="wr-rate-low"[^>]*>2\.8%<\/td>/);
+    expect(low).toMatch(/<td[^>]*class="wr-rate-low"[^>]*>0\.9%<\/td>/);
+    expect(low).toContain("yellow slightly below 4%, red under 3%");
     expect(after).not.toContain("Overall close rate arrives");
   });
 
