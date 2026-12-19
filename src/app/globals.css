@@ -2109,6 +2109,10 @@ table tbody tr.fp-fold > td > div {
 .wr-agent-pace-ahead, .wr-agent-pace-on_pace { color: var(--wr-green); }
 .wr-agent-pace-behind { color: var(--warning); }
 
+/* A close rate under the 4% mark: slightly below it, and well below it. */
+.wr-agents td.wr-rate-near { color: var(--warning); font-weight: 600; }
+.wr-agents td.wr-rate-low { color: var(--danger); font-weight: 600; }
+
 /* Which year's goals an Edit Goals window is showing. */
 .wr-year-tabs {
   display: inline-flex;

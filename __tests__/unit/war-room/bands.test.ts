@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   OTHER_SOURCES,
   agentPerformance,
+  closeRateStanding,
+  goalSettingNames,
   agentStandings,
   buildExpenseMonths,
   buildPeopleMonths,
@@ -144,6 +146,28 @@ describe("people", () => {
   });
 });
 
+describe("a close rate against the 4% mark", () => {
+  it("is unmarked at or over 4%, slightly below from 3%, and well below under that", () => {
+    for (const rate of [0.04, 0.0411, 0.0627, 1]) expect(closeRateStanding(rate)).toBeNull();
+    for (const rate of [0.03, 0.0328, 0.0372, 0.039]) expect(closeRateStanding(rate)).toBe("near");
+    for (const rate of [0.029, 0.0275, 0.02, 0.0089, 0]) expect(closeRateStanding(rate)).toBe("low");
+  });
+
+  it("goes by the rate as it is written, to a tenth of a percent", () => {
+    // Written "4.0%": not marked, though a hair under.
+    expect(closeRateStanding(0.0396)).toBeNull();
+    // Written "3.9%".
+    expect(closeRateStanding(0.0394)).toBe("near");
+    // Written "3.0%" and "2.9%".
+    expect(closeRateStanding(0.0296)).toBe("near");
+    expect(closeRateStanding(0.0294)).toBe("low");
+  });
+
+  it("says nothing of a rate that isn't there", () => {
+    expect(closeRateStanding(null)).toBeNull();
+  });
+});
+
 describe("agent performance", () => {
   const roster = [
     { name: "Ada Park", isActive: true, startDate: null, salesforceUserId: "005ADA", closeRate12m: 0.05 },
@@ -179,6 +203,34 @@ describe("agent performance", () => {
     // An agent who booked in the period stays listed after leaving.
     expect(rows(["2026-01"]).map((r) => r.name)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
     expect(rows(["2026-01"])[1].standing).toMatchObject({ inactive: true });
+  });
+
+  it("lists an agent who has left only for what they booked, and an active one even with nothing yet", () => {
+    // Nothing booked by anyone in March: the active agents are all there, Ben (who has left) is not.
+    expect(rows(["2026-03"]).map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
+    // The same in a year nobody has booked in yet.
+    const newYear = agentPerformance({
+      people: [],
+      months: ["2027-01"],
+      yearMonths: ["2027-01"],
+      agents: agentStandings(roster, "2027-01-02"),
+      goals: [],
+      yearShare: 0.01,
+    });
+    expect(newYear.map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
+  });
+
+  it("sets next year's goals for everyone on the table but the agents who have left", () => {
+    // January: Ada and Ben booked; Ben has left since; "Not set" booked in February and isn't on the Agents page.
+    const table = rows(["2026-01", "2026-02"]);
+    expect(table.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    // This year's goals are for everyone on the table, Ben included: he booked in it.
+    expect(goalSettingNames(table, 2026, 2026)).toEqual(["Ada Park", "Not set", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    // Next year's leave him out; someone not known to have left stays.
+    expect(goalSettingNames(table, 2027, 2026)).toEqual(["Ada Park", "Not set", "Cy Lane", "Di Moss"]);
+    // Once 2027 is the year in progress, its list is its table again, and 2028's leaves out whoever has left.
+    expect(goalSettingNames(table, 2027, 2027)).toEqual(["Ada Park", "Not set", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    expect(goalSettingNames(table, 2028, 2027)).not.toContain("Ben Ortiz");
   });
 
   it("leaves the owner off the table, booked or not, and keeps her contracts everywhere else", () => {

@@ -249,6 +249,26 @@ export const personKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g,
 /** How long an agent is a rookie: their first twelve months with the team. */
 export const ROOKIE_MONTHS = 12;
 
+/** The close rate an agent is held to (Jeff, 2026-12-19): under it, the rate is marked. */
+export const CLOSE_RATE_MARK = 0.04;
+/** Under the mark but at or over this is slightly below it; under this is well below it. */
+export const CLOSE_RATE_WELL_BELOW = 0.03;
+
+/**
+ * How a close rate stands against the 4% mark on the Agent Performance
+ * table: "near" for slightly below it (shown yellow), "low" for well below
+ * it (red), null at or over it and for no rate at all. Judged on the rate
+ * as the table writes it, to a tenth of a percent, so a rate shown as
+ * "4.0%" is never marked.
+ */
+export function closeRateStanding(rate: number | null): "near" | "low" | null {
+  if (rate === null) return null;
+  // In tenths of a percent, as whole numbers: 0.0396 is 40, the same as the mark.
+  const tenths = (x: number) => Math.round(x * 1000);
+  if (tenths(rate) >= tenths(CLOSE_RATE_MARK)) return null;
+  return tenths(rate) >= tenths(CLOSE_RATE_WELL_BELOW) ? "near" : "low";
+}
+
 /** An agent as the Agents page has them, with their tags, for the Agent Performance table (Jeff, 2026-12-18). */
 export interface AgentStanding {
   /** As the hub's Agents page has it */
@@ -432,6 +452,18 @@ export function agentPerformance(input: {
     .map((a) => row({ name: a.name, contracts: 0, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return [...booked, ...waiting];
+}
+
+/**
+ * Whose goals are set for `year`, of the people on the Agent Performance
+ * table. For the year in progress, everyone on it. For a year still to
+ * come, not the agents who have left (Jeff, 2026-12-19): someone no longer
+ * with the team is on the table for what they booked this year, and has no
+ * next year to set a goal for. Someone who books and isn't on the Agents
+ * page is not known to have left, and stays.
+ */
+export function goalSettingNames(rows: Pick<AgentRow, "name" | "standing">[], year: number, thisYear: number): string[] {
+  return rows.filter((r) => year <= thisYear || !r.standing?.inactive).map((r) => r.name);
 }
 
 // ============================================================

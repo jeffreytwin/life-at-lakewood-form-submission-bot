@@ -17,8 +17,13 @@ import {
   SET_ASIDE_LABELS,
   AGENT_GOAL_KINDS,
   agentPerformance,
+  CLOSE_RATE_MARK,
+  CLOSE_RATE_WELL_BELOW,
+  closeRateStanding,
+  goalSettingNames,
   type AgentGoal,
   type AgentGoalKind,
+  type AgentRow,
   type AgentStanding,
   type SetAsideMonth,
   sumSites,
@@ -439,6 +444,29 @@ export function SitesBand({
 /** "4.1%" from 0.041. */
 const pct = (rate: number | null) => (rate === null ? "—" : `${(rate * 100).toFixed(1)}%`);
 
+/** "4%" from 0.04, for the mark a close rate is held to. */
+const mark = (rate: number) => `${+(rate * 100).toFixed(1)}%`;
+
+/** A close rate, yellow slightly below the mark and red well below it (closeRateStanding, lib/war-room/bands.ts). */
+function CloseRate({ rate }: { rate: number | null }) {
+  const standing = closeRateStanding(rate);
+  return (
+    <td
+      style={NUM}
+      className={standing ? `wr-rate-${standing}` : undefined}
+      title={
+        standing === "near"
+          ? `Slightly below the ${mark(CLOSE_RATE_MARK)} mark`
+          : standing === "low"
+            ? `Well below the ${mark(CLOSE_RATE_MARK)} mark: under ${mark(CLOSE_RATE_WELL_BELOW)}`
+            : undefined
+      }
+    >
+      {pct(rate)}
+    </td>
+  );
+}
+
 const PACE_WORD = { ahead: "Ahead", on_pace: "On pace", behind: "Behind" } as const;
 
 const GOAL_KIND_LABELS: Record<AgentGoalKind, string> = { contracts: "Contracts", commission: "Agent commission" };
@@ -614,8 +642,8 @@ export function AgentPerformanceBand({
                       </span>
                     </td>
                     <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
-                    <td style={NUM}>{pct(p.closeRate12m)}</td>
-                    <td style={NUM}>{pct(p.closeRateAllTime)}</td>
+                    <CloseRate rate={p.closeRate12m} />
+                    <CloseRate rate={p.closeRateAllTime} />
                     <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
                     <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
                     <td style={NUM} title={p.goal ? GOAL_KIND_LABELS[p.goal.kind] : undefined}>
@@ -655,8 +683,9 @@ export function AgentPerformanceBand({
           </div>
           <p className="wr-status-foot">
             Contracts, post-split, commission and deal size follow the period above. Close rates are
-            Salesforce&apos;s, whatever the period. Goal and pace are for {year}: contracts booked, or commission to
-            the agent, so far against the goal.
+            Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
+            {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
+            so far against the goal.
             {noOverallRate && " Overall close rate arrives with its Salesforce report."}
             {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
           </p>
@@ -665,7 +694,7 @@ export function AgentPerformanceBand({
       {editing && (
         <EditAgentGoalsModal
           year={year}
-          names={people.map((p) => p.name)}
+          people={people}
           goals={goals}
           onClose={() => setEditing(false)}
           onSaved={() => {
@@ -706,14 +735,16 @@ const agentGoalsDraft = (names: string[], goals: AgentGoal[]): AgentGoalsDraft =
  * Each listed salesperson's goal for a year: a kind (contracts, or
  * commission to the agent) and its number. The year is picked at the top:
  * the one in progress, or the next, whose goals are set before it begins
- * (Jeff, 2026-12-19). A save writes every year that was changed. Goals
- * held for people not on the table just now (someone with no contracts in
- * the period who is no longer active) are kept as they are, since a save
- * replaces the year's goals.
+ * (Jeff, 2026-12-19). A save writes every year that was changed. Who is
+ * listed is goalSettingNames (lib/war-room/bands.ts): everyone on the
+ * table for the year in progress, and for the next year not the agents who
+ * have left. Goals held for people who aren't listed (someone with no
+ * contracts in the period who is no longer active) are kept as they are,
+ * since a save replaces the year's goals.
  */
 function EditAgentGoalsModal({
   year: thisYear,
-  names,
+  people,
   goals: thisYearGoals,
   onClose,
   onSaved,
@@ -721,17 +752,21 @@ function EditAgentGoalsModal({
   /** The year in progress, which the table shows */
   year: number;
   /** Everyone on the table */
-  names: string[];
+  people: Pick<AgentRow, "name" | "standing">[];
   /** The year in progress's goals, everyone's */
   goals: AgentGoal[];
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const namesFor = (y: number) => goalSettingNames(people, y, thisYear);
   const { year, pickYear, draft, drafts, dirtyYears, loadError, edit } = useYearDrafts(
     thisYear,
-    agentGoalsDraft(names, thisYearGoals),
-    async (y) => agentGoalsDraft(names, await readGoals<AgentGoal>("/api/internal/war-room/agent-goals", y)),
+    agentGoalsDraft(namesFor(thisYear), thisYearGoals),
+    async (y) => agentGoalsDraft(namesFor(y), await readGoals<AgentGoal>("/api/internal/war-room/agent-goals", y)),
   );
+  const names = namesFor(year);
+  // Said under the list, so a missing name isn't a puzzle.
+  const leftOut = people.length - names.length;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (name: string, change: Partial<{ kind: AgentGoalKind; target: string }>) =>
@@ -746,7 +781,7 @@ function EditAgentGoalsModal({
     const changed: { year: number; goals: AgentGoal[] }[] = [];
     for (const y of dirtyYears) {
       const goals: AgentGoal[] = [...drafts[y].others];
-      for (const name of names) {
+      for (const name of namesFor(y)) {
         const { kind, target: raw } = drafts[y].values[name] ?? { kind: "contracts" as const, target: "" };
         if (raw.trim() === "") continue;
         const target = dollarsTyped(raw);
@@ -788,8 +823,9 @@ function EditAgentGoalsModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} agent goals`}>
+    // No closing on a click outside the window (Jeff, 2026-12-19): that threw away what was typed. Cancel and Save close it.
+    <div className="modal-overlay">
+      <div className="modal" role="dialog" aria-modal="true" aria-label={`${year} agent goals`}>
         <h3>{year} Agent Goals</h3>
         <YearTabs
           years={goalYears(thisYear)}
@@ -804,9 +840,13 @@ function EditAgentGoalsModal({
           Each agent&apos;s goal for {year} is one or the other: contracts to book, or commission to the agent in whole
           dollars ($250,000). Leave one blank to remove it.
           {year > thisYear && ` The table measures against these from January 1, ${year}.`}
+          {leftOut > 0 &&
+            ` ${leftOut === 1 ? "One agent who is" : `${leftOut} agents who are`} no longer active ${leftOut === 1 ? "isn't" : "aren't"} listed for ${year}.`}
         </p>
         {!draft ? (
           !loadError && <div className="wr-empty">Loading…</div>
+        ) : names.length === 0 ? (
+          <div className="wr-empty">No active agents to set {year} goals for.</div>
         ) : (
           <div className="wr-agent-goals">
             {names.map((name, i) => {

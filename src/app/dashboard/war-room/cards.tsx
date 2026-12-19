@@ -332,8 +332,9 @@ function EditGoalsModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${year} goals`}>
+    // No closing on a click outside the window (Jeff, 2026-12-19): that threw away what was typed. Cancel and Save close it.
+    <div className="modal-overlay">
+      <div className="modal" role="dialog" aria-modal="true" aria-label={`${year} goals`}>
         <h3>{year} Goals</h3>
         <YearTabs
           years={goalYears(thisYear)}
