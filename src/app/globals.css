@@ -2326,6 +2326,26 @@ table tbody tr.fp-fold > td > div {
 
 .wr-agent-goal label { margin: 0; }
 
+/* The contracts goals typed so far, added up, under the list. */
+.wr-agent-goals-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+.wr-agent-goals-total b { font-size: 18px; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.wr-agent-goals-total .text-muted { margin-left: auto; font-size: 12px; }
+
+/* The totals under the agents' tables */
+.wr-agents tfoot td { border-top: 1px solid var(--border); font-weight: 700; color: var(--text-heading); }
+
 .wr-tag {
   display: inline-block;
   padding: 1px 7px;

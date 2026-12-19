@@ -20,6 +20,7 @@ import {
   CLOSE_RATE_MARK,
   CLOSE_RATE_WELL_BELOW,
   closeRateStanding,
+  contractGoalsTotal,
   goalSettingNames,
   monthExpenses,
   sumPeople,
@@ -825,6 +826,11 @@ export function AgentPerformanceBand({
   );
 
   const booked = people.filter((p) => p.contracts > 0);
+  // The totals under the table (Jeff, 2026-12-19: to judge the volume by): the period's contracts, and the year's contracts goals.
+  const totalContracts = people.reduce((sum, p) => sum + p.contracts, 0);
+  const goalsTotal = contractGoalsTotal(people.map((p) => p.goal));
+  // Contracts booked in the period by people who are left off this table, and so off its total.
+  const offTable = sumPeople(rows ?? [], months).reduce((sum, p) => sum + p.contracts, 0) - totalContracts;
   // Until the Salesforce report has sent the column once, it is blank for everyone.
   const noAgentCommission = booked.length > 0 && booked.every((p) => p.agentCommission === null);
   const noOverallRate = agents.length > 0 && agents.every((a) => a.closeRateAllTime === null);
@@ -969,9 +975,34 @@ export function AgentPerformanceBand({
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total contracts</td>
+                  <td style={NUM} title="Contracts booked in the period by everyone on this table">
+                    {count(totalContracts)}
+                  </td>
+                  <td colSpan={4} />
+                  <td
+                    style={NUM}
+                    title={
+                      goalsTotal.agents === 0
+                        ? undefined
+                        : `The ${year} contracts goals of ${goalsTotal.agents === 1 ? "one agent" : `${goalsTotal.agents} agents`}, added up` +
+                          (goalsTotal.inCommission > 0
+                            ? `. ${goalsTotal.inCommission === 1 ? "One goal is" : `${goalsTotal.inCommission} goals are`} in commission and not counted`
+                            : "")
+                    }
+                  >
+                    {goalsTotal.agents === 0 ? "—" : count(goalsTotal.contracts)}
+                  </td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
             </table>
           </div>
           <p className="wr-status-foot">
+            {offTable > 0 &&
+              `The total leaves out ${count(offTable)} ${offTable === 1 ? "contract" : "contracts"} booked in the period by people who aren't on this table. `}
             Open an agent for their contracts in the period. Contracts, post-split, commission and deal size follow the period above. Close rates are
             Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
             {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
@@ -1031,6 +1062,18 @@ export function UpcomingAgentGoals({
   const listed = people.filter((p) => names.has(p.name));
   const leftOut = people.length - listed.length;
   const anySet = listed.some((p) => next.has(personKey(p.name)));
+  // The totals under the table, in contracts: to judge the volume by (Jeff, 2026-12-19).
+  const nextTotal = contractGoalsTotal(listed.map((p) => next.get(personKey(p.name))));
+  const beforeTotal = contractGoalsTotal(listed.map((p) => p.goal));
+  const bookedSoFar = listed.reduce((sum, p) => sum + (soFar.get(personKey(p.name))?.contracts ?? 0), 0);
+  // One total is only held against the other when both count the same agents: with a goal not set yet, or
+  // one moved to commission, the difference would be the missing agent and not a change of goal.
+  const counted = (goalOf: (p: (typeof listed)[number]) => { kind: AgentGoalKind; target: number } | null | undefined) =>
+    listed
+      .filter((p) => goalOf(p)?.kind === "contracts" && (goalOf(p)?.target ?? 0) > 0)
+      .map((p) => personKey(p.name))
+      .join("|");
+  const sameAgents = counted((p) => next.get(personKey(p.name))) === counted((p) => p.goal);
 
   if (listed.length === 0) return <div className="wr-empty">No active agents to set {year} goals for.</div>;
   return (
@@ -1095,11 +1138,38 @@ export function UpcomingAgentGoals({
               );
             })}
           </tbody>
+          <tfoot>
+            <tr>
+              <td>Total contracts</td>
+              <td style={NUM} title={`The ${year} contracts goals, added up`}>
+                {nextTotal.agents === 0 ? "—" : count(nextTotal.contracts)}
+              </td>
+              <td style={NUM} title={`The ${thisYear} contracts goals, added up`}>
+                {beforeTotal.agents === 0 ? "—" : count(beforeTotal.contracts)}
+              </td>
+              <td
+                style={NUM}
+                title={
+                  nextTotal.agents > 0 && beforeTotal.agents > 0 && !sameAgents
+                    ? `The two totals don't count the same agents, so one isn't held against the other`
+                    : undefined
+                }
+              >
+                {nextTotal.agents > 0 && beforeTotal.agents > 0 && sameAgents
+                  ? againstLastGoal(nextTotal.contracts, beforeTotal.contracts).replace(/ on$| as$/, "")
+                  : "—"}
+              </td>
+              <td style={NUM} title={`Contracts booked in ${thisYear} so far by everyone listed`}>
+                {count(bookedSoFar)}
+              </td>
+            </tr>
+          </tfoot>
         </table>
       </div>
       <p className="wr-status-foot">
         {year}&apos;s goals are measured from January 1. {thisYear} So Far is in what the {year} goal counts: contracts
-        booked, or commission to the agent.
+        booked, or commission to the agent. The totals count contracts: a goal in commission isn&apos;t in them
+        {nextTotal.inCommission > 0 && ` (${nextTotal.inCommission} for ${year})`}.
         {leftOut > 0 && ` ${leftOut === 1 ? "One agent who is" : `${leftOut} agents who are`} no longer active ${leftOut === 1 ? "isn't" : "aren't"} listed.`}
       </p>
     </>
@@ -1301,6 +1371,7 @@ function EditAgentGoalsModal({
     openOn,
   );
   const names = namesFor(year);
+  const typedTotal = contractGoalsTotal(draft ? names.map((name) => draft.values[name]) : []);
   // Said under the list, so a missing name isn't a puzzle.
   const leftOut = people.length - names.length;
   const [saving, setSaving] = useState(false);
@@ -1423,6 +1494,18 @@ function EditAgentGoalsModal({
                 </div>
               );
             })}
+          </div>
+        )}
+        {draft && names.length > 0 && (
+          // What is typed so far, added up as it is typed: to judge the volume by (Jeff, 2026-12-19).
+          <div className="wr-agent-goals-total" aria-live="polite">
+            <span>Total contracts for {year}</span>
+            <b>{count(typedTotal.contracts)}</b>
+            <span className="text-muted">
+              {typedTotal.agents === 1 ? "one agent" : `${typedTotal.agents} agents`}
+              {typedTotal.inCommission > 0 &&
+                ` · ${typedTotal.inCommission === 1 ? "one goal" : `${typedTotal.inCommission} goals`} in commission not counted`}
+            </span>
           </div>
         )}
         {loadError && <div className="wr-error">{loadError}</div>}

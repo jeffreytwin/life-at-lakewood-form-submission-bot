@@ -455,6 +455,35 @@ export function agentPerformance(input: {
 }
 
 /**
+ * The contracts goals among `goals`, added up: how many contracts the team
+ * is being asked for, to judge the volume by (Jeff, 2026-12-19). A goal in
+ * commission to the agent is not a number of contracts and is counted
+ * apart, as is anything that isn't a number above zero. `target` may be a
+ * number, or what is typed in a goals window.
+ */
+export function contractGoalsTotal(goals: ({ kind: AgentGoalKind; target: number | string } | null | undefined)[]): {
+  /** The contracts goals added up */
+  contracts: number;
+  /** How many goals that is */
+  agents: number;
+  /** How many goals are in commission, and so not in the total */
+  inCommission: number;
+} {
+  const total = { contracts: 0, agents: 0, inCommission: 0 };
+  for (const g of goals) {
+    if (!g) continue;
+    const target = typeof g.target === "number" ? g.target : Number(g.target.replace(/[$,\s]/g, ""));
+    if (!(target > 0) || !Number.isFinite(target)) continue;
+    if (g.kind === "commission") total.inCommission += 1;
+    else {
+      total.contracts += target;
+      total.agents += 1;
+    }
+  }
+  return total;
+}
+
+/**
  * Whose goals are set for `year`, of the people on the Agent Performance
  * table. For the year in progress, everyone on it. For a year still to
  * come, not the agents who have left (Jeff, 2026-12-19): someone no longer
