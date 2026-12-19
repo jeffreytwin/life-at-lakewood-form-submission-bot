@@ -3,6 +3,8 @@ import {
   OTHER_SOURCES,
   agentPerformance,
   closeRateStanding,
+  contractAgentName,
+  contractsOf,
   goalSettingNames,
   monthExpenses,
   agentStandings,
@@ -144,6 +146,33 @@ describe("people", () => {
     const agent = { name: "Ada Park", isActive: true, startDate: null, photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: 0 };
     expect(agentStandings([agent], "2026-12-18")[0]).toMatchObject({ photo: "https://x/ada.jpg", closeRate12m: 0.041, closeRateAllTime: null });
     expect(agentStandings([{ ...agent, closeRateAllTime: 0.036 }], "2026-12-18", true)[0].closeRateAllTime).toBe(0.036);
+  });
+});
+
+describe("a salesperson's contracts", () => {
+  const c = (id: string, agent: string | null) => ({
+    id,
+    month: "2026-11",
+    client: null,
+    opportunity: null,
+    agent,
+    site: null,
+    stage: null,
+    closingDate: null,
+    dealSize: null,
+    preSplit: 0,
+    postSplit: 0,
+    agentCommission: null,
+  });
+  const all = [c("1", "Ada Park"), c("2", " ada  PARK "), c("3", "Ben Ortiz"), c("4", null), c("5", "  ")];
+
+  it("are theirs however the name is spaced or cased, and no one's are \"Not set\"'s", () => {
+    expect(contractsOf(all, "Ada Park").map((x) => x.id)).toEqual(["1", "2"]);
+    expect(contractsOf(all, "ben ortiz").map((x) => x.id)).toEqual(["3"]);
+    expect(contractsOf(all, "Not set").map((x) => x.id)).toEqual(["4", "5"]);
+    expect(contractsOf(all, "Cy Lane")).toEqual([]);
+    expect(contractAgentName(null)).toBe("Not set");
+    expect(contractAgentName(" Ada Park ")).toBe("Ada Park");
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail } from "@/app/dashboard/war-room/bands";
+import { AgentContracts, AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
 import { GoalsCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import type { GoalProgress } from "@/lib/war-room/metrics";
@@ -306,5 +306,87 @@ describe("the bands, rendered", () => {
     );
     expect(none).toContain("No expenses entered for Nov 2026 yet.");
     expect(none).not.toContain("Income received");
+  });
+
+  it("has a tab for next year on Agent Performance, and makes each agent's name something to open", () => {
+    const html = renderToStaticMarkup(
+      createElement(AgentPerformanceBand, {
+        rows: [{ month: "2026-11", name: "Ada Park", contracts: 2, preSplit: 30000, postSplit: 12000, offeringTotal: 1200000, offeringCount: 2, agentCommission: 18000, agentCommissionCount: 2 }],
+        agents: [{ name: "Ada Park", inactive: false, rookie: false, photo: null, closeRate12m: 0.05, closeRateAllTime: null }],
+        goals: [],
+        months: ["2026-11"],
+        year: 2026,
+        yearShare: 0.9,
+        periodLabel: "Last Month",
+        loading: false,
+        onGoalsSaved: () => {},
+      }),
+    );
+    const tabs = [...html.matchAll(/<button type="button" role="tab" aria-selected="(true|false)"[^>]*>(\d{4})</g)].map((m) => `${m[2]}:${m[1]}`);
+    expect(tabs).toEqual(["2026:true", "2027:false"]);
+    // On this year's tab the period shows, and the name opens the agent's contracts.
+    expect(html).toContain("Last Month");
+    expect(html).toMatch(/<button type="button" class="wr-line-open" title="See Ada Park&#x27;s contracts for the period">Ada Park<\/button>/);
+    expect(html).toContain("Open an agent for their contracts in the period.");
+  });
+
+  it("shows next year's agent goals beside this year's, and what each has done so far", () => {
+    const standing = (name: string, over: { inactive?: boolean; rookie?: boolean } = {}) => ({ name, inactive: false, rookie: false, photo: null, closeRate12m: null, closeRateAllTime: null, ...over });
+    const totals = (name: string, contracts: number, agentCommission: number | null) => ({ name, contracts, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission });
+    const table = (goals: { name: string; kind: "contracts" | "commission"; target: number }[]) =>
+      renderToStaticMarkup(
+        createElement(UpcomingAgentGoals, {
+          year: 2027,
+          thisYear: 2026,
+          people: [
+            { name: "Ada Park", standing: standing("Ada Park"), goal: { kind: "contracts", target: 30 } },
+            { name: "Ben Ortiz", standing: standing("Ben Ortiz", { rookie: true }), goal: { kind: "contracts", target: 20 } },
+            { name: "Cy Lane", standing: standing("Cy Lane"), goal: null },
+            { name: "Di Moss", standing: standing("Di Moss", { inactive: true }), goal: { kind: "contracts", target: 12 } },
+            { name: "Not set", standing: null, goal: null },
+          ],
+          goals,
+          yearTotals: [totals("ada  park", 33, 310000), totals("Ben Ortiz", 20, 262000), totals("Di Moss", 6, 60000)],
+          onSet: () => {},
+        }),
+      );
+    const html = table([
+      { name: "Ada Park", kind: "contracts", target: 36 },
+      { name: "ben ortiz", kind: "commission", target: 300000 },
+      // A goal held for someone who has left is not shown.
+      { name: "Di Moss", kind: "contracts", target: 15 },
+    ]);
+    const headings = [...html.matchAll(/<th[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(headings).toEqual(["Agent", "2027 Goal", "2026 Goal", "Change", "2026 So Far"]);
+    const row = (name: string) => {
+      const at = html.indexOf(`</span>${name}`);
+      return [...html.slice(at, html.indexOf("</tr>", at)).matchAll(/<td[^>]*>(?:<b>)?([^<]*)/g)].map((m) => m[1]);
+    };
+    // Contracts again: up a fifth, with her contracts so far.
+    expect(row("Ada Park")).toEqual(["36", "30", "Up 20%", "33"]);
+    // A commission goal where it was contracts: no percent to give, and so far in commission.
+    expect(row("Ben Ortiz")).toEqual(["$300K", "20", "A different kind", "$262K"]);
+    // No goal either year, nothing booked.
+    expect(row("Cy Lane")).toEqual(["—", "—", "—", "0"]);
+    // Gone: not listed, and the note says so. Someone not on the Agents page stays.
+    expect(html).not.toContain("Di Moss");
+    expect(html).toContain("One agent who is no longer active isn&#x27;t listed.");
+    expect(html).toContain("</span>Not set");
+    expect(html).not.toContain("No agent goals set for 2027 yet.");
+    expect(html).not.toContain("wr-agent-pace");
+
+    expect(table([])).toContain("No agent goals set for 2027 yet.");
+  });
+
+  it("opens an agent into their contracts for the period, read when the window opens", () => {
+    const html = renderToStaticMarkup(
+      createElement(AgentContracts, { name: "Ada Park", months: ["2026-10", "2026-11"], periodLabel: "This Quarter", onClose: () => {} }),
+    );
+    expect(html).toContain('aria-label="Ada Park: contracts, This Quarter"');
+    expect(html).toMatch(/<h3>Ada Park<span>This Quarter<\/span><\/h3>/);
+    expect(html).toContain("Loading…");
+    // A period with no months in it has nothing to ask for.
+    const empty = renderToStaticMarkup(createElement(AgentContracts, { name: "Ada Park", months: [], periodLabel: "Last Month", onClose: () => {} }));
+    expect(empty).toContain("No contracts booked by Ada Park in this period.");
   });
 });

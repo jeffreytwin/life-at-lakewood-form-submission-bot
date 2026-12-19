@@ -215,11 +215,10 @@ export default function WarRoomPage() {
     [summary, period, now],
   );
 
-  // The period's months, and the ones it is held against, for the lower bands.
-  const periodMonths = useMemo(
-    () => (summary ? monthsInPeriod(summary.months, period, now).map((m) => m.month) : []),
-    [summary, period, now],
-  );
+  // The period's months: the chart draws them (Jeff, 2026-12-19: it follows the period picked, as the tiles
+  // above it do), and the lower bands add them up, against the ones before.
+  const chartMonths = useMemo(() => (summary ? monthsInPeriod(summary.months, period, now) : []), [summary, period, now]);
+  const periodMonths = useMemo(() => chartMonths.map((m) => m.month), [chartMonths]);
   const previousMonths = useMemo(() => previousPeriodMonths(period, now), [period, now]);
 
   return (
@@ -298,7 +297,7 @@ export default function WarRoomPage() {
             loadSummary();
             loadBands();
           }}
-          chart={summary && !summary.sample ? <MoneyChart months={summary.months} expenses={bands?.expenseMonths ?? null} /> : null}
+          chart={summary && !summary.sample ? <MoneyChart months={chartMonths} expenses={bands?.expenseMonths ?? null} /> : null}
         />
         {/* The bands below are real numbers only: nothing to show beside sample figures. */}
         {summary && !summary.sample && (

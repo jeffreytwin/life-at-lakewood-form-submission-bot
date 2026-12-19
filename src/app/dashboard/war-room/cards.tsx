@@ -195,7 +195,7 @@ export function GoalsCard({
 }
 
 /** "Up 14% on", "Down 5% on" or "The same as": a goal against the one before it. */
-function againstLastGoal(target: number, before: number): string {
+export function againstLastGoal(target: number, before: number): string {
   if (target === before) return "The same as";
   const change = Math.abs(target - before) / before;
   const size = change < 0.005 ? "under 1%" : `${Math.round(change * 100)}%`;
