@@ -8,7 +8,7 @@
  * lib/war-room/bands.ts.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   OTHER_SOURCES,
   personKey,
@@ -44,7 +44,7 @@ import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
 import { againstLastGoal, money } from "./cards";
 import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
-import { BreakdownIcon, SignalIcon } from "./icons";
+import { BreakdownIcon, MegaphoneIcon, WalletIcon } from "./icons";
 import { MoneyInput, dollarsTyped, formatDollars } from "./money-input";
 
 const NUM: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
@@ -573,6 +573,46 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
 }
 
 // ============================================================
+// SECTIONS THAT FOLD
+// ============================================================
+
+/**
+ * A section that folds down to its title (Jeff, 2026-12-19): Ad Spend,
+ * Where The Money Goes and Agent Performance are folded when the page
+ * loads, and open at a click on the title bar. Folded, the body is hidden
+ * and not dropped, so what was sorted or picked in it is as it was left.
+ */
+function useFold() {
+  const [open, setOpen] = useState(false);
+  return { open, bodyId: useId(), toggle: () => setOpen((o) => !o) };
+}
+
+type Fold = ReturnType<typeof useFold>;
+
+/** The title bar of a folding section: the title is the button, and a click anywhere else on the bar that isn't on a control does the same. */
+function FoldHead({ fold, icon, title, children }: { fold: Fold; icon: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div
+      className="wr-card-head wr-fold-head"
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest("button, a, input, select, label")) fold.toggle();
+      }}
+    >
+      <h3>
+        <button type="button" className="wr-fold" aria-expanded={fold.open} aria-controls={fold.bodyId} onClick={fold.toggle}>
+          <span className="wr-card-icon">{icon}</span>
+          {title}
+          <svg className="wr-fold-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m9 5 7 7-7 7" />
+          </svg>
+        </button>
+      </h3>
+      {children}
+    </div>
+  );
+}
+
+// ============================================================
 // SITES
 // ============================================================
 
@@ -594,6 +634,7 @@ export function SitesBand({
   type SiteKey = "site" | "adSpend" | "joins" | "costPerJoin" | "handRaises" | "costPerHandRaise" | "contracts" | "postSplit" | "roas";
   const [sort, onSort] = useSort<SiteKey>();
   const listed = inOrder(sites, sort, (s, key) => s[key]);
+  const fold = useFold();
   const line = (s: SiteTotals, isTotal = false) => {
     const color = isTotal || s.site === OTHER_SOURCES ? null : siteColor(s.site);
     return (
@@ -627,63 +668,62 @@ export function SitesBand({
     );
   };
   return (
-    <section className="card wr-card">
-      <div className="wr-card-head">
-        <span className="wr-card-icon">
-          <BreakdownIcon />
-        </span>
-        <h3>Sites</h3>
+    <section className={`card wr-card${fold.open ? "" : " wr-folded"}`}>
+      {/* It was Sites (Jeff, 2026-12-19). */}
+      <FoldHead fold={fold} icon={<MegaphoneIcon />} title="Ad Spend">
         <span className="wr-band-period">{periodLabel}</span>
+      </FoldHead>
+      <div id={fold.bodyId} hidden={!fold.open}>
+        {loading ? (
+          <div className="wr-empty">Loading…</div>
+        ) : (
+          <>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <SortTh k="site" sort={sort} onSort={onSort} first="asc" text>
+                      Site
+                    </SortTh>
+                    <SortTh k="adSpend" sort={sort} onSort={onSort} title="Google, Meta and Microsoft ads together">
+                      Ad Spend
+                    </SortTh>
+                    <SortTh k="joins" sort={sort} onSort={onSort} title="New members: each person counted once, on the day they first joined">
+                      Site Joins
+                    </SortTh>
+                    <SortTh k="costPerJoin" sort={sort} onSort={onSort} first="asc">
+                      Cost / Join
+                    </SortTh>
+                    <SortTh k="handRaises" sort={sort} onSort={onSort} title="Positive hand raises">
+                      Hand Raises
+                    </SortTh>
+                    <SortTh k="costPerHandRaise" sort={sort} onSort={onSort} first="asc">
+                      Cost / Hand Raise
+                    </SortTh>
+                    <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked from the site">
+                      Contracts
+                    </SortTh>
+                    <SortTh k="postSplit" sort={sort} onSort={onSort}>
+                      Post-Split
+                    </SortTh>
+                    <SortTh k="roas" sort={sort} onSort={onSort} title="Post-split revenue ÷ ad spend">
+                      ROAS
+                    </SortTh>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.map((s) => line(s))}
+                  {line(total, true)}
+                </tbody>
+              </table>
+            </div>
+            <p className="wr-status-foot">
+              Ad spend is Google, Meta and Microsoft ads together, as each platform reports it. Site joins are new members
+              only. ROAS is post-split revenue ÷ ad spend. A contract counts for the site its client came from.
+            </p>
+          </>
+        )}
       </div>
-      {loading ? (
-        <div className="wr-empty">Loading…</div>
-      ) : (
-        <>
-          <div className="table-wrapper">
-            <table>
-              <thead>
-                <tr>
-                  <SortTh k="site" sort={sort} onSort={onSort} first="asc" text>
-                    Site
-                  </SortTh>
-                  <SortTh k="adSpend" sort={sort} onSort={onSort} title="Google, Meta and Microsoft ads together">
-                    Ad Spend
-                  </SortTh>
-                  <SortTh k="joins" sort={sort} onSort={onSort} title="New members: each person counted once, on the day they first joined">
-                    Site Joins
-                  </SortTh>
-                  <SortTh k="costPerJoin" sort={sort} onSort={onSort} first="asc">
-                    Cost / Join
-                  </SortTh>
-                  <SortTh k="handRaises" sort={sort} onSort={onSort} title="Positive hand raises">
-                    Hand Raises
-                  </SortTh>
-                  <SortTh k="costPerHandRaise" sort={sort} onSort={onSort} first="asc">
-                    Cost / Hand Raise
-                  </SortTh>
-                  <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked from the site">
-                    Contracts
-                  </SortTh>
-                  <SortTh k="postSplit" sort={sort} onSort={onSort}>
-                    Post-Split
-                  </SortTh>
-                  <SortTh k="roas" sort={sort} onSort={onSort} title="Post-split revenue ÷ ad spend">
-                    ROAS
-                  </SortTh>
-                </tr>
-              </thead>
-              <tbody>
-                {listed.map((s) => line(s))}
-                {line(total, true)}
-              </tbody>
-            </table>
-          </div>
-          <p className="wr-status-foot">
-            Ad spend is Google, Meta and Microsoft ads together, as each platform reports it. Site joins are new members
-            only. ROAS is post-split revenue ÷ ad spend. A contract counts for the site its client came from.
-          </p>
-        </>
-      )}
     </section>
   );
 }
@@ -796,6 +836,7 @@ export function AgentPerformanceBand({
         : p[key],
   );
   const [editing, setEditing] = useState(false);
+  const fold = useFold();
   // The agent whose contracts are open, for the period shown (Jeff, 2026-12-19).
   const [openAgent, setOpenAgent] = useState<string | null>(null);
 
@@ -836,182 +877,181 @@ export function AgentPerformanceBand({
   const noOverallRate = agents.length > 0 && agents.every((a) => a.closeRateAllTime === null);
 
   return (
-    <section className="card wr-card">
-      <div className="wr-card-head">
-        <span className="wr-card-icon">
-          <BreakdownIcon />
-        </span>
-        <h3>Agent Performance</h3>
+    <section className={`card wr-card${fold.open ? "" : " wr-folded"}`}>
+      <FoldHead fold={fold} icon={<BreakdownIcon />} title="Agent Performance">
+        {/* The year tabs and Edit Goals belong to the table: folded, they are hidden with it (.wr-folded, globals.css). */}
         <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />
         {/* The period is this year's: next year's tab has none. */}
         <span className="wr-band-period">{shown === year ? periodLabel : ""}</span>
         <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || people.length === 0}>
           ✎ Edit Goals
         </button>
-      </div>
-      {loading ? (
-        <div className="wr-empty">Loading…</div>
-      ) : shown !== year ? (
-        upcomingError ? (
-          <div className="wr-error">Couldn&apos;t load {shown}&apos;s goals: {upcomingError}</div>
-        ) : nextGoals === null ? (
+      </FoldHead>
+      <div id={fold.bodyId} hidden={!fold.open}>
+        {loading ? (
           <div className="wr-empty">Loading…</div>
+        ) : shown !== year ? (
+          upcomingError ? (
+            <div className="wr-error">Couldn&apos;t load {shown}&apos;s goals: {upcomingError}</div>
+          ) : nextGoals === null ? (
+            <div className="wr-empty">Loading…</div>
+          ) : (
+            <UpcomingAgentGoals year={shown} thisYear={year} people={people} goals={nextGoals} yearTotals={yearTotals} onSet={() => setEditing(true)} />
+          )
+        ) : people.length === 0 ? (
+          <div className="wr-empty">No contracts booked in this period yet.</div>
         ) : (
-          <UpcomingAgentGoals year={shown} thisYear={year} people={people} goals={nextGoals} yearTotals={yearTotals} onSet={() => setEditing(true)} />
-        )
-      ) : people.length === 0 ? (
-        <div className="wr-empty">No contracts booked in this period yet.</div>
-      ) : (
-        <>
-          <div className="table-wrapper">
-            <table className="wr-agents">
-              <thead>
-                <tr>
-                  <SortTh k="name" sort={sort} onSort={onSort} first="asc" text>
-                    Agent
-                  </SortTh>
-                  <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked in the period">
-                    Contracts
-                  </SortTh>
-                  <SortTh k="closeRate12m" sort={sort} onSort={onSort} title="Close rate over the last 12 months, from Salesforce">
-                    12-Mo Close
-                  </SortTh>
-                  <SortTh k="closeRateAllTime" sort={sort} onSort={onSort} title="Close rate over all time, from Salesforce">
-                    Overall Close
-                  </SortTh>
-                  <SortTh k="postSplit" sort={sort} onSort={onSort}>
-                    Post-Split
-                  </SortTh>
-                  <SortTh
-                    k="agentCommission"
-                    sort={sort}
-                    onSort={onSort}
-                    title="Commission to Agent on the contracts booked in the period"
-                  >
-                    Commission to Agent
-                  </SortTh>
-                  <SortTh
-                    k="goal"
-                    sort={sort}
-                    onSort={onSort}
-                    title={`The goal for ${year}: contracts to book, or commission to the agent; set with Edit Goals`}
-                  >
-                    {year} Goal
-                  </SortTh>
-                  <SortTh
-                    k="pace"
-                    sort={sort}
-                    onSort={onSort}
-                    title={`${year} so far against the goal, held to the share of the year gone by`}
-                  >
-                    Pace
-                  </SortTh>
-                  <SortTh
-                    k="avgDealSize"
-                    sort={sort}
-                    onSort={onSort}
-                    title="The average Offering Amount of the contracts booked in the period"
-                  >
-                    Avg Deal Size
-                  </SortTh>
-                </tr>
-              </thead>
-              <tbody>
-                {listed.map((p) => (
-                  <tr key={p.name}>
-                    <td>
-                      <span className="wr-person">
-                        <Avatar name={p.name} photo={p.standing?.photo ?? null} />
-                        <button type="button" className="wr-line-open" title={`See ${p.name}'s contracts for the period`} onClick={() => setOpenAgent(p.name)}>
-                          {p.name}
-                        </button>
-                        {p.standing?.inactive && (
-                          <span className="wr-tag wr-tag-inactive" title="No longer with the team: marked Inactive on the Agents page">
-                            Inactive
-                          </span>
+          <>
+            <div className="table-wrapper">
+              <table className="wr-agents">
+                <thead>
+                  <tr>
+                    <SortTh k="name" sort={sort} onSort={onSort} first="asc" text>
+                      Agent
+                    </SortTh>
+                    <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked in the period">
+                      Contracts
+                    </SortTh>
+                    <SortTh k="closeRate12m" sort={sort} onSort={onSort} title="Close rate over the last 12 months, from Salesforce">
+                      12-Mo Close
+                    </SortTh>
+                    <SortTh k="closeRateAllTime" sort={sort} onSort={onSort} title="Close rate over all time, from Salesforce">
+                      Overall Close
+                    </SortTh>
+                    <SortTh k="postSplit" sort={sort} onSort={onSort}>
+                      Post-Split
+                    </SortTh>
+                    <SortTh
+                      k="agentCommission"
+                      sort={sort}
+                      onSort={onSort}
+                      title="Commission to Agent on the contracts booked in the period"
+                    >
+                      Commission to Agent
+                    </SortTh>
+                    <SortTh
+                      k="goal"
+                      sort={sort}
+                      onSort={onSort}
+                      title={`The goal for ${year}: contracts to book, or commission to the agent; set with Edit Goals`}
+                    >
+                      {year} Goal
+                    </SortTh>
+                    <SortTh
+                      k="pace"
+                      sort={sort}
+                      onSort={onSort}
+                      title={`${year} so far against the goal, held to the share of the year gone by`}
+                    >
+                      Pace
+                    </SortTh>
+                    <SortTh
+                      k="avgDealSize"
+                      sort={sort}
+                      onSort={onSort}
+                      title="The average Offering Amount of the contracts booked in the period"
+                    >
+                      Avg Deal Size
+                    </SortTh>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.map((p) => (
+                    <tr key={p.name}>
+                      <td>
+                        <span className="wr-person">
+                          <Avatar name={p.name} photo={p.standing?.photo ?? null} />
+                          <button type="button" className="wr-line-open" title={`See ${p.name}'s contracts for the period`} onClick={() => setOpenAgent(p.name)}>
+                            {p.name}
+                          </button>
+                          {p.standing?.inactive && (
+                            <span className="wr-tag wr-tag-inactive" title="No longer with the team: marked Inactive on the Agents page">
+                              Inactive
+                            </span>
+                          )}
+                          {p.standing?.rookie && (
+                            <span className="wr-tag wr-tag-rookie" title="In their first 12 months, by the start date on the Agents page (their Created Date in Salesforce)">
+                              Rookie
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
+                      <CloseRate rate={p.closeRate12m} />
+                      <CloseRate rate={p.closeRateAllTime} />
+                      <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
+                      <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
+                      <td style={NUM} title={p.goal ? GOAL_KIND_LABELS[p.goal.kind] : undefined}>
+                        {p.goal ? goalAmount(p.goal.kind, p.goal.target) : "—"}
+                      </td>
+                      <td
+                        style={NUM}
+                        title={
+                          p.goal && p.pace
+                            ? `${goalAmount(p.goal.kind, p.pace.booked)} of ${goalAmount(p.goal.kind, p.goal.target)} ${
+                                p.goal.kind === "commission" ? "in commission to the agent" : "booked"
+                              } in ${year}; at this rate the year ends at ${goalAmount(p.goal.kind, Math.round(p.pace.projected))}`
+                            : p.goal
+                              ? "Commission to Agent hasn't come through from Salesforce yet"
+                              : undefined
+                        }
+                      >
+                        {p.goal && p.pace ? (
+                          <>
+                            {goalAmount(p.goal.kind, p.pace.booked)} / {goalAmount(p.goal.kind, p.goal.target)}
+                            {/* Reached or passed: lit up as the Big Goals' bars are (Jeff, 2026-12-19). */}
+                            {p.pace.progress >= 1 ? (
+                              <span className="wr-agent-pace wr-agent-pace-met">Goal met</span>
+                            ) : (
+                              <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
+                            )}
+                          </>
+                        ) : (
+                          "—"
                         )}
-                        {p.standing?.rookie && (
-                          <span className="wr-tag wr-tag-rookie" title="In their first 12 months, by the start date on the Agents page (their Created Date in Salesforce)">
-                            Rookie
-                          </span>
-                        )}
-                      </span>
+                      </td>
+                      <td style={NUM}>{p.avgDealSize === null ? "—" : money(p.avgDealSize)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total contracts</td>
+                    <td style={NUM} title="Contracts booked in the period by everyone on this table">
+                      {count(totalContracts)}
                     </td>
-                    <td style={NUM}>{dash(p.contracts, count(p.contracts))}</td>
-                    <CloseRate rate={p.closeRate12m} />
-                    <CloseRate rate={p.closeRateAllTime} />
-                    <td style={NUM}>{dash(p.postSplit, money(p.postSplit))}</td>
-                    <td style={NUM}>{p.agentCommission === null ? "—" : money(p.agentCommission)}</td>
-                    <td style={NUM} title={p.goal ? GOAL_KIND_LABELS[p.goal.kind] : undefined}>
-                      {p.goal ? goalAmount(p.goal.kind, p.goal.target) : "—"}
-                    </td>
+                    <td colSpan={4} />
                     <td
                       style={NUM}
                       title={
-                        p.goal && p.pace
-                          ? `${goalAmount(p.goal.kind, p.pace.booked)} of ${goalAmount(p.goal.kind, p.goal.target)} ${
-                              p.goal.kind === "commission" ? "in commission to the agent" : "booked"
-                            } in ${year}; at this rate the year ends at ${goalAmount(p.goal.kind, Math.round(p.pace.projected))}`
-                          : p.goal
-                            ? "Commission to Agent hasn't come through from Salesforce yet"
-                            : undefined
+                        goalsTotal.agents === 0
+                          ? undefined
+                          : `The ${year} contracts goals of ${goalsTotal.agents === 1 ? "one agent" : `${goalsTotal.agents} agents`}, added up` +
+                            (goalsTotal.inCommission > 0
+                              ? `. ${goalsTotal.inCommission === 1 ? "One goal is" : `${goalsTotal.inCommission} goals are`} in commission and not counted`
+                              : "")
                       }
                     >
-                      {p.goal && p.pace ? (
-                        <>
-                          {goalAmount(p.goal.kind, p.pace.booked)} / {goalAmount(p.goal.kind, p.goal.target)}
-                          {/* Reached or passed: lit up as the Big Goals' bars are (Jeff, 2026-12-19). */}
-                          {p.pace.progress >= 1 ? (
-                            <span className="wr-agent-pace wr-agent-pace-met">Goal met</span>
-                          ) : (
-                            <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
-                          )}
-                        </>
-                      ) : (
-                        "—"
-                      )}
+                      {goalsTotal.agents === 0 ? "—" : count(goalsTotal.contracts)}
                     </td>
-                    <td style={NUM}>{p.avgDealSize === null ? "—" : money(p.avgDealSize)}</td>
+                    <td colSpan={2} />
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>Total contracts</td>
-                  <td style={NUM} title="Contracts booked in the period by everyone on this table">
-                    {count(totalContracts)}
-                  </td>
-                  <td colSpan={4} />
-                  <td
-                    style={NUM}
-                    title={
-                      goalsTotal.agents === 0
-                        ? undefined
-                        : `The ${year} contracts goals of ${goalsTotal.agents === 1 ? "one agent" : `${goalsTotal.agents} agents`}, added up` +
-                          (goalsTotal.inCommission > 0
-                            ? `. ${goalsTotal.inCommission === 1 ? "One goal is" : `${goalsTotal.inCommission} goals are`} in commission and not counted`
-                            : "")
-                    }
-                  >
-                    {goalsTotal.agents === 0 ? "—" : count(goalsTotal.contracts)}
-                  </td>
-                  <td colSpan={2} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          <p className="wr-status-foot">
-            {offTable > 0 &&
-              `The total leaves out ${count(offTable)} ${offTable === 1 ? "contract" : "contracts"} booked in the period by people who aren't on this table. `}
-            Open an agent for their contracts in the period. Contracts, post-split, commission and deal size follow the period above. Close rates are
-            Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
-            {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
-            so far against the goal.
-            {noOverallRate && " Overall close rate arrives with its Salesforce report."}
-            {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
-          </p>
-        </>
-      )}
+                </tfoot>
+              </table>
+            </div>
+            <p className="wr-status-foot">
+              {offTable > 0 &&
+                `The total leaves out ${count(offTable)} ${offTable === 1 ? "contract" : "contracts"} booked in the period by people who aren't on this table. `}
+              Open an agent for their contracts in the period. Contracts, post-split, commission and deal size follow the period above. Close rates are
+              Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
+              {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
+              so far against the goal.
+              {noOverallRate && " Overall close rate arrives with its Salesforce report."}
+              {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
+            </p>
+          </>
+        )}
+      </div>
       {editing && (
         <EditAgentGoalsModal
           year={year}
@@ -1686,6 +1726,7 @@ export function ExpensesBand({
   const compared = before !== null;
   const beforeLabel = previous.length === 0 ? "" : previous.length === 1 ? monthLabel(previous[0]) : "The quarter before";
   const [open, setOpen] = useState<OpenLine | null>(null);
+  const fold = useFold();
   type ExpenseKey = "category" | "amount" | "previous" | "change";
   const [sort, onSort] = useSort<ExpenseKey>();
   const listed = inOrder(totals, sort, (t, key) =>
@@ -1704,128 +1745,126 @@ export function ExpensesBand({
     return `${delta >= 0 ? "+" : "−"}${Math.round(Math.abs(delta) * 100)}%`;
   };
   return (
-    <section className="card wr-card">
-      <div className="wr-card-head">
-        <span className="wr-card-icon">
-          <SignalIcon />
-        </span>
-        <h3>Where The Money Goes</h3>
+    <section className={`card wr-card${fold.open ? "" : " wr-folded"}`}>
+      <FoldHead fold={fold} icon={<WalletIcon />} title="Where The Money Goes">
         <span className="wr-band-period">{periodLabel}</span>
-      </div>
-      {loading ? (
-        <div className="wr-empty">Loading…</div>
-      ) : totals.length === 0 ? (
-        <div className="wr-empty">No expenses for this period yet.</div>
-      ) : (
-        <>
-          <div className="table-wrapper">
-            <table>
-              <thead>
-                <tr>
-                  <SortTh k="category" sort={sort} onSort={onSort} first="asc" text>
-                    Category
-                  </SortTh>
-                  <th style={{ width: "30%" }} aria-hidden="true" />
-                  <SortTh k="amount" sort={sort} onSort={onSort}>
-                    Spent
-                  </SortTh>
-                  {compared && (
-                    <SortTh k="previous" sort={sort} onSort={onSort}>
-                      {beforeLabel}
-                    </SortTh>
-                  )}
-                  {compared && (
-                    <SortTh k="change" sort={sort} onSort={onSort}>
-                      Change
-                    </SortTh>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {listed.map((t) => (
-                  <tr key={t.category}>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <button
-                        type="button"
-                        className="wr-line-open"
-                        title="See the entries behind this line"
-                        onClick={() => setOpen({ line: t.category, label: EXPENSE_LABELS[t.category], shown: t.amount, estimated: t.estimated })}
-                      >
-                        {EXPENSE_LABELS[t.category]}
-                      </button>
-                      {t.estimated && (
-                        <span className="wr-est" title="Part of this is an estimate while QuickBooks is behind">
-                          est.
-                        </span>
-                      )}
-                    </td>
-                    <td aria-hidden="true">
-                      <div className="wr-share">
-                        <div style={{ width: `${largest > 0 ? Math.max(0, (t.amount / largest) * 100) : 0}%` }} />
-                      </div>
-                    </td>
-                    <td style={NUM}>{money(t.amount)}</td>
-                    {compared && <td style={NUM}>{t.previous === null ? "—" : money(t.previous)}</td>}
-                    {compared && <td style={NUM}>{change(t.amount, t.previous)}</td>}
-                  </tr>
-                ))}
-                <tr style={{ fontWeight: 600, color: "var(--text-heading)" }}>
-                  <td>All expenses</td>
-                  <td />
-                  <td style={NUM}>{money(sum)}</td>
-                  {compared && <td style={NUM}>{money(before ?? 0)}</td>}
-                  {compared && <td style={NUM}>{change(sum, before)}</td>}
-                </tr>
-              </tbody>
-              {aside.length > 0 && (
-                <tbody className="wr-aside">
+      </FoldHead>
+      <div id={fold.bodyId} hidden={!fold.open}>
+        {loading ? (
+          <div className="wr-empty">Loading…</div>
+        ) : totals.length === 0 ? (
+          <div className="wr-empty">No expenses for this period yet.</div>
+        ) : (
+          <>
+            <div className="table-wrapper">
+              <table>
+                <thead>
                   <tr>
-                    <th colSpan={compared ? 5 : 3} scope="colgroup">
-                      Not counted as expenses
-                    </th>
+                    <SortTh k="category" sort={sort} onSort={onSort} first="asc" text>
+                      Category
+                    </SortTh>
+                    <th style={{ width: "30%" }} aria-hidden="true" />
+                    <SortTh k="amount" sort={sort} onSort={onSort}>
+                      Spent
+                    </SortTh>
+                    {compared && (
+                      <SortTh k="previous" sort={sort} onSort={onSort}>
+                        {beforeLabel}
+                      </SortTh>
+                    )}
+                    {compared && (
+                      <SortTh k="change" sort={sort} onSort={onSort}>
+                        Change
+                      </SortTh>
+                    )}
                   </tr>
-                  {aside.map((t) => (
-                    <tr key={t.kind}>
+                </thead>
+                <tbody>
+                  {listed.map((t) => (
+                    <tr key={t.category}>
                       <td style={{ whiteSpace: "nowrap" }}>
                         <button
                           type="button"
                           className="wr-line-open"
                           title="See the entries behind this line"
-                          onClick={() => setOpen({ line: t.kind, label: SET_ASIDE_LABELS[t.kind], shown: t.amount, estimated: false })}
+                          onClick={() => setOpen({ line: t.category, label: EXPENSE_LABELS[t.category], shown: t.amount, estimated: t.estimated })}
                         >
-                          {SET_ASIDE_LABELS[t.kind]}
+                          {EXPENSE_LABELS[t.category]}
                         </button>
+                        {t.estimated && (
+                          <span className="wr-est" title="Part of this is an estimate while QuickBooks is behind">
+                            est.
+                          </span>
+                        )}
                       </td>
-                      <td />
+                      <td aria-hidden="true">
+                        <div className="wr-share">
+                          <div style={{ width: `${largest > 0 ? Math.max(0, (t.amount / largest) * 100) : 0}%` }} />
+                        </div>
+                      </td>
                       <td style={NUM}>{money(t.amount)}</td>
                       {compared && <td style={NUM}>{t.previous === null ? "—" : money(t.previous)}</td>}
                       {compared && <td style={NUM}>{change(t.amount, t.previous)}</td>}
                     </tr>
                   ))}
                   <tr style={{ fontWeight: 600, color: "var(--text-heading)" }}>
-                    <td>All set aside</td>
+                    <td>All expenses</td>
                     <td />
-                    <td style={NUM}>{money(asideSum)}</td>
-                    {compared && <td style={NUM}>{money(aside.reduce((s, t) => s + (t.previous ?? 0), 0))}</td>}
-                    {compared && <td style={NUM} />}
+                    <td style={NUM}>{money(sum)}</td>
+                    {compared && <td style={NUM}>{money(before ?? 0)}</td>}
+                    {compared && <td style={NUM}>{change(sum, before)}</td>}
                   </tr>
                 </tbody>
-              )}
-            </table>
-          </div>
-          <p className="wr-status-foot">
-            From QuickBooks. Marketing is the ad platforms and yard signs; anything else filed under Advertising
-            &amp; Marketing is sorted by who was paid. Meals are food while working or travelling. Payroll is leadership pay, which QuickBooks books as contractor
-            payments and, for Lynn, as a monthly draw. Distributions, taxes and charitable giving are not costs of
-            running the business, so they sit below the line and don&apos;t count toward expenses or profit. A
-            recurring 2026 entry in QuickBooks that is not a real payment is left out until it is removed from the
-            books.
-            {compared && partMonth && " The month in progress is held against a full one, so it reads low until the month ends."}
-            {" "}Click a line to see the entries behind it.
-          </p>
-          {open && <LineEntries open={open} months={months} periodLabel={periodLabel} onClose={() => setOpen(null)} />}
-        </>
-      )}
+                {aside.length > 0 && (
+                  <tbody className="wr-aside">
+                    <tr>
+                      <th colSpan={compared ? 5 : 3} scope="colgroup">
+                        Not counted as expenses
+                      </th>
+                    </tr>
+                    {aside.map((t) => (
+                      <tr key={t.kind}>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <button
+                            type="button"
+                            className="wr-line-open"
+                            title="See the entries behind this line"
+                            onClick={() => setOpen({ line: t.kind, label: SET_ASIDE_LABELS[t.kind], shown: t.amount, estimated: false })}
+                          >
+                            {SET_ASIDE_LABELS[t.kind]}
+                          </button>
+                        </td>
+                        <td />
+                        <td style={NUM}>{money(t.amount)}</td>
+                        {compared && <td style={NUM}>{t.previous === null ? "—" : money(t.previous)}</td>}
+                        {compared && <td style={NUM}>{change(t.amount, t.previous)}</td>}
+                      </tr>
+                    ))}
+                    <tr style={{ fontWeight: 600, color: "var(--text-heading)" }}>
+                      <td>All set aside</td>
+                      <td />
+                      <td style={NUM}>{money(asideSum)}</td>
+                      {compared && <td style={NUM}>{money(aside.reduce((s, t) => s + (t.previous ?? 0), 0))}</td>}
+                      {compared && <td style={NUM} />}
+                    </tr>
+                  </tbody>
+                )}
+              </table>
+            </div>
+            <p className="wr-status-foot">
+              From QuickBooks. Marketing is the ad platforms and yard signs; anything else filed under Advertising
+              &amp; Marketing is sorted by who was paid. Meals are food while working or travelling. Payroll is leadership pay, which QuickBooks books as contractor
+              payments and, for Lynn, as a monthly draw. Distributions, taxes and charitable giving are not costs of
+              running the business, so they sit below the line and don&apos;t count toward expenses or profit. A
+              recurring 2026 entry in QuickBooks that is not a real payment is left out until it is removed from the
+              books.
+              {compared && partMonth && " The month in progress is held against a full one, so it reads low until the month ends."}
+              {" "}Click a line to see the entries behind it.
+            </p>
+          </>
+        )}
+      </div>
+      {open && <LineEntries open={open} months={months} periodLabel={periodLabel} onClose={() => setOpen(null)} />}
     </section>
   );
 }

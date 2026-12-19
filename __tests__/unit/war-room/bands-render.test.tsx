@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentContracts, AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
+import { AgentContracts, AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
 import { GoalsCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import type { GoalProgress } from "@/lib/war-room/metrics";
@@ -460,5 +460,58 @@ describe("the bands, rendered", () => {
     const partlyFoot = partly.slice(partly.indexOf("<tfoot>"), partly.indexOf("</tfoot>"));
     expect([...partlyFoot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1])).toEqual(["Total contracts", "36", "50", "—", "0"]);
     expect(partlyFoot).toContain("don&#x27;t count the same agents");
+  });
+
+  it("folds Ad Spend, Where The Money Goes and Agent Performance down to their titles when the page loads", () => {
+    const sites = renderToStaticMarkup(
+      createElement(SitesBand, {
+        rows: [{ month: "2026-11", site: "Life at Lakewood", adSpend: 500, joins: 20, handRaises: 4, contracts: 1, preSplit: 9000, postSplit: 6000 }],
+        months: ["2026-11"],
+        order: ["Life at Lakewood"],
+        periodLabel: "Last Month",
+        loading: false,
+      }),
+    );
+    const expenses = renderToStaticMarkup(
+      createElement(ExpensesBand, {
+        rows: [{ month: "2026-11", category: "meals", amount: 40, estimated: false }],
+        setAside: [],
+        months: ["2026-11"],
+        previous: [],
+        periodLabel: "Last Month",
+        partMonth: false,
+        loading: false,
+      }),
+    );
+    const agents = renderToStaticMarkup(
+      createElement(AgentPerformanceBand, {
+        rows: [{ month: "2026-11", name: "Ada Park", contracts: 2, preSplit: 30000, postSplit: 12000, offeringTotal: 1200000, offeringCount: 2, agentCommission: 18000, agentCommissionCount: 2 }],
+        agents: [{ name: "Ada Park", inactive: false, rookie: false, photo: null, closeRate12m: 0.05, closeRateAllTime: null }],
+        goals: [],
+        months: ["2026-11"],
+        year: 2026,
+        yearShare: 0.9,
+        periodLabel: "Last Month",
+        loading: false,
+        onGoalsSaved: () => {},
+      }),
+    );
+    for (const [html, title] of [
+      [sites, "Ad Spend"],
+      [expenses, "Where The Money Goes"],
+      [agents, "Agent Performance"],
+    ]) {
+      // The title is the button that opens it, and it says the section is shut.
+      const button = html.match(/<h3><button type="button" class="wr-fold" aria-expanded="(true|false)" aria-controls="([^"]+)">.*?<\/button><\/h3>/);
+      expect(button?.[0]).toContain(title);
+      expect(button?.[1]).toBe("false");
+      // The button names the body it opens, and the body is hidden.
+      expect(html).toContain(`<div id="${button?.[2]}" hidden="">`);
+      expect(html).toContain('class="card wr-card wr-folded"');
+      // The period still shows on the folded bar.
+      expect(html).toContain("Last Month");
+    }
+    // The section that was Sites.
+    expect(sites).not.toContain(">Sites<");
   });
 });

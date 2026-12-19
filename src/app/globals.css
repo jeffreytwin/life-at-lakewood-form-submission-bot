@@ -2219,6 +2219,31 @@ table tbody tr.fp-fold > td > div {
 
 .wr-tiles-wide { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
+/* A section that folds down to its title (Jeff, 2026-12-19): the title is the button, and the whole bar takes the click. */
+.wr-fold-head { cursor: pointer; }
+.wr-folded .wr-card-head { margin-bottom: 0; }
+/* What works on the folded body goes with it: the year tabs and Edit Goals. */
+.wr-folded .wr-card-head > .wr-year-tabs,
+.wr-folded .wr-card-head > .btn { display: none; }
+.wr-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wr-fold:focus-visible { outline: 2px solid var(--wr-green); outline-offset: 4px; border-radius: 4px; }
+.wr-fold-chevron { flex: none; color: var(--text-muted); transition: transform 0.15s ease; }
+.wr-fold:hover .wr-fold-chevron { color: var(--text-heading); }
+.wr-fold[aria-expanded="true"] .wr-fold-chevron { transform: rotate(90deg); }
+
 .wr-band-period {
   margin-left: auto;
   font-size: 12px;
@@ -2695,6 +2720,7 @@ table tbody tr.fp-fold > td > div {
 @media (prefers-reduced-motion: reduce) {
   .wr-op-dot { animation: none; }
   .wr-bar-fill { transition: none; }
+  .wr-fold-chevron { transition: none; }
   /* A goal met keeps its colours and its glow, standing still. */
   .wr-goal-met .wr-bar-fill,
   .wr-goal-met .wr-pace-text,
