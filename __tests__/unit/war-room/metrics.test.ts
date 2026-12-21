@@ -4,10 +4,13 @@ import {
   breakdown,
   buildBriefing,
   buildMonthMetrics,
+  buildUpcomingMonths,
+  closingsOutlook,
   goalProgress,
   monthLabel,
   monthsInPeriod,
   paceStatus,
+  periodOutlook,
   periodTotals,
   yearElapsed,
   yearElapsedThrough,
@@ -224,6 +227,141 @@ describe("periods", () => {
     expect(t.roas).toBeCloseTo(t.postSplit / t.adSpend);
     expect(t.profitThrough).toBeNull();
     expect(periodTotals([]).roas).toBeNull();
+  });
+});
+
+describe("income still expected from the closings on the calendar", () => {
+  // Monday, December 21, 2026, mid-morning Eastern.
+  const DEC = new Date("2026-12-21T15:00:00Z");
+  const closing = (closingDate: string | null, stage: string, ownerCommission: number, contractMonth = "2026-10"): BookedFigures => ({
+    contractMonth,
+    closingDate,
+    stage,
+    leadSource: "Life At Lakewood",
+    ownerName: "Ada Park",
+    revenue: ownerCommission * 2,
+    ownerCommission,
+  });
+  const closings = [
+    closing("2026-12-04", "Closed - Won", 9000),
+    // Dated before today and not marked closed: lapsed.
+    closing("2026-12-10", "Fully Executed Contract", 5000),
+    closing("2026-12-20", "Inspection", 2000.5),
+    // Today's still counts as to come.
+    closing("2026-12-21", "Final Walkthrough", 4000),
+    closing("2026-12-30", "Fully Executed Contract", 6000.25),
+    // Closed early: not expected again.
+    closing("2026-12-29", " closed - won ", 7000),
+    closing("2026-11-12", "Escrow", 3000),
+    closing("2027-01-15", "Inspection", 8000),
+    closing("2027-04-02", "Fully Executed Contract", 1000),
+    closing("2027-04-28", "Inspection", 2500),
+    closing("2028-01-05", "Inspection", 99999),
+    closing(null, "Inspection", 55555),
+  ];
+
+  it("splits a month's unclosed closings into the ones to come and the ones whose date has gone by", () => {
+    expect(closingsOutlook(closings, "2026-12", "2026-12-21")).toEqual({
+      expectedIncome: 10000.25,
+      expectedClosings: 2,
+      lapsedIncome: 7000.5,
+      lapsedClosings: 2,
+    });
+    // A month that is over has nothing to come; a month ahead has nothing lapsed.
+    expect(closingsOutlook(closings, "2026-11", "2026-12-21")).toEqual({ lapsedIncome: 3000, lapsedClosings: 1 });
+    expect(closingsOutlook(closings, "2027-04", "2026-12-21")).toEqual({ expectedIncome: 3500, expectedClosings: 2 });
+    // Nothing unclosed in the month: no fields at all.
+    expect(closingsOutlook(closings, "2026-09", "2026-12-21")).toEqual({});
+  });
+
+  it("puts them on the year's months, and leaves the months alone without the closings", () => {
+    const { months } = buildMonthMetrics({ year: 2026, now: DEC, contracts: [], expenses: [], closings });
+    expect(months).toHaveLength(12);
+    expect(months[11]).toMatchObject({ month: "2026-12", closings: 0, expectedIncome: 10000.25, expectedClosings: 2, lapsedIncome: 7000.5, lapsedClosings: 2 });
+    expect(months[10]).toMatchObject({ month: "2026-11", lapsedClosings: 1 });
+    expect(months[10].expectedIncome).toBeUndefined();
+    expect(months[8].lapsedClosings).toBeUndefined();
+    const plain = buildMonthMetrics({ year: 2026, now: DEC, contracts: closings, expenses: [] }).months[11];
+    expect(plain.expectedIncome).toBeUndefined();
+    expect(plain.lapsedClosings).toBeUndefined();
+    // Closed - Won, however it is spaced or cased, is still a closing.
+    expect(plain.closings).toBe(2);
+  });
+
+  it("lists the months that haven't begun, through next December, with only what is expected", () => {
+    const upcoming = buildUpcomingMonths({ now: DEC, closings });
+    expect(upcoming.map((m) => m.month)).toEqual(Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`));
+    expect(upcoming[0]).toEqual({
+      month: "2027-01",
+      contracts: 0,
+      closings: 0,
+      preSplit: 0,
+      postSplit: 0,
+      adSpend: 0,
+      otherExpenses: 0,
+      profit: 0,
+      upcoming: true,
+      expectedIncome: 8000,
+      expectedClosings: 1,
+    });
+    expect(upcoming[3]).toMatchObject({ month: "2027-04", expectedIncome: 3500, expectedClosings: 2 });
+    expect(upcoming[1].expectedIncome).toBeUndefined();
+    // In June, the rest of this year comes first.
+    const june = buildUpcomingMonths({ now: new Date("2026-06-15T15:00:00Z"), closings });
+    expect(june[0].month).toBe("2026-07");
+    expect(june).toHaveLength(18);
+    expect(june.find((m) => m.month === "2026-12")).toMatchObject({ expectedClosings: 4, upcoming: true });
+  });
+
+  it("gives each period what it still expects, to the end of its own span", () => {
+    const all = [...buildMonthMetrics({ year: 2026, now: DEC, contracts: [], expenses: [], closings }).months, ...buildUpcomingMonths({ now: DEC, closings })];
+    expect(periodOutlook(all, "month", DEC)).toEqual({
+      expectedIncome: 10000.25,
+      expectedClosings: 2,
+      expectedMonths: ["2026-12"],
+      through: "2026-12-31",
+      lapsedIncome: 7000.5,
+      lapsedClosings: 2,
+      lapsedMonths: ["2026-12"],
+    });
+    // The quarter and the year so far end on the same day in December; what lapsed reaches further back.
+    expect(periodOutlook(all, "quarter", DEC)).toMatchObject({ expectedClosings: 2, through: "2026-12-31", lapsedIncome: 10000.5, lapsedClosings: 3, lapsedMonths: ["2026-11", "2026-12"] });
+    expect(periodOutlook(all, "ytd", DEC)).toMatchObject({ expectedIncome: 10000.25, through: "2026-12-31", lapsedClosings: 3 });
+    // Last month is over: nothing to come, and what lapsed in it.
+    expect(periodOutlook(all, "last_month", DEC)).toEqual({
+      expectedIncome: 0,
+      expectedClosings: 0,
+      expectedMonths: [],
+      through: null,
+      lapsedIncome: 3000,
+      lapsedClosings: 1,
+      lapsedMonths: ["2026-11"],
+    });
+    // Next year: its closings, and never the year after's.
+    expect(periodOutlook(all, "next_year", DEC)).toEqual({
+      expectedIncome: 11500,
+      expectedClosings: 3,
+      expectedMonths: ["2027-01", "2027-04"],
+      through: "2027-12-31",
+      lapsedIncome: 0,
+      lapsedClosings: 0,
+      lapsedMonths: [],
+    });
+    expect(monthsInPeriod(all, "next_year", DEC).map((m) => m.month)).toEqual(Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`));
+    // The year to date stops at this month, months to come or not.
+    expect(monthsInPeriod(all, "ytd", DEC)).toHaveLength(12);
+  });
+
+  it("looks to the end of the quarter and of the year from a month in the middle", () => {
+    const MAY = new Date("2026-05-10T15:00:00Z");
+    const spring = [closing("2026-05-20", "Inspection", 1000), closing("2026-06-20", "Inspection", 2000), closing("2026-09-01", "Inspection", 4000), closing("2026-05-02", "Escrow", 500)];
+    const all = [...buildMonthMetrics({ year: 2026, now: MAY, contracts: [], expenses: [], closings: spring }).months, ...buildUpcomingMonths({ now: MAY, closings: spring })];
+    expect(periodOutlook(all, "month", MAY)).toMatchObject({ expectedIncome: 1000, through: "2026-05-31", lapsedIncome: 500 });
+    expect(periodOutlook(all, "quarter", MAY)).toMatchObject({ expectedIncome: 3000, expectedMonths: ["2026-05", "2026-06"], through: "2026-06-30" });
+    expect(periodOutlook(all, "ytd", MAY)).toMatchObject({ expectedIncome: 7000, expectedClosings: 3, through: "2026-12-31" });
+    // What is expected is never part of what a period has booked or received.
+    expect(periodTotals(monthsInPeriod(all, "ytd", MAY))).toMatchObject({ postSplit: 0, realizedIncome: null });
+    expect(periodTotals(monthsInPeriod(all, "next_year", MAY))).toMatchObject({ contracts: 0, postSplit: 0, realizedIncome: null });
   });
 });
 

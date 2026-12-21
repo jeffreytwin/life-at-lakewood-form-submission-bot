@@ -186,7 +186,10 @@ export function MoneyChart({
   // The month opened up: its contracts and its expenses (Jeff, 2026-12-19).
   const [opened, setOpened] = useState<string | null>(null);
   const openedMonth = opened ? months.find((m) => m.month === opened) : undefined;
-  const hasReceived = months.some((m) => m.realizedIncome !== undefined);
+  // Months that haven't begun (next year's) have only what their closings are expected to bring in.
+  const ahead = months.length > 0 && months.every((m) => m.upcoming);
+  const anyExpected = months.some((m) => (m.expectedIncome ?? 0) > 0);
+  const hasReceived = months.some((m) => m.realizedIncome !== undefined) || anyExpected;
   const data = months.map((m) => {
     const spent = m.adSpend + m.otherExpenses;
     return {
@@ -197,25 +200,37 @@ export function MoneyChart({
       adSpend: m.adSpend,
       other: m.otherExpenses,
       estimated: Math.min(spent, Math.max(0, m.projectedExpenses ?? 0)),
+      // On top of what has been received: the closings still to come (Jeff, 2026-12-21).
+      expected: Math.max(0, m.expectedIncome ?? 0),
+      expectedClosings: m.expectedClosings ?? 0,
+      upcoming: m.upcoming === true,
     };
   });
-  if (data.length === 0) return null;
-  const series = SERIES.filter((s) => s.key !== "received" || hasReceived);
-  const top = axisTop(Math.max(...data.flatMap((d) => [d.booked, d.received, d.spent])));
+  // Nothing to draw: no months, or months to come with no closing on the calendar.
+  if (data.length === 0 || (ahead && !anyExpected)) return null;
+  const series = SERIES.filter((s) => (ahead ? s.key === "received" : s.key !== "received" || hasReceived));
+  const top = axisTop(Math.max(...data.flatMap((d) => [d.booked, d.received + d.expected, d.spent])));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * top);
   const anyEstimate = data.some((d) => d.estimated > 0);
   const height = 170;
 
   return (
-    <div className="wr-chart" aria-label="Booked, received and spent, month by month">
+    <div className="wr-chart" aria-label={ahead ? "Income expected from the closings to come, month by month" : "Booked, received and spent, month by month"}>
       <div className="wr-chart-top">
         <div className="wr-chart-legend">
-          {series.map((s) => (
-            <span key={s.key}>
-              <i style={{ background: s.color }} aria-hidden="true" />
-              {s.label}
+          {!ahead &&
+            series.map((s) => (
+              <span key={s.key}>
+                <i style={{ background: s.color }} aria-hidden="true" />
+                {s.label}
+              </span>
+            ))}
+          {anyExpected && (
+            <span>
+              <i className="wr-chart-hatch" style={{ color: SERIES[1].color }} aria-hidden="true" />
+              Income expected, closings to come
             </span>
-          ))}
+          )}
           {anyEstimate && (
             <span>
               <i className="wr-chart-hatch" style={{ color: SERIES[2].color }} aria-hidden="true" />
@@ -223,7 +238,7 @@ export function MoneyChart({
             </span>
           )}
         </div>
-        <div>Point at a month for its numbers, click it for what is behind them</div>
+        <div>{ahead ? "Point at a month for its number, click it for its closings" : "Point at a month for its numbers, click it for what is behind them"}</div>
       </div>
       <div className="wr-chart-plot" style={{ height }}>
         {ticks.map((t) => (
@@ -248,12 +263,21 @@ export function MoneyChart({
               }}
               role="button"
               tabIndex={0}
-              aria-label={`${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, received ${money(d.received)}` : ""}, spent ${money(d.spent)}. Open for its contracts and expenses`}
+              aria-label={
+                d.upcoming
+                  ? d.expectedClosings === 0
+                    ? `${monthLabel(d.month)}: no closings on the calendar yet`
+                    : `${monthLabel(d.month)}: ${money(d.expected)} expected from ${count(d.expectedClosings)} ${d.expectedClosings === 1 ? "closing" : "closings"} to come. Open for the closings`
+                  : `${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, received ${money(d.received)}` : ""}${
+                      d.expected > 0 ? `, ${money(d.expected)} more expected from closings to come` : ""
+                    }, spent ${money(d.spent)}. Open for its contracts and expenses`
+              }
             >
               <div className="wr-chart-bars">
                 {series.map((s) => {
-                  const value = d[s.key];
-                  const estimated = s.key === "spent" ? d.estimated : 0;
+                  // Hatched on top of the bar: the part of spending that is estimated, the income still expected.
+                  const estimated = s.key === "spent" ? d.estimated : s.key === "received" ? d.expected : 0;
+                  const value = d[s.key] + (s.key === "received" ? d.expected : 0);
                   return (
                     <div key={s.key} className="wr-chart-bar" style={{ height: `${Math.max(0, (value / top) * 100)}%` }}>
                       {estimated > 0 && value > 0 && (
@@ -269,33 +293,60 @@ export function MoneyChart({
                 // Beside the month, on whichever side has the room.
                 <div className={`wr-chart-tip ${i < data.length / 2 ? "wr-chart-tip-after" : "wr-chart-tip-before"}`} role="tooltip">
                   <div className="wr-chart-tip-title">{monthLabel(d.month)}</div>
-                  {series.map((s) => (
-                    <div key={s.key} className="wr-chart-tip-row">
-                      <span>
-                        <i style={{ background: s.color }} aria-hidden="true" />
-                        {s.label}
-                      </span>
-                      <b>{money(d[s.key])}</b>
-                    </div>
-                  ))}
-                  <div className="wr-chart-tip-row wr-chart-tip-sub">
-                    <span>Ad spend</span>
-                    <b>{money(d.adSpend)}</b>
-                  </div>
-                  <div className="wr-chart-tip-row wr-chart-tip-sub">
-                    <span>Other expenses</span>
-                    <b>{money(d.other)}</b>
-                  </div>
-                  {d.estimated > 0 && (
-                    <div className="wr-chart-tip-row wr-chart-tip-sub">
-                      <span>Of which estimated</span>
-                      <b>{money(d.estimated)}</b>
-                    </div>
+                  {d.upcoming ? (
+                    <>
+                      <div className="wr-chart-tip-row">
+                        <span>
+                          <i className="wr-chart-hatch" style={{ color: SERIES[1].color }} aria-hidden="true" />
+                          Income expected
+                        </span>
+                        <b>{money(d.expected)}</b>
+                      </div>
+                      <div className="wr-chart-tip-row wr-chart-tip-sub">
+                        <span>Closings on the calendar</span>
+                        <b>{count(d.expectedClosings)}</b>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {series.map((s) => (
+                        <div key={s.key} className="wr-chart-tip-row">
+                          <span>
+                            <i style={{ background: s.color }} aria-hidden="true" />
+                            {s.label}
+                          </span>
+                          <b>{money(d[s.key])}</b>
+                        </div>
+                      ))}
+                      {d.expected > 0 && (
+                        <div className="wr-chart-tip-row">
+                          <span>
+                            <i className="wr-chart-hatch" style={{ color: SERIES[1].color }} aria-hidden="true" />
+                            Income still expected
+                          </span>
+                          <b>{money(d.expected)}</b>
+                        </div>
+                      )}
+                      <div className="wr-chart-tip-row wr-chart-tip-sub">
+                        <span>Ad spend</span>
+                        <b>{money(d.adSpend)}</b>
+                      </div>
+                      <div className="wr-chart-tip-row wr-chart-tip-sub">
+                        <span>Other expenses</span>
+                        <b>{money(d.other)}</b>
+                      </div>
+                      {d.estimated > 0 && (
+                        <div className="wr-chart-tip-row wr-chart-tip-sub">
+                          <span>Of which estimated</span>
+                          <b>{money(d.estimated)}</b>
+                        </div>
+                      )}
+                      <div className="wr-chart-tip-result">
+                        <Result label="Booked" amount={d.booked - d.spent} />
+                        {hasReceived && <Result label="Realized" amount={d.received - d.spent} />}
+                      </div>
+                    </>
                   )}
-                  <div className="wr-chart-tip-result">
-                    <Result label="Booked" amount={d.booked - d.spent} />
-                    {hasReceived && <Result label="Realized" amount={d.received - d.spent} />}
-                  </div>
                 </div>
               )}
             </div>
@@ -309,14 +360,22 @@ export function MoneyChart({
             <thead>
               <tr>
                 <th>Month</th>
-                <th style={NUM}>Booked (post-split)</th>
-                {hasReceived && <th style={NUM}>Income received</th>}
-                <th style={NUM}>Spent</th>
+                {!ahead && <th style={NUM}>Booked (post-split)</th>}
+                {!ahead && hasReceived && <th style={NUM}>Income received</th>}
+                {ahead && <th style={NUM}>Closings to come</th>}
+                {anyExpected && (
+                  <th style={NUM} title="Post-split on the closings still to come: not received yet">
+                    Income expected
+                  </th>
+                )}
+                {!ahead && <th style={NUM}>Spent</th>}
                 {anyEstimate && <th style={NUM}>Of which estimated</th>}
-                <th style={NUM} title="Booked (post-split) less spent">
-                  Booked Profit / Loss
-                </th>
-                {hasReceived && (
+                {!ahead && (
+                  <th style={NUM} title="Booked (post-split) less spent">
+                    Booked Profit / Loss
+                  </th>
+                )}
+                {!ahead && hasReceived && (
                   <th style={NUM} title="Income received less spent">
                     Realized Profit / Loss
                   </th>
@@ -327,23 +386,188 @@ export function MoneyChart({
               {data.map((d) => (
                 <tr key={d.month}>
                   <td>
-                    <button type="button" className="wr-line-open" title="See its contracts and expenses" onClick={() => setOpened(d.month)}>
+                    <button
+                      type="button"
+                      className="wr-line-open"
+                      title={d.upcoming ? "See its closings" : "See its contracts and expenses"}
+                      onClick={() => setOpened(d.month)}
+                    >
                       {monthLabel(d.month)}
                     </button>
                   </td>
-                  <td style={NUM}>{money(d.booked)}</td>
-                  {hasReceived && <td style={NUM}>{money(d.received)}</td>}
-                  <td style={NUM}>{money(d.spent)}</td>
+                  {!ahead && <td style={NUM}>{money(d.booked)}</td>}
+                  {!ahead && hasReceived && <td style={NUM}>{money(d.received)}</td>}
+                  {ahead && <td style={NUM}>{dash(d.expectedClosings, count(d.expectedClosings))}</td>}
+                  {anyExpected && <td style={NUM}>{dash(d.expected, money(d.expected))}</td>}
+                  {!ahead && <td style={NUM}>{money(d.spent)}</td>}
                   {anyEstimate && <td style={NUM}>{dash(d.estimated, money(d.estimated))}</td>}
-                  <ResultCell amount={d.booked - d.spent} />
-                  {hasReceived && <ResultCell amount={d.received - d.spent} />}
+                  {!ahead && <ResultCell amount={d.booked - d.spent} />}
+                  {!ahead && hasReceived && <ResultCell amount={d.received - d.spent} />}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </details>
-      {openedMonth && <MonthDetail month={openedMonth} expenses={expenses ?? null} onClose={() => setOpened(null)} />}
+      {/* A month that hasn't begun has no contracts or expenses to open: its closings are what is behind it. */}
+      {openedMonth &&
+        (openedMonth.upcoming ? (
+          <ExpectedClosings months={[openedMonth.month]} label={monthLabel(openedMonth.month)} onClose={() => setOpened(null)} />
+        ) : (
+          <MonthDetail month={openedMonth} expenses={expenses ?? null} onClose={() => setOpened(null)} />
+        ))}
+    </div>
+  );
+}
+
+/** "Dec 23, 2026" from "2026-12-23". */
+const fullDate = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** Closings in a table, soonest first until a heading is clicked, with what they add up to for the business. */
+function ClosingsTable({ closings }: { closings: MonthContract[] }) {
+  type ClosingKey = "closingDate" | "client" | "agent" | "stage" | "dealSize" | "postSplit";
+  const [sort, onSort] = useSort<ClosingKey>();
+  const listed = inOrder(closings, sort, (c, key) => c[key]);
+  return (
+    <div className="table-wrapper wr-month-table">
+      <table>
+        <thead>
+          <tr>
+            <SortTh k="closingDate" sort={sort} onSort={onSort} first="asc" text title="The closing date in Salesforce">
+              Closing
+            </SortTh>
+            <SortTh k="client" sort={sort} onSort={onSort} first="asc" text>
+              Client
+            </SortTh>
+            <SortTh k="agent" sort={sort} onSort={onSort} first="asc" text>
+              Agent
+            </SortTh>
+            <SortTh k="stage" sort={sort} onSort={onSort} first="asc" text>
+              Stage
+            </SortTh>
+            <SortTh k="dealSize" sort={sort} onSort={onSort} title="The home's price: Offering Amount in Salesforce">
+              Deal Size
+            </SortTh>
+            <SortTh k="postSplit" sort={sort} onSort={onSort} title="The business's share">
+              Post-Split
+            </SortTh>
+          </tr>
+        </thead>
+        <tbody>
+          {listed.map((c) => (
+            <tr key={c.id}>
+              <td style={{ whiteSpace: "nowrap" }}>{c.closingDate ? fullDate(c.closingDate) : "—"}</td>
+              <td>
+                {c.client || <span className="text-muted">No name</span>}
+                {c.opportunity && c.opportunity !== c.client && <div className="wr-month-sub">{c.opportunity}</div>}
+              </td>
+              <td>{c.agent || "—"}</td>
+              <td>{c.stage || "—"}</td>
+              <td style={NUM}>{c.dealSize === null ? "—" : money(c.dealSize)}</td>
+              <td style={NUM}>{exact(c.postSplit)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={5}>
+              {count(closings.length)} {closings.length === 1 ? "closing" : "closings"}
+            </td>
+            <td style={NUM}>{exact(closings.reduce((s, c) => s + c.postSplit, 0))}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * The closings behind the income a period still expects (Jeff,
+ * 2026-12-21): every contract with a closing date in `months` that
+ * Salesforce doesn't have down as Closed - Won. The ones dated today or
+ * later are what is expected. The ones whose date has gone by are listed
+ * apart and not counted: they have closed and been paid without the stage
+ * being moved, or they slipped (metrics.ts, closingsOutlook). Read when
+ * the window opens.
+ */
+export function ExpectedClosings({ months, label, onClose }: { months: string[]; label: string; onClose: () => void }) {
+  const wanted = months.join(",");
+  const [read, setRead] = useState<{ wanted: string; today: string; contracts: MonthContract[] } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (wanted === "") return;
+    let live = true;
+    fetch(`/api/internal/war-room/contracts?closing=${wanted}`)
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+        if (live) setRead({ wanted, today: String(data.today ?? ""), contracts: Array.isArray(data.contracts) ? data.contracts : [] });
+      })
+      .catch((e) => live && setFailed(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const shown = wanted === "" ? { today: "", contracts: [] } : read?.wanted === wanted ? read : null;
+  const dated = (shown?.contracts ?? []).filter((c) => c.closingDate !== null);
+  const toCome = dated.filter((c) => c.closingDate! >= (shown?.today ?? ""));
+  const lapsed = dated.filter((c) => c.closingDate! < (shown?.today ?? ""));
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal wr-month" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Closings to come, ${label}`}>
+        <div className="wr-entries-head">
+          <h3>
+            Closings To Come
+            <span>{label}</span>
+          </h3>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {failed ? (
+          <div className="wr-error">Couldn&apos;t load the closings: {failed}</div>
+        ) : shown === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : (
+          <>
+            {toCome.length === 0 ? (
+              <div className="wr-empty">No closings on the calendar from today on.</div>
+            ) : (
+              <ClosingsTable closings={toCome} />
+            )}
+            <p className="wr-status-foot">
+              The income expected is the post-split on these: contracts with a closing date of today or later that Salesforce doesn&apos;t have as
+              Closed - Won. It moves when a closing date does, and a contract that falls through comes off it.
+            </p>
+            {lapsed.length > 0 && (
+              <>
+                <h4 className="wr-month-part">
+                  Date gone by, not marked closed
+                  <span>
+                    {count(lapsed.length)} {lapsed.length === 1 ? "closing" : "closings"}, not counted as still to come
+                  </span>
+                </h4>
+                <ClosingsTable closings={lapsed} />
+                <p className="wr-status-foot">
+                  Each of these has a closing date before today and a stage other than Closed - Won. Either it closed and the stage was never moved
+                  in Salesforce, in which case its money is already in Income Received, or it slipped and the date is out of date. They can&apos;t
+                  be told apart from here, so none is counted as income still to come.
+                </p>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -359,6 +583,10 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
   const [contracts, setContracts] = useState<MonthContract[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [line, setLine] = useState<OpenLine | null>(null);
+  // The month's closings still to come, and the ones whose date has gone by (Jeff, 2026-12-21).
+  const [closingsOpen, setClosingsOpen] = useState(false);
+  const expectedClosings = m.expectedClosings ?? 0;
+  const lapsedClosings = m.lapsedClosings ?? 0;
   type ContractKey = "client" | "agent" | "site" | "stage" | "dealSize" | "preSplit" | "postSplit";
   const [sort, onSort] = useSort<ContractKey>();
   const label = monthLabel(m.month);
@@ -377,8 +605,8 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
     };
   }, [m.month]);
 
-  // Escape closes this window, unless a category's entries are open over it: then it closes those.
-  const lineOpen = line !== null;
+  // Escape closes this window, unless a category's entries or the closings are open over it: then it closes those.
+  const lineOpen = line !== null || closingsOpen;
   useEffect(() => {
     if (lineOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -413,6 +641,12 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
               <b>{money(m.realizedIncome)}</b>
             </div>
           )}
+          {expectedClosings > 0 && (
+            <div>
+              <span>Income still expected</span>
+              <b>{money(m.expectedIncome ?? 0)}</b>
+            </div>
+          )}
           <div>
             <span>Spent</span>
             <b>{money(shownSpent)}</b>
@@ -425,6 +659,18 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
             </b>
           </div>
         </div>
+
+        {(expectedClosings > 0 || lapsedClosings > 0) && (
+          <p className="wr-status-foot">
+            {expectedClosings > 0 &&
+              `${money(m.expectedIncome ?? 0)} is still expected from ${count(expectedClosings)} ${expectedClosings === 1 ? "closing" : "closings"} to come in the month: not received yet. `}
+            {lapsedClosings > 0 &&
+              `${count(lapsedClosings)} ${lapsedClosings === 1 ? "closing has" : "closings have"} a date that has gone by without being marked Closed - Won in Salesforce (${money(m.lapsedIncome ?? 0)}): not counted as still to come. `}
+            <button type="button" className="wr-link" onClick={() => setClosingsOpen(true)}>
+              See the closings
+            </button>
+          </p>
+        )}
 
         <h4 className="wr-month-part">
           Revenue
@@ -566,6 +812,11 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
         // Over this window; a click in it is not a click outside this one.
         <div onClick={(e) => e.stopPropagation()}>
           <LineEntries open={line} months={[m.month]} periodLabel={label} onClose={() => setLine(null)} />
+        </div>
+      )}
+      {closingsOpen && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <ExpectedClosings months={[m.month]} label={label} onClose={() => setClosingsOpen(false)} />
         </div>
       )}
     </div>
@@ -790,6 +1041,7 @@ export function AgentPerformanceBand({
   periodLabel,
   loading,
   onGoalsSaved,
+  nextYear = false,
 }: {
   rows: PersonMonth[] | null;
   /** The Agents page's salespeople; someone who books and isn't among them has no picture, tags or close rates */
@@ -803,6 +1055,8 @@ export function AgentPerformanceBand({
   periodLabel: string;
   loading: boolean;
   onGoalsSaved: () => void;
+  /** The period picked is next year: the table shows next year's goals, as its tab does */
+  nextYear?: boolean;
 }) {
   const people = useMemo(
     () =>
@@ -842,7 +1096,7 @@ export function AgentPerformanceBand({
 
   // A tab for next year, as on Big Goals (Jeff, 2026-12-19): its goals, read when the tab is first opened and again after a save.
   const [picked, setPicked] = useState(year);
-  const shown = goalYears(year).includes(picked) ? picked : year;
+  const shown = nextYear ? year + 1 : goalYears(year).includes(picked) ? picked : year;
   const [upcoming, setUpcoming] = useState<{ year: number; goals: AgentGoal[] } | null>(null);
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
   const [saves, setSaves] = useState(0);
@@ -880,9 +1134,10 @@ export function AgentPerformanceBand({
     <section className={`card wr-card${fold.open ? "" : " wr-folded"}`}>
       <FoldHead fold={fold} icon={<BreakdownIcon />} title="Agent Performance">
         {/* The year tabs and Edit Goals belong to the table: folded, they are hidden with it (.wr-folded, globals.css). */}
-        <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />
+        {/* With next year as the period, the period is the year: no tabs to pick it by. */}
+        {!nextYear && <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />}
         {/* The period is this year's: next year's tab has none. */}
-        <span className="wr-band-period">{shown === year ? periodLabel : ""}</span>
+        <span className="wr-band-period">{shown === year || nextYear ? periodLabel : ""}</span>
         <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || people.length === 0}>
           ✎ Edit Goals
         </button>

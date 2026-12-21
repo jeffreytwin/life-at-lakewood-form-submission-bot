@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { breakdown, buildMonthMetrics, easternDate, projectExpenses, type BreakdownRow } from "@/lib/war-room/metrics";
+import { breakdown, buildMonthMetrics, buildUpcomingMonths, easternDate, projectExpenses, type BookedFigures, type BreakdownRow } from "@/lib/war-room/metrics";
 import { easternParts, monthlyMetrics, type MonthMetrics } from "@/lib/war-room/sample-metrics";
 import {
   BOOKED_FEED,
@@ -10,6 +10,7 @@ import {
   countLeadsToday,
   getGoals,
   getSync,
+  listClosings,
   listContracts,
   listExpenses,
   listIncome,
@@ -38,7 +39,14 @@ export const dynamic = "force-dynamic";
  * - `expensesSyncedAt` is when QuickBooks' expenses last came through
  *   (webhooks/war-room/expenses; null: never), `expensesSyncError` why the
  *   latest send was refused;
- * - `bySite` and `bySalesperson` break the year's booked contracts down.
+ * - `bySite` and `bySalesperson` break the year's booked contracts down;
+ * - a month's `expectedIncome` and `expectedClosings` are its closings
+ *   still to come, and `lapsedIncome` and `lapsedClosings` the ones whose
+ *   date has gone by without being marked Closed - Won (metrics.ts,
+ *   closingsOutlook);
+ * - `upcoming` are the months that haven't begun, through next December,
+ *   each with the closings already on its calendar. Empty for a year
+ *   other than this one.
  */
 export async function GET(request: NextRequest) {
   const now = new Date();
@@ -71,12 +79,18 @@ export async function GET(request: NextRequest) {
 
     const live = !!sync?.syncedAt;
     let months: MonthMetrics[];
+    let upcoming: MonthMetrics[] = [];
     let expensesThrough: string | null = null;
     let bySite: BreakdownRow[] = [];
     let bySalesperson: BreakdownRow[] = [];
     if (live) {
-      const [contracts, stored, history, ads, income] = await Promise.all([
+      const [contracts, closings, stored, history, ads, income] = await Promise.all([
         listContracts(year),
+        // What is still expected is a nice-to-have: a failure here leaves the months without it.
+        listClosings(`${year}-01-01`, `${year + 1}-12-31`).catch((error): BookedFigures[] | null => {
+          logger.error("War Room: reading the closings on the calendar failed", { year, error: describeError(error) });
+          return null;
+        }),
         listExpenses(year),
         // Last year's, for what is usual in this year's first months.
         expensesSync?.syncedAt ? listExpenses(year - 1) : Promise.resolve([]),
@@ -89,7 +103,8 @@ export async function GET(request: NextRequest) {
       const { expenses, projections } = expensesSync?.syncedAt
         ? projectExpenses({ year, now, expenses: stored, history, ...ads })
         : { expenses: stored, projections: [] };
-      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, income }));
+      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, income, closings: closings ?? undefined }));
+      if (closings && year === thisYear) upcoming = buildUpcomingMonths({ now, closings });
       bySite = breakdown(contracts, year, "leadSource");
       bySalesperson = breakdown(contracts, year, "ownerName");
     } else {
@@ -102,6 +117,7 @@ export async function GET(request: NextRequest) {
       goals,
       goalsError,
       months,
+      upcoming,
       sample: !live,
       syncedAt: sync?.syncedAt ?? null,
       syncError: sync?.error ?? null,

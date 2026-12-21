@@ -39,6 +39,24 @@ export interface MonthMetrics {
   projectedAdSpend?: number;
   /** The part of adSpend + otherExpenses that is an estimate. Absent when none. */
   projectedExpenses?: number;
+  /**
+   * Post-split on the month's closings still to come (metrics.ts,
+   * closingsOutlook): money expected, not yet in realizedIncome. Absent
+   * when none.
+   */
+  expectedIncome?: number;
+  /** How many closings that is. Absent when none. */
+  expectedClosings?: number;
+  /**
+   * Post-split on the month's closings whose date has gone by without
+   * Salesforce marking them Closed - Won: closed and paid, or slipped.
+   * Counted neither as received nor as still to come. Absent when none.
+   */
+  lapsedIncome?: number;
+  /** How many closings that is. Absent when none. */
+  lapsedClosings?: number;
+  /** A month that hasn't begun: nothing is booked or spent in it, only expected. Absent otherwise. */
+  upcoming?: true;
 }
 
 // One typical full month for January through December.

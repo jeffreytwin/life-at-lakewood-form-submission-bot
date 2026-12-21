@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentContracts, AgentPerformanceBand, ExpensesBand, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
+import { AgentContracts, AgentPerformanceBand, ExpectedClosings, ExpensesBand, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
-import { GoalsCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
-import type { GoalProgress } from "@/lib/war-room/metrics";
+import { GoalsCard, StatusCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
+import { periodTotals, type GoalProgress, type PeriodOutlook } from "@/lib/war-room/metrics";
 
 describe("the bands, rendered", () => {
   it("shows each line as something to open, the set-aside section, and profit or loss by month", () => {
@@ -513,5 +513,126 @@ describe("the bands, rendered", () => {
     }
     // The section that was Sites.
     expect(sites).not.toContain(">Sites<");
+  });
+
+  it("shows the income still expected beside what has been received, and never in it", () => {
+    const month = { month: "2026-12", contracts: 4, closings: 2, preSplit: 80000, postSplit: 40000, adSpend: 9000, otherExpenses: 6000, profit: 25000, realizedIncome: 41000 };
+    const outlook: PeriodOutlook = { expectedIncome: 45254, expectedClosings: 8, expectedMonths: ["2026-12"], through: "2026-12-31", lapsedIncome: 36877, lapsedClosings: 5, lapsedMonths: ["2026-12"] };
+    const card = (over: Record<string, unknown> = {}) =>
+      renderToStaticMarkup(
+        createElement(StatusCard, {
+          totals: periodTotals([month]),
+          error: null,
+          period: "month",
+          onPeriod: () => {},
+          source: { sample: false, syncedAt: null, syncError: null },
+          year: 2026,
+          now: new Date("2026-12-21T15:00:00Z"),
+          onExpensesSaved: () => {},
+          outlook,
+          ...over,
+        } as never),
+      );
+    const html = card();
+    // Received is what QuickBooks has; the expected sits under it as its own line, which opens the closings.
+    expect(html).toMatch(/Income Received<\/div><div class="wr-tile-value wr-tile-green">\$41K<\/div><button type="button" class="wr-tile-more"[^>]*>\+ \$45K expected by Dec 31 · 8 closings<\/button>/);
+    expect(html).toContain("Still expected by Dec 31: $45K post-split from 8 closings to come. It is not in income received or realized profit.");
+    expect(html).toContain("5 closings in the period with a date already gone by ($37K) aren&#x27;t marked Closed - Won in Salesforce");
+    // Realized profit is still received less spent: 41,000 − 15,000.
+    expect(html).toContain("Realized profit $26K");
+    // Next Year is in the list of periods.
+    expect(html).toContain('<option value="next_year">Next Year</option>');
+    // Nothing expected: nothing said.
+    const none = card({ outlook: { ...outlook, expectedIncome: 0, expectedClosings: 0, expectedMonths: [], lapsedIncome: 0, lapsedClosings: 0, lapsedMonths: [] } });
+    expect(none).not.toContain("wr-tile-more");
+    expect(none).not.toContain("expected");
+    expect(card({ outlook: null })).not.toContain("wr-tile-more");
+    // One closing, in the singular.
+    expect(card({ outlook: { ...outlook, expectedClosings: 1, lapsedClosings: 1 } })).toContain("1 closing in the period with a date already gone by ($37K) isn&#x27;t marked");
+  });
+
+  it("shows next year as what is already on its calendar, and nothing booked or spent", () => {
+    const html = renderToStaticMarkup(
+      createElement(StatusCard, {
+        totals: periodTotals([]),
+        error: null,
+        period: "next_year",
+        onPeriod: () => {},
+        source: { sample: false, syncedAt: null, syncError: null },
+        year: 2026,
+        now: new Date("2026-12-21T15:00:00Z"),
+        onExpensesSaved: () => {},
+        outlook: { expectedIncome: 85947, expectedClosings: 6, expectedMonths: ["2027-01", "2027-02"], through: "2027-12-31", lapsedIncome: 0, lapsedClosings: 0, lapsedMonths: [] },
+      } as never),
+    );
+    expect(html).toMatch(/Closings Scheduled<\/div><div class="wr-tile-value">6<\/div><button type="button" class="wr-tile-more">See the closings<\/button>/);
+    expect(html).toMatch(/Income Expected<\/div><div class="wr-tile-value wr-tile-green">\$86K<\/div>/);
+    expect(html).toContain("2027 hasn&#x27;t begun, so nothing is booked, received or spent in it yet.");
+    expect(html).toContain("6 closings dated in 2027");
+    for (const gone of ["Pre-Split", "Post-Split", "Ad Spend", "Booked Profit", "View expenses", "Enter expenses"]) expect(html).not.toContain(gone);
+  });
+
+  it("draws the income still expected on top of what was received, and next year's months as expected only", () => {
+    const month = (m: string, over: Record<string, unknown> = {}) => ({ month: m, contracts: 2, closings: 1, preSplit: 40000, postSplit: 20000, adSpend: 5000, otherExpenses: 3000, profit: 12000, realizedIncome: 30000, ...over });
+    const chart = renderToStaticMarkup(createElement(MoneyChart, { months: [month("2026-11"), month("2026-12", { expectedIncome: 10000, expectedClosings: 2 })] as never }));
+    expect(chart).toContain("Income expected, closings to come");
+    expect(chart).toContain("Dec 2026: booked $20K, received $30K, $10K more expected from closings to come, spent $8K. Open for its contracts and expenses");
+    // The December bar is received plus expected, 40,000 of an axis of 40,000, with the expected quarter hatched.
+    expect(chart).toMatch(/<div class="wr-chart-bar" style="height:100%"><i class="wr-chart-hatch" style="color:#00b894;height:25%"><\/i>/);
+    expect(chart).toContain(">Income expected</th>");
+    // Without anything expected the chart is as it was.
+    const plain = renderToStaticMarkup(createElement(MoneyChart, { months: [month("2026-11")] as never }));
+    expect(plain).not.toContain("expected");
+
+    const ahead = (m: string, over: Record<string, unknown> = {}) => ({ month: m, contracts: 0, closings: 0, preSplit: 0, postSplit: 0, adSpend: 0, otherExpenses: 0, profit: 0, upcoming: true, ...over });
+    const next = renderToStaticMarkup(createElement(MoneyChart, { months: [ahead("2027-01", { expectedIncome: 23657, expectedClosings: 2 }), ahead("2027-02")] as never }));
+    expect(next).toContain("Jan 2027: $24K expected from 2 closings to come. Open for the closings");
+    expect(next).toContain("Feb 2027: no closings on the calendar yet");
+    expect(next).toContain("Point at a month for its number, click it for its closings");
+    expect(next).toContain(">Closings to come</th>");
+    for (const gone of ["Booked (post-split)", "Spent", "Profit / Loss"]) expect(next).not.toContain(gone);
+    // Months to come with no closing on the calendar: nothing to draw.
+    expect(renderToStaticMarkup(createElement(MoneyChart, { months: [ahead("2027-01"), ahead("2027-02")] as never }))).toBe("");
+  });
+
+  it("opens the closings to come in a window that reads them when it opens, and a month's from the month", () => {
+    const html = renderToStaticMarkup(createElement(ExpectedClosings, { months: ["2026-12"], label: "This Month", onClose: () => {} }));
+    expect(html).toContain('aria-label="Closings to come, This Month"');
+    expect(html).toMatch(/<h3>Closings To Come<span>This Month<\/span><\/h3>/);
+    expect(html).toContain("Loading…");
+    // No months to ask about: nothing to wait for.
+    expect(renderToStaticMarkup(createElement(ExpectedClosings, { months: [], label: "Last Month", onClose: () => {} }))).toContain("No closings on the calendar from today on.");
+    const detail = renderToStaticMarkup(
+      createElement(MonthDetail, {
+        month: { month: "2026-12", contracts: 1, closings: 0, preSplit: 100, postSplit: 50, adSpend: 20, otherExpenses: 40, profit: -10, realizedIncome: 80, expectedIncome: 45254, expectedClosings: 8, lapsedIncome: 36877, lapsedClosings: 5 } as never,
+        expenses: [],
+        onClose: () => {},
+      }),
+    );
+    expect(detail).toMatch(/<span>Income still expected<\/span><b>\$45K<\/b>/);
+    expect(detail).toContain("$45K is still expected from 8 closings to come in the month: not received yet.");
+    expect(detail).toContain("5 closings have a date that has gone by without being marked Closed - Won in Salesforce ($37K)");
+    expect(detail).toContain("See the closings");
+  });
+
+  it("shows next year's goals on Agent Performance when next year is the period, with no tabs to pick it by", () => {
+    const html = renderToStaticMarkup(
+      createElement(AgentPerformanceBand, {
+        rows: [],
+        agents: [{ name: "Ada Park", inactive: false, rookie: false, photo: null, closeRate12m: 0.05, closeRateAllTime: null }],
+        goals: [],
+        months: ["2027-01"],
+        year: 2026,
+        yearShare: 0.97,
+        periodLabel: "Next Year",
+        loading: false,
+        onGoalsSaved: () => {},
+        nextYear: true,
+      }),
+    );
+    expect(html).not.toContain('role="tab"');
+    expect(html).toContain("Next Year");
+    // Next year's goals are read when it shows; this year's table isn't drawn.
+    expect(html).not.toContain("12-Mo Close");
   });
 });

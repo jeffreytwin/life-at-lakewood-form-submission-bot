@@ -20,6 +20,7 @@ import {
   type GoalMetric,
   type GoalProgress,
   type GoalTarget,
+  type PeriodOutlook,
   type PeriodTotals,
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
@@ -729,11 +730,17 @@ export function StatusCard({
   now,
   onExpensesSaved,
   chart,
+  outlook = null,
+  onOpenClosings,
 }: {
   totals: PeriodTotals | null;
   error: string | null;
   period: StatusPeriod;
   onPeriod: (p: StatusPeriod) => void;
+  /** What the period still expects from the closings on the calendar; null with the sample figures */
+  outlook?: PeriodOutlook | null;
+  /** Opens the closings behind what is expected */
+  onOpenClosings?: () => void;
   source: NumbersSource;
   year: number;
   now: Date;
@@ -752,48 +759,99 @@ export function StatusCard({
   const adSpendNote = adSpendProjected
     ? `Includes ${money(projected.projectedAdSpend)} projected for ${projectedMonths}: QuickBooks looks behind there, so the usual monthly figure is used until it catches up`
     : undefined;
-  const tiles: { label: string; value: string; tone?: string; title?: string }[] = totals
-    ? [
-        { label: "Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
-        { label: "Pre-Split", value: money(totals.preSplit), tone: "green", title: "Gross commission on contracts signed in the period" },
-        { label: "Post-Split", value: money(totals.postSplit), tone: "green", title: "Booked: your share on contracts signed in the period, closed or not" },
-        ...(totals.realizedIncome !== null
-          ? [{ label: "Income Received", value: money(totals.realizedIncome), tone: "green", title: "The income QuickBooks records for the period" }]
-          : []),
-        { label: adSpendProjected ? "Ad Spend · est." : "Ad Spend", value: money(totals.adSpend), tone: "violet", title: adSpendNote },
-        {
-          label: projected ? "Expenses · est." : "Expenses",
-          value: money(totals.expenses),
-          tone: "violet",
-          title: "Ad spend and every other expense for the period" + (projected ? ". Part of it is projected" : ""),
-        },
-        // Profit two ways (Jeff, 2026-12-15): on what is booked, and on the money that has come in.
-        ...(totals.profit !== null
-          ? [
-              {
-                label: projected ? "Booked Profit · est." : "Booked Profit",
-                value: money(totals.profit),
-                tone: "green",
-                title:
-                  "Post-split on contracts signed in the period, closed or not, less ad spend and other expenses" +
-                  (projected ? ". Part of the expenses is projected" : ""),
-              },
-            ]
-          : []),
-        ...(totals.realizedProfit !== null && totals.realizedIncome !== null
-          ? [
-              {
-                label: projected ? "Realized Profit · est." : "Realized Profit",
-                value: money(totals.realizedProfit),
-                tone: "green",
-                title:
-                  `Income QuickBooks records for the period (${money(totals.realizedIncome)}) less the same expenses` +
-                  (projected ? ". Part of the expenses is projected" : ""),
-              },
-            ]
-          : []),
-      ]
-    : [];
+  // What the closings still to come are expected to bring in (Jeff, 2026-12-21): beside what has been received, never added into it.
+  const expected = outlook && outlook.expectedClosings > 0 ? outlook : null;
+  const lapsed = outlook && outlook.lapsedClosings > 0 ? outlook : null;
+  const closingsWord = (n: number) => `${n.toLocaleString()} ${n === 1 ? "closing" : "closings"}`;
+  const by = outlook?.through ? shortDate(outlook.through) : "";
+  const expectedSub = expected ? (
+    <button type="button" className="wr-tile-more" onClick={onOpenClosings} title="See the closings behind this">
+      + {money(expected.expectedIncome)} expected by {by} · {closingsWord(expected.expectedClosings)}
+    </button>
+  ) : null;
+  const upcoming = period === "next_year";
+  const nextYear = year + 1;
+  const tiles: { label: string; value: string; tone?: string; title?: string; sub?: React.ReactNode }[] = !totals
+    ? []
+    : upcoming
+      ? // Nothing is booked, received or spent in a year that hasn't begun: only what is on its calendar.
+        [
+          {
+            label: "Closings Scheduled",
+            value: (outlook?.expectedClosings ?? 0).toLocaleString(),
+            title: `Contracts signed so far with a closing date in ${nextYear}`,
+            sub:
+              outlook && outlook.expectedClosings > 0 ? (
+                <button type="button" className="wr-tile-more" onClick={onOpenClosings}>
+                  See the closings
+                </button>
+              ) : null,
+          },
+          {
+            label: "Income Expected",
+            value: money(outlook?.expectedIncome ?? 0),
+            tone: "green",
+            title: `Post-split on the closings dated in ${nextYear}: expected, not received`,
+          },
+        ]
+      : [
+          { label: "Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
+          { label: "Pre-Split", value: money(totals.preSplit), tone: "green", title: "Gross commission on contracts signed in the period" },
+          { label: "Post-Split", value: money(totals.postSplit), tone: "green", title: "Booked: your share on contracts signed in the period, closed or not" },
+          ...(totals.realizedIncome !== null
+            ? [
+                {
+                  label: "Income Received",
+                  value: money(totals.realizedIncome),
+                  tone: "green",
+                  title: "The income QuickBooks records for the period" + (expected ? ". What is still expected is not in it" : ""),
+                  sub: expectedSub,
+                },
+              ]
+            : expected
+              ? [
+                  {
+                    label: "Income Expected",
+                    value: money(expected.expectedIncome),
+                    tone: "green",
+                    title: "Post-split on the closings still to come: expected, not received",
+                    sub: expectedSub,
+                  },
+                ]
+              : []),
+          { label: adSpendProjected ? "Ad Spend · est." : "Ad Spend", value: money(totals.adSpend), tone: "violet", title: adSpendNote },
+          {
+            label: projected ? "Expenses · est." : "Expenses",
+            value: money(totals.expenses),
+            tone: "violet",
+            title: "Ad spend and every other expense for the period" + (projected ? ". Part of it is projected" : ""),
+          },
+          // Profit two ways (Jeff, 2026-12-15): on what is booked, and on the money that has come in.
+          ...(totals.profit !== null
+            ? [
+                {
+                  label: projected ? "Booked Profit · est." : "Booked Profit",
+                  value: money(totals.profit),
+                  tone: "green",
+                  title:
+                    "Post-split on contracts signed in the period, closed or not, less ad spend and other expenses" +
+                    (projected ? ". Part of the expenses is projected" : ""),
+                },
+              ]
+            : []),
+          ...(totals.realizedProfit !== null && totals.realizedIncome !== null
+            ? [
+                {
+                  label: projected ? "Realized Profit · est." : "Realized Profit",
+                  value: money(totals.realizedProfit),
+                  tone: "green",
+                  title:
+                    `Income QuickBooks records for the period (${money(totals.realizedIncome)}) less the same expenses` +
+                    (projected ? ". Part of the expenses is projected" : ""),
+                },
+              ]
+            : []),
+        ];
   return (
     <section className="card wr-card">
       <div className="wr-card-head">
@@ -826,28 +884,43 @@ export function StatusCard({
               <div key={t.label} className="wr-tile" title={t.title}>
                 <div className="wr-tile-label">{t.label}</div>
                 <div className={`wr-tile-value${t.tone ? ` wr-tile-${t.tone}` : ""}`}>{t.value}</div>
+                {t.sub}
               </div>
             ))}
           </div>
           {chart}
-          <div className="wr-status-foot">
-            {totals.profit === null
-              ? "No expenses entered for the period yet, so no profit to show."
-              : `Booked profit ${money(totals.profit)}: post-split on contracts signed in the period, less ad spend and other expenses.`}
-            {totals.realizedProfit !== null &&
-              totals.realizedIncome !== null &&
-              ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} of income in QuickBooks, less the same expenses.`}
-            {projected &&
-              ` Includes ${money(projected.projectedExpenses)} of projected expenses for ${projectedMonths}, where QuickBooks looks behind.`}
-            {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
-            {sample
-              ? " Real numbers arrive with the Salesforce Zap."
-              : syncedAt && ` Booked numbers from Salesforce as of ${asOf(syncedAt)}.`}
-            {!sample && expensesSyncedAt && ` Expenses from QuickBooks as of ${asOf(expensesSyncedAt)}.`}{" "}
-            <button className="wr-link" onClick={() => setEditingExpenses(true)}>
-              {expensesSyncedAt ? "View expenses" : "Enter expenses"}
-            </button>
-          </div>
+          {upcoming ? (
+            <div className="wr-status-foot">
+              {nextYear} hasn&apos;t begun, so nothing is booked, received or spent in it yet.{" "}
+              {outlook && outlook.expectedClosings > 0
+                ? `What shows is already on its calendar: ${closingsWord(outlook.expectedClosings)} dated in ${nextYear}, from contracts signed so far, and the post-split they are expected to bring in. It grows as contracts are signed and moves when a closing date does.`
+                : `No contract signed so far has a closing date in ${nextYear}.`}
+              {sample ? " Real numbers arrive with the Salesforce Zap." : syncedAt && ` From Salesforce as of ${asOf(syncedAt)}.`}
+            </div>
+          ) : (
+            <div className="wr-status-foot">
+              {totals.profit === null
+                ? "No expenses entered for the period yet, so no profit to show."
+                : `Booked profit ${money(totals.profit)}: post-split on contracts signed in the period, less ad spend and other expenses.`}
+              {totals.realizedProfit !== null &&
+                totals.realizedIncome !== null &&
+                ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} of income in QuickBooks, less the same expenses.`}
+              {expected &&
+                ` Still expected by ${by}: ${money(expected.expectedIncome)} post-split from ${closingsWord(expected.expectedClosings)} to come. It is not in income received or realized profit.`}
+              {lapsed &&
+                ` ${closingsWord(lapsed.lapsedClosings)} in the period with a date already gone by (${money(lapsed.lapsedIncome)}) ${lapsed.lapsedClosings === 1 ? "isn't" : "aren't"} marked Closed - Won in Salesforce: closed and already paid, or slipped, so not counted as still to come.`}
+              {projected &&
+                ` Includes ${money(projected.projectedExpenses)} of projected expenses for ${projectedMonths}, where QuickBooks looks behind.`}
+              {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
+              {sample
+                ? " Real numbers arrive with the Salesforce Zap."
+                : syncedAt && ` Booked numbers from Salesforce as of ${asOf(syncedAt)}.`}
+              {!sample && expensesSyncedAt && ` Expenses from QuickBooks as of ${asOf(expensesSyncedAt)}.`}{" "}
+              <button className="wr-link" onClick={() => setEditingExpenses(true)}>
+                {expensesSyncedAt ? "View expenses" : "Enter expenses"}
+              </button>
+            </div>
+          )}
         </>
       )}
       {syncError && (

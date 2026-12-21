@@ -16,6 +16,7 @@ import {
   PERIOD_LABELS,
   goalProgress,
   monthsInPeriod,
+  periodOutlook,
   periodTotals,
   yearElapsed,
   type BreakdownRow,
@@ -24,7 +25,7 @@ import {
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { BannerFx } from "./banner-fx";
-import { AgentPerformanceBand, ExpensesBand, FreshnessLine, MoneyChart, SitesBand } from "./bands";
+import { AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, MoneyChart, SitesBand } from "./bands";
 import { GoalsCard, StatusCard } from "./cards";
 
 /**
@@ -60,6 +61,8 @@ interface Summary {
   goals: GoalTarget[];
   goalsError: string | null;
   months: MonthMetrics[];
+  /** The months that haven't begun, through next December, with the closings on their calendar; none with the sample */
+  upcoming?: MonthMetrics[];
   sample: boolean;
   /** When the Salesforce report last came through */
   syncedAt: string | null;
@@ -207,17 +210,23 @@ export default function WarRoomPage() {
     [summary, now],
   );
 
+  // The year's months so far and the ones to come: next year, as a period, is made of the latter (Jeff, 2026-12-21).
+  const allMonths = useMemo(() => (summary ? [...summary.months, ...(summary.upcoming ?? [])] : []), [summary]);
+
   const totals = useMemo(
     () =>
-      summary
-        ? periodTotals(monthsInPeriod(summary.months, period, now), summary.sample ? undefined : summary.expensesThrough)
-        : null,
-    [summary, period, now],
+      summary ? periodTotals(monthsInPeriod(allMonths, period, now), summary.sample ? undefined : summary.expensesThrough) : null,
+    [summary, allMonths, period, now],
   );
+
+  // What the period still expects from the closings on the calendar, and the window that lists them.
+  const outlook = useMemo(() => (summary && !summary.sample ? periodOutlook(allMonths, period, now) : null), [summary, allMonths, period, now]);
+  const [closingsOpen, setClosingsOpen] = useState(false);
+  const closingMonths = useMemo(() => (outlook ? [...new Set([...outlook.lapsedMonths, ...outlook.expectedMonths])].sort() : []), [outlook]);
 
   // The period's months: the chart draws them (Jeff, 2026-12-19: it follows the period picked, as the tiles
   // above it do), and the lower bands add them up, against the ones before.
-  const chartMonths = useMemo(() => (summary ? monthsInPeriod(summary.months, period, now) : []), [summary, period, now]);
+  const chartMonths = useMemo(() => (summary ? monthsInPeriod(allMonths, period, now) : []), [summary, allMonths, period, now]);
   const periodMonths = useMemo(() => chartMonths.map((m) => m.month), [chartMonths]);
   const previousMonths = useMemo(() => previousPeriodMonths(period, now), [period, now]);
 
@@ -298,6 +307,8 @@ export default function WarRoomPage() {
             loadBands();
           }}
           chart={summary && !summary.sample ? <MoneyChart months={chartMonths} expenses={bands?.expenseMonths ?? null} /> : null}
+          outlook={outlook}
+          onOpenClosings={() => setClosingsOpen(true)}
         />
         {/* The bands below are real numbers only: nothing to show beside sample figures. */}
         {summary && !summary.sample && (
@@ -330,10 +341,12 @@ export default function WarRoomPage() {
               periodLabel={PERIOD_LABELS[period]}
               loading={!bands && !bandsFailed}
               onGoalsSaved={loadBands}
+              nextYear={period === "next_year"}
             />
             <FreshnessLine feeds={bands?.feeds ?? null} contractsPull={contractsPull} onPullContracts={pullContracts} />
           </>
         )}
+        {closingsOpen && <ExpectedClosings months={closingMonths} label={PERIOD_LABELS[period]} onClose={() => setClosingsOpen(false)} />}
       </div>
     </div>
   );

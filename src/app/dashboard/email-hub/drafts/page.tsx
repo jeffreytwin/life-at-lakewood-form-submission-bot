@@ -2368,8 +2368,9 @@ function EmailDraftsPageInner() {
         </div>
       )}
 
-      {/* Who has had how many hand raises this month, for choosing an agent to CC (Jeff, 2026-12-15). */}
-      {statusFilter === "drafted" && <LeadDistributionCard style={{ marginTop: 20 }} />}
+      {/* Who has had how many hand raises this month, for choosing an agent to CC (Jeff, 2026-12-15). Only
+          with a draft waiting (Jeff, 2026-12-21): with none there is no one to CC, so no chart. */}
+      {statusFilter === "drafted" && !error && !loading && filteredDrafts.length > 0 && <LeadDistributionCard style={{ marginTop: 20 }} />}
     </>
   );
 }

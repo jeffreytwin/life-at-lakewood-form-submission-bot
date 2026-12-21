@@ -16,9 +16,14 @@ const contract = (id: string, month: string, agent: string | null, postSplit: nu
   agentCommission: postSplit,
 });
 
-const state = vi.hoisted(() => ({ asked: [] as string[][], fail: false }));
+const state = vi.hoisted(() => ({ asked: [] as string[][], closingsAsked: [] as string[][], fail: false }));
 
 vi.mock("@/lib/war-room/store", () => ({
+  listOpenClosings: vi.fn(async (months: string[]) => {
+    state.closingsAsked.push(months);
+    if (state.fail) throw new Error("relation wr_contracts does not exist");
+    return [{ ...contract("006X", "2026-10", "Ada Park", 4200), closingDate: "2026-12-23" }];
+  }),
   listMonthContracts: vi.fn(async (months: string[]) => {
     state.asked.push(months);
     if (state.fail) throw new Error("relation wr_contracts does not exist");
@@ -38,6 +43,7 @@ const ids = async (res: Response) => ((await res.json()).contracts as { id: stri
 
 beforeEach(() => {
   state.asked = [];
+  state.closingsAsked = [];
   state.fail = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -91,6 +97,25 @@ describe("GET /api/internal/war-room/contracts", () => {
       expect((await get(query)).status).toBe(400);
     }
     expect(state.asked).toEqual([]);
+  });
+
+  it("gives the unclosed closings of the months asked for, with today's date to tell the lapsed ones by", async () => {
+    const res = await get("?closing=2026-12,2027-01");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.closing).toEqual(["2026-12", "2027-01"]);
+    expect(body.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(body.contracts).toEqual([{ ...contract("006X", "2026-10", "Ada Park", 4200), closingDate: "2026-12-23" }]);
+    expect(state.closingsAsked).toEqual([["2026-12", "2027-01"]]);
+    // It is its own question: the contracts booked in a month are not read for it.
+    expect(state.asked).toEqual([]);
+    for (const query of ["?closing=", "?closing=2026", "?closing=2026-13", "?closing=2026-12,dec"]) {
+      expect((await get(query)).status).toBe(400);
+    }
+    state.fail = true;
+    const failed = await get("?closing=2026-12");
+    expect(failed.status).toBe(500);
+    expect((await failed.json()).error).toContain("wr_contracts");
   });
 
   it("says so when the contracts can't be read", async () => {
