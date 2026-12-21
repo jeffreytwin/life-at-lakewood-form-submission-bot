@@ -188,8 +188,19 @@ describe("a boat rack or a garage condo is not shown; a studio is", () => {
     // 170 Roosevelt Drive 8 (294 sq ft, $325,000) and 5830 Midnight Pass Road 8 and 9 (392 sq ft).
     expect(classifyListing({ ...active, bedrooms: 0, living_area: 294 }, ctx)).toMatchObject({ kind: "eligible" });
     expect(classifyListing({ ...active, bedrooms: 0, living_area: 392 }, ctx)).toMatchObject({ kind: "eligible" });
-    // A condo-hotel room is a studio too.
-    expect(classifyListing({ ...active, property_sub_type: "Condo - Hotel", bedrooms: 0, living_area: 348 }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(notAHome({ property_sub_type: "Condominium", bedrooms: 0 })).toBeNull();
+  });
+
+  it("rules out a hotel room, and keeps a resort condo with bedrooms (Jeff, 2026-12-21: the hotel-condo rooms too)", () => {
+    // A 348 sq ft room at the Ramada, $89,000: a Condo - Hotel with 0 bedrooms.
+    const room = classifyListing({ ...active, property_sub_type: "Condo - Hotel", bedrooms: 0, living_area: 348 }, ctx);
+    expect(room).toMatchObject({ kind: "ineligible", reason: "not_a_home" });
+    expect((room as { detail: string }).detail).toContain("a hotel room");
+    expect(notAHome({ property_sub_type: "Condo-Hotel", bedrooms: 0 })).toContain("a hotel room");
+    // 4621 Gulf of Mexico Drive 11D at Casa del Mar (two bedrooms), The Resort at Longboat Key Club's 2601.
+    expect(classifyListing({ ...active, property_sub_type: "Condo - Hotel", bedrooms: 2, living_area: 756 }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(classifyListing({ ...active, property_sub_type: "Condo - Hotel", bedrooms: 1, living_area: 744 }, ctx)).toMatchObject({ kind: "eligible" });
+    // A studio in an ordinary condominium is still a studio.
     expect(notAHome({ property_sub_type: "Condominium", bedrooms: 0 })).toBeNull();
   });
 
