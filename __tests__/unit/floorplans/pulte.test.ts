@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { communityIdOf, extractPulteGroup, fromItsHomes, homeFromRecord, pageDrawings, planFromRecord, pulteDrawings, pulteGallery, type PulteHome, type PultePlan } from "@/lib/floorplans/extractors/pulte";
+import { resolveExtractor } from "@/lib/floorplans/sync";
+import { planSlug } from "@/lib/floorplans/writeback";
 
 const ORIGIN = "https://www.pulte.com";
 const RIVERSONG = "https://www.pulte.com/homes/florida/tampa/parrish/riversong-211407";
@@ -279,5 +281,41 @@ describe("extractPulteGroup", () => {
     });
     const [plan] = await extractPulteGroup({ url: RIVERSONG });
     expect(plan.blueprintImages).toEqual([drawing]);
+  });
+});
+
+describe("DiVosta Homes: a builder of its own on PulteGroup's feeds (Jeff, 2026-12-21)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const TALON = "https://www.divosta.com/homes/florida/sarasota/nokomis/talon-preserve-on-palmer-ranch-210364";
+
+  it("is read by the engine Pulte and Centex are read by, whatever its method says", () => {
+    const engine = resolveExtractor("Pulte Homes", "fetch_claude");
+    expect(engine).toBe(extractPulteGroup);
+    expect(resolveExtractor("Centex Homes", "fetch_claude")).toBe(engine);
+    expect(resolveExtractor("DiVosta Homes", "fetch_claude")).toBe(engine);
+    // Del Webb is not a builder here: its communities are Pulte Homes' connections.
+    expect(resolveExtractor("Del Webb", null)).toBeNull();
+  });
+
+  it("reads Talon Preserve's plans from divosta.com's own feeds", async () => {
+    const asked: string[] = [];
+    const mystique: PultePlan = { ...daylen, id: 691690, planName: "Mystique", price: 594990, pageURL: "/homes/florida/sarasota/nokomis/talon-preserve-on-palmer-ranch-210364/mystique-691690" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        asked.push(url);
+        return url.includes("/api/plan/homeplans") ? new Response(JSON.stringify([mystique]), { status: 200 }) : url.includes("/api/plan/qmiplans") ? new Response("[]", { status: 200 }) : new Response("", { status: 404 });
+      })
+    );
+    const got = await extractPulteGroup({ url: TALON });
+    expect(communityIdOf(TALON)).toBe("210364");
+    expect(asked).toEqual(expect.arrayContaining(["https://www.divosta.com/api/plan/homeplans?communityId=210364", "https://www.divosta.com/api/plan/qmiplans?communityId=210364"]));
+    expect(got.map((p) => p.name)).toEqual(["Mystique"]);
+    expect(got[0]).toMatchObject({ price: 594990, sourceUrl: `${TALON}/mystique-691690` });
+  });
+
+  it("gives its rows a page address that names DiVosta", () => {
+    expect(planSlug("Mystique Grande", "Talon Preserve", "DiVosta Homes")).toBe("mystique-grande-talon-preserve-divosta-homes");
   });
 });

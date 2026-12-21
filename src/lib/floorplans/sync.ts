@@ -92,9 +92,12 @@ const BUILDER_EXTRACTORS: Record<string, Extractor> = {
   "DRB Homes": extractDrb,
   "D.R. Horton": extractDrHorton,
   // PulteGroup's brands share one site and its feeds (pulte.ts); Del Webb's
-  // communities are filed under Pulte Homes.
+  // communities are filed under Pulte Homes. DiVosta is a builder of its
+  // own, as Centex is (Jeff, 2026-12-21: Talon Preserve is DiVosta's, and
+  // Del Webb stays under Pulte); divosta.com serves the same two feeds.
   "Pulte Homes": extractPulteGroup,
   "Centex Homes": extractPulteGroup,
+  "DiVosta Homes": extractPulteGroup,
   "Lee Wetherington": extractLeeWetherington,
   // WestBay's pages draw their plans from its own feeds (westbay.ts).
   "Homes by WestBay": extractWestBay,
