@@ -15,6 +15,9 @@ export type ReasonCode =
   | "mls_revoked"
   | "not_in_feed"
   | "new_construction"
+  | "fractional_ownership"
+  | "no_bedrooms"
+  | "garage_count"
   | "manual_refresh";
 
 export interface LsSite {

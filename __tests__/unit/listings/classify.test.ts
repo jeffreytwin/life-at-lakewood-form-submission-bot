@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyListing, matchVillage, type ClassifyListing } from "@/lib/listings/classify";
+import { classifyListing, implausibleGarageSpaces, isFractionalOwnership, matchVillage, type ClassifyListing } from "@/lib/listings/classify";
 import type { VillageWithTerms } from "@/lib/listings/types";
 
 const village = (name: string, terms: Array<[string, string | null] | [string, string | null, string | null]>): VillageWithTerms => ({
@@ -136,5 +136,105 @@ describe("classifyListing", () => {
     expect(classifyListing({ ...active, new_construction: undefined }, ctx)).toMatchObject({ kind: "eligible" });
     // Status and property type are decided first, so their reasons still win.
     expect(classifyListing({ ...builder, standard_status: "Pending" }, ctx)).toMatchObject({ reason: "status_change" });
+  });
+});
+
+// Jeff, 2026-12-21: strange MLS data on Life At Sarasota. The figures below
+// are the listings as the MLS had them that day.
+describe("fractional ownership is not shown", () => {
+  it("rules out a share of a home by the MLS's Ownership field, given or in the raw record", () => {
+    // 915 Seaside Drive 312, weeks 16-17: a sixteenth of a Siesta Key condo at $48,000.
+    const share = { ...active, bedrooms: 3, living_area: 1750, raw: { Ownership: "Fractional", GarageSpaces: 1 } };
+    const out = classifyListing(share, ctx);
+    expect(out).toMatchObject({ kind: "ineligible", reason: "fractional_ownership" });
+    expect((out as { detail: string }).detail).toContain("a share of a home");
+    expect(classifyListing({ ...active, ownership: "Fractional" }, ctx)).toMatchObject({ reason: "fractional_ownership" });
+    expect(isFractionalOwnership("fractional")).toBe(true);
+    expect(isFractionalOwnership("Timeshare")).toBe(true);
+    expect(isFractionalOwnership("Time Share")).toBe(true);
+  });
+
+  it("keeps every other kind of ownership, and a record that names none", () => {
+    for (const ownership of ["Fee Simple", "Condominium", "Co-op", "Leasehold", "", null, undefined]) {
+      expect(isFractionalOwnership(ownership)).toBe(false);
+      expect(classifyListing({ ...active, ownership }, ctx)).toMatchObject({ kind: "eligible" });
+    }
+    // The remarks are not read: "a fraction of the cost" is an ordinary condo.
+    expect(classifyListing({ ...active, raw: { Ownership: "Condominium", PublicRemarks: "a sleek urban lifestyle at a fraction of the cost" } }, ctx)).toMatchObject({ kind: "eligible" });
+  });
+});
+
+describe("a listing with no bedrooms is not shown, unless it is land", () => {
+  const landCtx = { ...ctx, propertyTypes: ["Residential", "Land"] };
+
+  it("rules out a boat rack or garage condo, which the MLS leaves blank, and a studio, which it files as 0", () => {
+    const rack = classifyListing({ ...active, property_sub_type: "Dock-Rackominium", bedrooms: null }, ctx);
+    expect(rack).toMatchObject({ kind: "ineligible", reason: "no_bedrooms" });
+    expect((rack as { detail: string }).detail).toContain("gives none for this Dock-Rackominium");
+    const studio = classifyListing({ ...active, bedrooms: 0, living_area: 392 }, ctx);
+    expect(studio).toMatchObject({ kind: "ineligible", reason: "no_bedrooms" });
+    expect((studio as { detail: string }).detail).toContain("says 0");
+  });
+
+  it("keeps land, which has no bedrooms to count", () => {
+    const lot = { ...active, property_type: "Land", property_sub_type: null };
+    expect(classifyListing({ ...lot, bedrooms: null }, landCtx)).toMatchObject({ kind: "eligible" });
+    expect(classifyListing({ ...lot, bedrooms: 0 }, landCtx)).toMatchObject({ kind: "eligible" });
+  });
+
+  it("keeps a home with a bedroom, and does not judge a listing whose bedrooms were not loaded", () => {
+    expect(classifyListing({ ...active, bedrooms: 1 }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(classifyListing({ ...active }, ctx)).toMatchObject({ kind: "eligible" });
+  });
+});
+
+describe("a garage count the home could not hold is not shown", () => {
+  it("rules out the mistakes", () => {
+    // 770 Palm Avenue 1603: 33 spaces for a 1,284 sq ft condo.
+    const palm = classifyListing({ ...active, bedrooms: 2, living_area: 1284, raw: { GarageSpaces: 33, Ownership: "Condominium" } }, ctx);
+    expect(palm).toMatchObject({ kind: "ineligible", reason: "garage_count" });
+    expect((palm as { detail: string }).detail).toContain("33 spaces for 1,284 sq ft of home");
+    expect(implausibleGarageSpaces(2319, 1316)).toBe(true);
+    expect(implausibleGarageSpaces(30, 2112)).toBe(true);
+    expect(implausibleGarageSpaces(25, 2165)).toBe(true);
+    // A count the record gives as text is read the same way.
+    expect(implausibleGarageSpaces("33", 1284)).toBe(true);
+  });
+
+  it("keeps the big garages that are real", () => {
+    // 4205 Higel Avenue: twelve spaces, 7,003 sq ft. Longboat Club Road: fifteen, 11,257.
+    expect(classifyListing({ ...active, bedrooms: 4, living_area: 7003, garage_spaces: 12 }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(classifyListing({ ...active, bedrooms: 5, living_area: 11257, garage_spaces: 15 }, ctx)).toMatchObject({ kind: "eligible" });
+    // Ten in a 60x40 garage beside a 2,144 sq ft house, eight beside a 1,541 sq ft one.
+    expect(implausibleGarageSpaces(10, 2144)).toBe(false);
+    expect(implausibleGarageSpaces(8, 1541)).toBe(false);
+    expect(implausibleGarageSpaces(30, 12789)).toBe(false);
+  });
+
+  it("never questions an ordinary count, or a record with none", () => {
+    for (const spaces of [0, 1, 2, 3, 4, null, undefined, "", "n/a"]) expect(implausibleGarageSpaces(spaces, 600)).toBe(false);
+    expect(classifyListing({ ...active, bedrooms: 1, living_area: 450, garage_spaces: 4 }, ctx)).toMatchObject({ kind: "eligible" });
+  });
+
+  it("with no living area to weigh it against, believes a count up to twenty", () => {
+    expect(implausibleGarageSpaces(12, null)).toBe(false);
+    expect(implausibleGarageSpaces(20, 0)).toBe(false);
+    expect(implausibleGarageSpaces(21, null)).toBe(true);
+  });
+});
+
+describe("the three checks among the others", () => {
+  it("come after status and property type, whose reasons still win, and before the neighborhood", () => {
+    const share = { ...active, ownership: "Fractional" };
+    expect(classifyListing({ ...share, standard_status: "Pending" }, ctx)).toMatchObject({ reason: "status_change" });
+    expect(classifyListing({ ...share, property_type: "Residential Lease" }, ctx)).toMatchObject({ reason: "property_type" });
+    expect(classifyListing({ ...share, subdivision: "NOWHERE" }, ctx)).toMatchObject({ reason: "fractional_ownership" });
+    expect(classifyListing({ ...active, bedrooms: 0, subdivision: "NOWHERE" }, ctx)).toMatchObject({ reason: "no_bedrooms" });
+  });
+
+  it("a listing the site never held is simply not added; one it holds is removed", () => {
+    const share = { ...active, ownership: "Fractional" };
+    expect(classifyListing(share, { ...ctx, known: false })).toMatchObject({ kind: "ineligible", reason: "fractional_ownership" });
+    expect(classifyListing(share, { ...ctx, known: true, mode: "full" })).toMatchObject({ kind: "ineligible", reason: "fractional_ownership" });
   });
 });

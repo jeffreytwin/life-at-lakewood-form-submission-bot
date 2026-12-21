@@ -96,7 +96,7 @@ export async function listUnmatchedListings(siteId: string): Promise<UnmatchedVi
     selectAll<UnmatchedCandidate>("load unmatched candidates", (from, to) =>
       supabase
         .from("ls_listings")
-        .select("listing_id, standard_status, property_type, property_sub_type, city, postal_city, subdivision, street_text, mlg_can_view, new_construction, list_price")
+        .select("listing_id, standard_status, property_type, property_sub_type, city, postal_city, subdivision, street_text, mlg_can_view, new_construction, list_price, bedrooms, living_area, garage_spaces:raw->GarageSpaces, ownership:raw->>Ownership")
         .eq("in_feed", true)
         .eq("standard_status", "Active")
         .in("property_type", site.property_types ?? [])

@@ -2477,3 +2477,43 @@ Crosswind's:
    tint in the Email Hub, neither of which was known on 2026-11-30. Both
    done on 2026-12-02: the button is the shared artwork on the logo gold,
    the tint is orange.
+
+## Strange MLS data kept off the sites (2026-12-21)
+
+Jeff, looking at Life At Sarasota: a condo with a 33 car garage, listings
+with no bedrooms, and listings under $100,000 that turned out to be shares
+of a condo. Three checks in `classify.ts`, on every site, after status and
+property type and before the neighborhood match. Each has its own reason
+code (migration 115), so the Hub says why a listing is not shown.
+
+- **`fractional_ownership`.** RESO `Ownership` is "Fractional" (or a
+  timeshare). Six were live, all at The Residences on Siesta Key Beach
+  (915 Seaside Drive), $20,000 to $80,000 for a sixteenth or an eighth.
+  Every listing under $100,000 on the site was one of these; the next
+  cheapest was a real condo at $119,000. Only the field is read. The
+  remarks are not: "a fraction of the cost" is an ordinary condo, and
+  "includes 1/14" was a fee-simple house with a share of a dock.
+- **`no_bedrooms`.** A listing that is not land and has no bedroom. The MLS
+  leaves the count blank for boat racks ("Dock-Rackominium", 86 in the
+  engine's pool that day) and garage condos (21), and files studios as 0
+  (15 condos, 6 condo-hotel units). Jeff's rule is any of them, so the
+  studios go too: three were live (170 Roosevelt Drive 8, 5830 Midnight
+  Pass Road 8 and 9) beside two boat racks at Phillippi Harbor Club. Land
+  is not judged; Longboat Key's lots have no count.
+- **`garage_count`.** A garage count the home could not hold. Big counts
+  are real on big homes (Jeff: "the 12 car garage is real and should be on
+  the website"), so the count is weighed against the living area rather
+  than capped: from five spaces up, fewer than 125 sq ft of home per space
+  is taken for a typing mistake. The mistakes that day ran from 1 to 87 sq
+  ft a space (33 spaces on 770 Palm Avenue 1603's 1,284 sq ft, which has
+  one assigned space); the real ones started at 193. With no living area to
+  weigh against, a count above twenty is not believed. The listing is kept
+  off until the MLS record is corrected, and its removal is logged as a
+  warning, since it is a judgement about the record.
+
+A listing a site already holds comes off when it is next pulled: at once if
+the MLS record changes, otherwise on the nightly full run. The twelve live
+on Life At Sarasota on 2026-12-21 were marked removed by hand the same day.
+The neighborhoods' active ranges are worked out from the live rows each
+run, so Downtown Sarasota's "1 - 33 Car" and Siesta Key's "$0s - $17M"
+correct themselves; the all-time ranges had not taken either in.
