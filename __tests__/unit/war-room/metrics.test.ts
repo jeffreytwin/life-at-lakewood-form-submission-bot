@@ -274,6 +274,23 @@ describe("income still expected from the closings on the calendar", () => {
     expect(closingsOutlook(closings, "2026-09", "2026-12-21")).toEqual({});
   });
 
+  it("goes by the Estimated Close Date, and by the Closing Date only without one", () => {
+    const estimated = (estimatedCloseDate: string | null, closingDate: string | null, ownerCommission: number): BookedFigures => ({ ...closing(closingDate, "Inspection", ownerCommission), estimatedCloseDate });
+    const dated = [
+      // No closing date yet: expected all the same.
+      estimated("2027-02-10", null, 9000),
+      // The two disagree: the estimated one says which month.
+      estimated("2027-02-20", "2027-03-05", 4000),
+      estimated("2027-03-15", "2027-02-25", 1000),
+      // No estimated date: the closing date stands in.
+      estimated(null, "2027-02-28", 500),
+    ];
+    expect(closingsOutlook(dated, "2027-02", "2026-12-21")).toEqual({ expectedIncome: 13500, expectedClosings: 3 });
+    expect(closingsOutlook(dated, "2027-03", "2026-12-21")).toEqual({ expectedIncome: 1000, expectedClosings: 1 });
+    // Lapsed goes by the same date.
+    expect(closingsOutlook([estimated("2026-12-10", "2026-12-28", 700)], "2026-12", "2026-12-21")).toEqual({ lapsedIncome: 700, lapsedClosings: 1 });
+  });
+
   it("puts them on the year's months, and leaves the months alone without the closings", () => {
     const { months } = buildMonthMetrics({ year: 2026, now: DEC, contracts: [], expenses: [], closings });
     expect(months).toHaveLength(12);
@@ -350,6 +367,25 @@ describe("income still expected from the closings on the calendar", () => {
     expect(monthsInPeriod(all, "next_year", DEC).map((m) => m.month)).toEqual(Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`));
     // The year to date stops at this month, months to come or not.
     expect(monthsInPeriod(all, "ytd", DEC)).toHaveLength(12);
+  });
+
+  it("counts the month in progress's expected income in realized profit, and never in income received", () => {
+    const { months } = buildMonthMetrics({
+      year: 2026,
+      now: DEC,
+      contracts: [],
+      expenses: [{ month: "2026-12", category: "software", amount: 1000 }],
+      closings,
+      income: [
+        { month: "2026-11", amount: 3000 },
+        { month: "2026-12", amount: 5000 },
+      ],
+    });
+    // December: 5,000 in, 10,000.25 still to come, 1,000 spent.
+    expect(periodTotals(monthsInPeriod(months, "month", DEC), "2026-12")).toMatchObject({ realizedIncome: 5000, realizedExpected: 10000.25, realizedProfit: 14000.25 });
+    // A month that is over expects nothing more, lapsed closings or not.
+    expect(periodTotals(monthsInPeriod(months, "last_month", DEC), "2026-12")).toMatchObject({ realizedIncome: 3000, realizedExpected: 0, realizedProfit: 3000 });
+    expect(periodTotals(monthsInPeriod(months, "ytd", DEC), "2026-12")).toMatchObject({ realizedIncome: 8000, realizedExpected: 10000.25, realizedProfit: 17000.25 });
   });
 
   it("looks to the end of the quarter and of the year from a month in the middle", () => {

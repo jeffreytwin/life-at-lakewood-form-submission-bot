@@ -296,6 +296,7 @@ export async function replaceContracts(months: string[], rows: BookedContract[])
 interface ContractRow {
   contract_month: string;
   closing_date: string | null;
+  estimated_close_date?: string | null;
   stage: string | null;
   lead_source: string | null;
   owner_name: string | null;
@@ -311,6 +312,7 @@ const amount = (v: number | string | null): number | null => (v === null || !Num
 const toFigures = (r: ContractRow): BookedFigures => ({
   contractMonth: r.contract_month,
   closingDate: r.closing_date,
+  estimatedCloseDate: r.estimated_close_date ?? null,
   stage: r.stage,
   leadSource: r.lead_source,
   ownerName: r.owner_name,
@@ -354,7 +356,16 @@ export async function listMonthContracts(months: string[]): Promise<MonthContrac
 }
 
 /**
- * The contracts with a closing date in `months` that Salesforce doesn't
+ * A filter for the contracts expected to close from `from` through
+ * `through` ("2026-01-01"): by Estimated Close Date, and by Closing Date
+ * for a contract without one (metrics.ts, expectedCloseDate).
+ */
+const expectedBetween = (from: string, through: string) =>
+  `and(estimated_close_date.gte.${from},estimated_close_date.lte.${through}),` +
+  `and(estimated_close_date.is.null,closing_date.gte.${from},closing_date.lte.${through})`;
+
+/**
+ * The contracts expected to close in `months` that Salesforce doesn't
  * have down as Closed - Won, soonest first: the closings behind the
  * income a month still expects, and the ones whose date has gone by
  * (metrics.ts, closingsOutlook).
@@ -363,19 +374,19 @@ export async function listOpenClosings(months: string[]): Promise<MonthContract[
   if (months.length === 0) return [];
   const sorted = [...months].sort();
   const [y, m] = sorted[sorted.length - 1].split("-").map(Number);
+  const lastDay = `${sorted[sorted.length - 1]}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
   const { data, error } = await supabase
     .from("wr_contracts")
     .select(
-      "salesforce_opportunity_id, contract_month, opportunity_name, account_name, owner_name, lead_source, stage, closing_date, offering_amount, revenue, owner_commission, agent_commission",
+      "salesforce_opportunity_id, contract_month, opportunity_name, account_name, owner_name, lead_source, stage, closing_date, estimated_close_date, offering_amount, revenue, owner_commission, agent_commission",
     )
-    .gte("closing_date", `${sorted[0]}-01`)
-    .lt("closing_date", m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`)
-    .order("closing_date", { ascending: true })
-    .order("owner_commission", { ascending: false })
+    .or(expectedBetween(`${sorted[0]}-01`, lastDay))
     .range(0, MAX_ROWS - 1);
   if (error) throw error;
+  const due = (r: { estimated_close_date: string | null; closing_date: string | null }) => r.estimated_close_date ?? r.closing_date ?? "";
   return (data ?? [])
-    .filter((r) => months.includes(String(r.closing_date).slice(0, 7)) && !isClosedWon(r.stage))
+    .filter((r) => months.includes(due(r).slice(0, 7)) && !isClosedWon(r.stage))
+    .sort((a, b) => due(a).localeCompare(due(b)) || (Number(b.owner_commission) || 0) - (Number(a.owner_commission) || 0))
     .map((r) => ({
       id: r.salesforce_opportunity_id,
       month: r.contract_month,
@@ -385,6 +396,7 @@ export async function listOpenClosings(months: string[]): Promise<MonthContract[
       site: r.lead_source,
       stage: r.stage,
       closingDate: r.closing_date,
+      estimatedCloseDate: r.estimated_close_date,
       dealSize: amount(r.offering_amount),
       preSplit: Number(r.revenue) || 0,
       postSplit: Number(r.owner_commission) || 0,
@@ -393,16 +405,11 @@ export async function listOpenClosings(months: string[]): Promise<MonthContract[
 }
 
 const CONTRACT_COLUMNS =
-  "salesforce_opportunity_id, contract_month, closing_date, stage, lead_source, owner_name, revenue, owner_commission, offering_amount, agent_commission";
+  "salesforce_opportunity_id, contract_month, closing_date, estimated_close_date, stage, lead_source, owner_name, revenue, owner_commission, offering_amount, agent_commission";
 
-/** The contracts with a closing date from `from` through `through` ("2026-01-01"), whenever they were booked. */
+/** The contracts expected to close from `from` through `through` ("2026-01-01"), whenever they were booked. */
 export async function listClosings(from: string, through: string): Promise<BookedFigures[]> {
-  const { data, error } = await supabase
-    .from("wr_contracts")
-    .select(CONTRACT_COLUMNS)
-    .gte("closing_date", from)
-    .lte("closing_date", through)
-    .range(0, MAX_ROWS - 1);
+  const { data, error } = await supabase.from("wr_contracts").select(CONTRACT_COLUMNS).or(expectedBetween(from, through)).range(0, MAX_ROWS - 1);
   if (error) throw error;
   return (data ?? []).map(toFigures);
 }

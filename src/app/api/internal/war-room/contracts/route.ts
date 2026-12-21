@@ -23,11 +23,12 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
  *
  * GET /api/internal/war-room/contracts?closing=2026-12,2027-01
  *
- * The contracts with a closing date in those months that Salesforce
- * doesn't have down as Closed - Won, soonest first (Jeff, 2026-12-21):
- * what is behind the income a period still expects. `today` is the date
- * in Eastern time: a closing dated before it has lapsed, and isn't
- * counted as still to come.
+ * The contracts expected to close in those months (by Estimated Close
+ * Date, and Closing Date without one) that Salesforce doesn't have down
+ * as Closed - Won, soonest first (Jeff, 2026-12-21): what is behind the
+ * income a period still expects. `today` is the date in Eastern time: a
+ * closing expected before it has lapsed, and isn't counted as still to
+ * come.
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;

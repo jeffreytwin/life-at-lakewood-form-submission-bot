@@ -8,7 +8,7 @@
  * lib/war-room/bands.ts.
  */
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   OTHER_SOURCES,
   personKey,
@@ -39,7 +39,7 @@ import {
   type SiteTotals,
 } from "@/lib/war-room/bands";
 import type { ExpenseItem } from "@/lib/war-room/expense-items";
-import { EXPENSE_LABELS, monthLabel } from "@/lib/war-room/metrics";
+import { EXPENSE_LABELS, expectedCloseDate, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
 import { againstLastGoal, money } from "./cards";
@@ -149,13 +149,18 @@ function axisTop(n: number): number {
   return 10 * step;
 }
 
-/** "Booked profit +$40K" in green, "Booked loss −$12K" in red: the words and the sign say it as well as the color. */
-function Result({ label, amount }: { label: string; amount: number }) {
+/**
+ * "Booked profit +$40K" in green, "Booked loss −$12K" in red: the words and
+ * the sign say it as well as the color. `est` marks one that counts what is
+ * still expected, as the tiles above the chart do.
+ */
+function Result({ label, amount, est = false }: { label: string; amount: number; est?: boolean }) {
   const tone = amount > 0 ? "wr-good" : amount < 0 ? "wr-bad" : "";
   return (
     <div className="wr-chart-tip-row">
       <span>
         {label} {amount < 0 ? "loss" : "profit"}
+        {est && " · est."}
       </span>
       <b className={tone}>
         {amount > 0 ? "+" : ""}
@@ -197,8 +202,7 @@ export function MoneyChart({
       booked: m.postSplit,
       received: m.realizedIncome ?? 0,
       spent,
-      adSpend: m.adSpend,
-      other: m.otherExpenses,
+      // The part of spent that is still expected: what QuickBooks is behind on, and the rest of the month in progress.
       estimated: Math.min(spent, Math.max(0, m.projectedExpenses ?? 0)),
       // On top of what has been received: the closings still to come (Jeff, 2026-12-21).
       expected: Math.max(0, m.expectedIncome ?? 0),
@@ -234,7 +238,7 @@ export function MoneyChart({
           {anyEstimate && (
             <span>
               <i className="wr-chart-hatch" style={{ color: SERIES[2].color }} aria-hidden="true" />
-              Estimated
+              Spend still expected
             </span>
           )}
         </div>
@@ -270,7 +274,7 @@ export function MoneyChart({
                     : `${monthLabel(d.month)}: ${money(d.expected)} expected from ${count(d.expectedClosings)} ${d.expectedClosings === 1 ? "closing" : "closings"} to come. Open for the closings`
                   : `${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, received ${money(d.received)}` : ""}${
                       d.expected > 0 ? `, ${money(d.expected)} more expected from closings to come` : ""
-                    }, spent ${money(d.spent)}. Open for its contracts and expenses`
+                    }, spent ${money(d.spent - d.estimated)}${d.estimated > 0 ? `, ${money(d.estimated)} more spend expected` : ""}. Open for its contracts and expenses`
               }
             >
               <div className="wr-chart-bars">
@@ -309,41 +313,36 @@ export function MoneyChart({
                     </>
                   ) : (
                     <>
-                      {series.map((s) => (
-                        <div key={s.key} className="wr-chart-tip-row">
-                          <span>
-                            <i style={{ background: s.color }} aria-hidden="true" />
-                            {s.label}
-                          </span>
-                          <b>{money(d[s.key])}</b>
-                        </div>
-                      ))}
-                      {d.expected > 0 && (
-                        <div className="wr-chart-tip-row">
-                          <span>
-                            <i className="wr-chart-hatch" style={{ color: SERIES[1].color }} aria-hidden="true" />
-                            Income still expected
-                          </span>
-                          <b>{money(d.expected)}</b>
-                        </div>
-                      )}
-                      <div className="wr-chart-tip-row wr-chart-tip-sub">
-                        <span>Ad spend</span>
-                        <b>{money(d.adSpend)}</b>
-                      </div>
-                      <div className="wr-chart-tip-row wr-chart-tip-sub">
-                        <span>Other expenses</span>
-                        <b>{money(d.other)}</b>
-                      </div>
-                      {d.estimated > 0 && (
-                        <div className="wr-chart-tip-row wr-chart-tip-sub">
-                          <span>Of which estimated</span>
-                          <b>{money(d.estimated)}</b>
-                        </div>
-                      )}
+                      {/* Each thing with what is still expected of it right under it (Jeff, 2026-12-21). What the spending
+                          is made of is a click away, so it isn't listed here. */}
+                      {series.map((s) => {
+                        // Spent is what QuickBooks has; the rest of the bar is still expected.
+                        const more = s.key === "received" ? d.expected : s.key === "spent" ? d.estimated : 0;
+                        return (
+                          <Fragment key={s.key}>
+                            <div className="wr-chart-tip-row">
+                              <span>
+                                <i style={{ background: s.color }} aria-hidden="true" />
+                                {s.label}
+                              </span>
+                              <b>{money(s.key === "spent" ? d.spent - d.estimated : d[s.key])}</b>
+                            </div>
+                            {more > 0 && (
+                              <div className="wr-chart-tip-row">
+                                <span>
+                                  <i className="wr-chart-hatch" style={{ color: s.color }} aria-hidden="true" />
+                                  {s.key === "received" ? "Income still expected" : "Spend still expected"}
+                                </span>
+                                <b>{money(more)}</b>
+                              </div>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                      {/* Both count what is still expected: all of the spending, and for realized the income to come. */}
                       <div className="wr-chart-tip-result">
-                        <Result label="Booked" amount={d.booked - d.spent} />
-                        {hasReceived && <Result label="Realized" amount={d.received - d.spent} />}
+                        <Result label="Booked" amount={d.booked - d.spent} est={d.estimated > 0} />
+                        {hasReceived && <Result label="Realized" amount={d.received + d.expected - d.spent} est={d.estimated > 0 || d.expected > 0} />}
                       </div>
                     </>
                   )}
@@ -368,15 +367,23 @@ export function MoneyChart({
                     Income expected
                   </th>
                 )}
-                {!ahead && <th style={NUM}>Spent</th>}
-                {anyEstimate && <th style={NUM}>Of which estimated</th>}
                 {!ahead && (
-                  <th style={NUM} title="Booked (post-split) less spent">
+                  <th style={NUM} title="What QuickBooks has for the month">
+                    Spent
+                  </th>
+                )}
+                {anyEstimate && (
+                  <th style={NUM} title="What QuickBooks looks behind on, and the rest of the month in progress">
+                    Spend still expected
+                  </th>
+                )}
+                {!ahead && (
+                  <th style={NUM} title="Booked (post-split) less spent and spend still expected">
                     Booked Profit / Loss
                   </th>
                 )}
                 {!ahead && hasReceived && (
-                  <th style={NUM} title="Income received less spent">
+                  <th style={NUM} title="Income received and still expected, less spent and spend still expected">
                     Realized Profit / Loss
                   </th>
                 )}
@@ -399,10 +406,10 @@ export function MoneyChart({
                   {!ahead && hasReceived && <td style={NUM}>{money(d.received)}</td>}
                   {ahead && <td style={NUM}>{dash(d.expectedClosings, count(d.expectedClosings))}</td>}
                   {anyExpected && <td style={NUM}>{dash(d.expected, money(d.expected))}</td>}
-                  {!ahead && <td style={NUM}>{money(d.spent)}</td>}
+                  {!ahead && <td style={NUM}>{money(d.spent - d.estimated)}</td>}
                   {anyEstimate && <td style={NUM}>{dash(d.estimated, money(d.estimated))}</td>}
                   {!ahead && <ResultCell amount={d.booked - d.spent} />}
-                  {!ahead && hasReceived && <ResultCell amount={d.received - d.spent} />}
+                  {!ahead && hasReceived && <ResultCell amount={d.received + d.expected - d.spent} />}
                 </tr>
               ))}
             </tbody>
@@ -426,16 +433,16 @@ const fullDate = (date: string) =>
 
 /** Closings in a table, soonest first until a heading is clicked, with what they add up to for the business. */
 function ClosingsTable({ closings }: { closings: MonthContract[] }) {
-  type ClosingKey = "closingDate" | "client" | "agent" | "stage" | "dealSize" | "postSplit";
+  type ClosingKey = "closing" | "client" | "agent" | "stage" | "dealSize" | "postSplit";
   const [sort, onSort] = useSort<ClosingKey>();
-  const listed = inOrder(closings, sort, (c, key) => c[key]);
+  const listed = inOrder(closings, sort, (c, key) => (key === "closing" ? expectedCloseDate(c) : c[key]));
   return (
     <div className="table-wrapper wr-month-table">
       <table>
         <thead>
           <tr>
-            <SortTh k="closingDate" sort={sort} onSort={onSort} first="asc" text title="The closing date in Salesforce">
-              Closing
+            <SortTh k="closing" sort={sort} onSort={onSort} first="asc" text title="Estimated Close Date in Salesforce">
+              Est. Closing
             </SortTh>
             <SortTh k="client" sort={sort} onSort={onSort} first="asc" text>
               Client
@@ -457,7 +464,7 @@ function ClosingsTable({ closings }: { closings: MonthContract[] }) {
         <tbody>
           {listed.map((c) => (
             <tr key={c.id}>
-              <td style={{ whiteSpace: "nowrap" }}>{c.closingDate ? fullDate(c.closingDate) : "—"}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{expectedCloseDate(c) ? fullDate(expectedCloseDate(c)!) : "—"}</td>
               <td>
                 {c.client || <span className="text-muted">No name</span>}
                 {c.opportunity && c.opportunity !== c.client && <div className="wr-month-sub">{c.opportunity}</div>}
@@ -484,8 +491,8 @@ function ClosingsTable({ closings }: { closings: MonthContract[] }) {
 
 /**
  * The closings behind the income a period still expects (Jeff,
- * 2026-12-21): every contract with a closing date in `months` that
- * Salesforce doesn't have down as Closed - Won. The ones dated today or
+ * 2026-12-21): every contract expected to close in `months` (by its
+ * Estimated Close Date) that Salesforce doesn't have down as Closed - Won. The ones dated today or
  * later are what is expected. The ones whose date has gone by are listed
  * apart and not counted: they have closed and been paid without the stage
  * being moved, or they slipped (metrics.ts, closingsOutlook). Read when
@@ -518,9 +525,9 @@ export function ExpectedClosings({ months, label, onClose }: { months: string[];
   }, [onClose]);
 
   const shown = wanted === "" ? { today: "", contracts: [] } : read?.wanted === wanted ? read : null;
-  const dated = (shown?.contracts ?? []).filter((c) => c.closingDate !== null);
-  const toCome = dated.filter((c) => c.closingDate! >= (shown?.today ?? ""));
-  const lapsed = dated.filter((c) => c.closingDate! < (shown?.today ?? ""));
+  const dated = (shown?.contracts ?? []).filter((c) => expectedCloseDate(c) !== null);
+  const toCome = dated.filter((c) => expectedCloseDate(c)! >= (shown?.today ?? ""));
+  const lapsed = dated.filter((c) => expectedCloseDate(c)! < (shown?.today ?? ""));
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -546,8 +553,9 @@ export function ExpectedClosings({ months, label, onClose }: { months: string[];
               <ClosingsTable closings={toCome} />
             )}
             <p className="wr-status-foot">
-              The income expected is the post-split on these: contracts with a closing date of today or later that Salesforce doesn&apos;t have as
-              Closed - Won. It moves when a closing date does, and a contract that falls through comes off it.
+              The income expected is the post-split on these: contracts with an Estimated Close Date of today or later that Salesforce
+              doesn&apos;t have as Closed - Won, as its Commission Check Schedule report counts them. It moves when an estimated date does, and a
+              contract that falls through comes off it.
             </p>
             {lapsed.length > 0 && (
               <>
@@ -559,7 +567,7 @@ export function ExpectedClosings({ months, label, onClose }: { months: string[];
                 </h4>
                 <ClosingsTable closings={lapsed} />
                 <p className="wr-status-foot">
-                  Each of these has a closing date before today and a stage other than Closed - Won. Either it closed and the stage was never moved
+                  Each of these has an Estimated Close Date before today and a stage other than Closed - Won. Either it closed and the stage was never moved
                   in Salesforce, in which case its money is already in Income Received, or it slipped and the date is out of date. They can&apos;t
                   be told apart from here, so none is counted as income still to come.
                 </p>
@@ -618,8 +626,11 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
   const sum = (key: "preSplit" | "postSplit") => (contracts ?? []).reduce((s, c) => s + c[key], 0);
   const spending = expenses ? monthExpenses(expenses, m.month) : null;
   const spent = (spending ?? []).reduce((s, t) => s + t.amount, 0);
+  // What the month counts as spent: what QuickBooks has, and what is still expected (Jeff, 2026-12-21).
   const shownSpent = m.adSpend + m.otherExpenses;
+  const stillExpected = Math.min(shownSpent, Math.max(0, m.projectedExpenses ?? 0));
   const result = m.postSplit - shownSpent;
+  const realized = m.realizedIncome === undefined ? null : m.realizedIncome + (m.expectedIncome ?? 0) - shownSpent;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -649,15 +660,36 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
           )}
           <div>
             <span>Spent</span>
-            <b>{money(shownSpent)}</b>
+            <b>{money(shownSpent - stillExpected)}</b>
           </div>
+          {stillExpected > 0 && (
+            <div>
+              <span>Spend still expected</span>
+              <b>{money(stillExpected)}</b>
+            </div>
+          )}
           <div>
-            <span>Booked {result < 0 ? "loss" : "profit"}</span>
+            <span>
+              Booked {result < 0 ? "loss" : "profit"}
+              {stillExpected > 0 && " · est."}
+            </span>
             <b className={result > 0 ? "wr-good" : result < 0 ? "wr-bad" : undefined}>
               {result > 0 ? "+" : ""}
               {money(result)}
             </b>
           </div>
+          {realized !== null && (
+            <div>
+              <span>
+                Realized {realized < 0 ? "loss" : "profit"}
+                {(stillExpected > 0 || expectedClosings > 0) && " · est."}
+              </span>
+              <b className={realized > 0 ? "wr-good" : realized < 0 ? "wr-bad" : undefined}>
+                {realized > 0 ? "+" : ""}
+                {money(realized)}
+              </b>
+            </div>
+          )}
         </div>
 
         {(expectedClosings > 0 || lapsedClosings > 0) && (
@@ -779,7 +811,7 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
                         {EXPENSE_LABELS[t.category]}
                       </button>
                       {t.estimated && (
-                        <span className="wr-est" title="Part of this is an estimate while QuickBooks is behind">
+                        <span className="wr-est" title="Part of this is still expected: QuickBooks is behind, or the month isn't over">
                           est.
                         </span>
                       )}
@@ -803,8 +835,9 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
         )}
         {(m.projectedExpenses ?? 0) > 0 && (
           <p className="wr-status-foot">
-            {money(m.projectedExpenses ?? 0)} of this is an estimate, where QuickBooks looks behind for the month. Only QuickBooks&apos; own
-            entries are listed behind a category.
+            {money(m.projectedExpenses ?? 0)} of this is still expected: what QuickBooks looks behind on for the month, and for a month in
+            progress the rest of it, at the usual figures. The profit above counts it. Only QuickBooks&apos; own entries are listed behind a
+            category.
           </p>
         )}
       </div>
@@ -1938,7 +1971,7 @@ function LineEntries({ open, months, periodLabel, onClose }: { open: OpenLine; m
             {apart && (
               <p className="wr-status-foot">
                 {open.estimated
-                  ? `The line shows ${money(open.shown)} because part of it is an estimate while QuickBooks is behind. Only QuickBooks' own entries are listed.`
+                  ? `The line shows ${money(open.shown)} because part of it is still expected: QuickBooks is behind, or the month isn't over. Only QuickBooks' own entries are listed.`
                   : `The line shows ${money(open.shown)}; these entries add up to ${exact(total)}.`}
               </p>
             )}
@@ -2047,7 +2080,7 @@ export function ExpensesBand({
                           {EXPENSE_LABELS[t.category]}
                         </button>
                         {t.estimated && (
-                          <span className="wr-est" title="Part of this is an estimate while QuickBooks is behind">
+                          <span className="wr-est" title="Part of this is still expected: QuickBooks is behind, or the month isn't over">
                             est.
                           </span>
                         )}
