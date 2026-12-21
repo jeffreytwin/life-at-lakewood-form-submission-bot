@@ -46,13 +46,36 @@ describe("projectExpenses", () => {
     expect(find("2026-11", "marketing")?.estimate).toBe(40500);
   });
 
-  it("holds the month in progress to the share of it gone", () => {
-    // 15 of December's 31 days.
-    expect(find("2026-12", "marketing")?.estimate).toBeCloseTo((40500 * 15) / 31, 2);
+  it("estimates the month in progress whole, whatever share of it has gone", () => {
+    // December 15: the usual figure for all of December, not 15 days of it.
+    expect(find("2026-12", "marketing")).toEqual({ month: "2026-12", category: "marketing", actual: 5500, estimate: 40500, wholeMonth: true });
     // Software's October and November stood, so December goes by September to November.
-    expect(find("2026-12", "software")?.estimate).toBeCloseTo((4300 * 15) / 31, 2);
+    expect(find("2026-12", "software")).toMatchObject({ actual: 100, estimate: 4300, wholeMonth: true });
     // No payroll row at all for December is a figure of nothing.
-    expect(find("2026-12", "payroll")).toMatchObject({ actual: 0 });
+    expect(find("2026-12", "payroll")).toMatchObject({ actual: 0, estimate: 368, wholeMonth: true });
+    // A month that is over is only what QuickBooks is behind on.
+    expect(find("2026-10", "marketing")).not.toHaveProperty("wholeMonth");
+    // The same on the 1st and on the 31st.
+    for (const day of ["2026-12-01T15:00:00Z", "2026-12-31T15:00:00Z"]) {
+      const out = projectExpenses({ year: 2026, now: new Date(day), expenses: REAL }).projections;
+      expect(out.find((p) => p.month === "2026-12" && p.category === "marketing")?.estimate).toBe(40500);
+    }
+  });
+
+  it("counts the month in progress at the usual figure until what is entered comes within a tenth of it", () => {
+    // Most of the way there on the 15th: still the whole month's figure, the rest of it expected.
+    const most = series("software", [4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 3500]);
+    expect(projectExpenses({ year: 2026, now: NOW, expenses: most }).projections).toEqual([
+      { month: "2026-12", category: "software", actual: 3500, estimate: 4000, wholeMonth: true },
+    ]);
+    // Within a tenth of the usual figure, at it, or past it: what QuickBooks has.
+    for (const december of [3600, 4000, 5200]) {
+      const there = series("software", [4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, december]);
+      expect(projectExpenses({ year: 2026, now: NOW, expenses: there }).projections).toEqual([]);
+    }
+    // A month that is over needs to be far below usual: 3,900 of 4,000 in November is November.
+    const over = series("software", [4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 3900, 4000]);
+    expect(projectExpenses({ year: 2026, now: NOW, expenses: over }).projections).toEqual([]);
   });
 
   it("leaves everything else as QuickBooks has it", () => {
@@ -87,10 +110,11 @@ describe("projectExpenses", () => {
 
   it("leaves a dip months ago alone: the books since were complete", () => {
     const dip = series("marketing", [40000, 40000, 40000, 5000, 40000, 40000, 40000, 40000, 40000, 40000, 40000, 20000]);
-    expect(projectExpenses({ year: 2026, now: NOW, expenses: dip }).projections).toEqual([]);
+    // April stands; only the month in progress is estimated, to its end.
+    expect(projectExpenses({ year: 2026, now: NOW, expenses: dip }).projections.map(key)).toEqual(["2026-12 marketing"]);
     // The same dip right before the current month is the books being behind.
     const behind = series("marketing", [40000, 40000, 40000, 40000, 40000, 40000, 40000, 40000, 40000, 40000, 5000, 20000]);
-    expect(projectExpenses({ year: 2026, now: NOW, expenses: behind }).projections.map(key)).toEqual(["2026-11 marketing"]);
+    expect(projectExpenses({ year: 2026, now: NOW, expenses: behind }).projections.map(key)).toEqual(["2026-11 marketing", "2026-12 marketing"]);
   });
 
   it("goes back past estimated months for the usual figure", () => {
@@ -98,14 +122,24 @@ describe("projectExpenses", () => {
     expect(find("2026-11", "marketing")?.estimate).toBe(40500);
   });
 
-  it("estimates nothing once the books have caught up", () => {
+  it("estimates only the rest of the month in progress once the books have caught up", () => {
     const caughtUp = REAL.map((e) =>
       e.category === "marketing" && e.month >= "2026-10" ? { ...e, amount: e.month === "2026-12" ? 19000 : 41000 } : e,
     ).map((e) => (e.category === "software" && e.month === "2026-12" ? { ...e, amount: 2100 } : e));
     caughtUp.push({ month: "2026-12", category: "payroll", amount: 180 });
     const out = projectExpenses({ year: 2026, now: NOW, expenses: caughtUp });
-    expect(out.projections).toEqual([]);
+    // October and November stand as entered; December is half in, and counts whole.
+    expect(out.projections).toEqual([
+      { month: "2026-12", category: "marketing", actual: 19000, estimate: 41000, wholeMonth: true },
+      { month: "2026-12", category: "software", actual: 2100, estimate: 4300, wholeMonth: true },
+      { month: "2026-12", category: "payroll", actual: 180, estimate: 368, wholeMonth: true },
+    ]);
     expect(out.expenses).toHaveLength(caughtUp.length);
+    // With December at its usual figures, nothing is estimated at all.
+    const whole = caughtUp.map((e) =>
+      e.month !== "2026-12" ? e : e.category === "marketing" ? { ...e, amount: 41000 } : e.category === "software" ? { ...e, amount: 4300 } : e.category === "payroll" ? { ...e, amount: 368 } : e,
+    );
+    expect(projectExpenses({ year: 2026, now: NOW, expenses: whole }).projections).toEqual([]);
   });
 
   it("needs two earlier months to go by", () => {
@@ -116,8 +150,8 @@ describe("projectExpenses", () => {
     const history = series("marketing", [0, 0, 0, 0, 0, 0, 0, 0, 0, 40000, 41000, 42000], 2025).slice(9);
     const out = projectExpenses({ year: 2026, now: feb, expenses: early, history });
     expect(out.projections.map(key)).toEqual(["2026-02 marketing"]);
-    // The middle of December, November and January, for 20 of February's 28 days.
-    expect(out.projections[0].estimate).toBeCloseTo((41000 * 20) / 28, 2);
+    // The middle of December, November and January, for the whole of February.
+    expect(out.projections[0].estimate).toBe(41000);
   });
 
   it("estimates a month QuickBooks has nothing for yet", () => {
@@ -140,7 +174,7 @@ describe("projectExpenses", () => {
     ];
     const out = projectExpenses({ year: 2026, now: NOW, expenses: late });
     expect(out.projections.map(key)).toEqual(["2026-12 marketing"]);
-    expect(out.projections[0].estimate).toBeCloseTo((40500 * 15) / 31, 2);
+    expect(out.projections[0].estimate).toBe(40500);
   });
 });
 
@@ -163,7 +197,8 @@ describe("projected expenses in the month figures", () => {
   it("adds the estimates up over a period and names the months", () => {
     const ytd = periodTotals(months, expensesThrough);
     expect(ytd.projectedMonths).toEqual(["2026-10", "2026-11", "2026-12"]);
-    expect(ytd.projectedAdSpend).toBeCloseTo(33000 + 32000 + (40500 * 15) / 31 - 5500, 1);
+    // October and November behind, and the whole of December less what is entered.
+    expect(ytd.projectedAdSpend).toBeCloseTo(33000 + 32000 + 40500 - 5500, 1);
     expect(ytd.projectedExpenses).toBeGreaterThan(ytd.projectedAdSpend);
     // Without estimates the same months spend that much less.
     const plain = periodTotals(buildMonthMetrics({ year: 2026, now: NOW, contracts: [], expenses: REAL }).months, "2026-12");
@@ -203,7 +238,7 @@ describe("projectExpenses with the ad accounts' spend", () => {
   // Made-up ad spend: most of marketing through September, then rising while the books fall behind.
   const ADS = [27000, 29000, 29000, 30000, 30500, 28000, 33000, 35000, 32000, 35000, 39000, 19000];
   const adSpend = ADS.map((cost, i) => ({ month: `2026-${String(i + 1).padStart(2, "0")}`, cost }));
-  const marketing = (list: { month: string; category: string; estimate: number; adSpend?: number }[]) =>
+  const marketing = (list: { month: string; category: string; estimate: number; adSpend?: number; wholeMonth?: true }[]) =>
     list.filter((p) => p.category === "marketing");
 
   it("estimates marketing as the ad spend plus the usual rest of marketing", () => {
@@ -213,9 +248,20 @@ describe("projectExpenses with the ad accounts' spend", () => {
     // The rest of marketing in Jul, Aug, Sep: 7,500, 9,000, 8,000; the middle one is 8,000.
     expect(m[0]).toMatchObject({ estimate: 43000, adSpend: 35000, actual: 7500 });
     expect(m[1]).toMatchObject({ estimate: 47000, adSpend: 39000 });
-    // December 15 of 31: the ad spend to date, and that share of the usual rest.
-    expect(m[2].adSpend).toBe(19000);
-    expect(m[2].estimate).toBeCloseTo(19000 + (8000 * 15) / 31, 1);
+    // December 15 of 31: the ad spend so far at the rate it is running, and the whole of the usual rest.
+    expect(m[2].adSpend).toBeCloseTo((19000 * 31) / 15, 2);
+    expect(m[2].estimate).toBeCloseTo((19000 * 31) / 15 + 8000, 2);
+    expect(m[2].wholeMonth).toBe(true);
+    expect(m[0]).not.toHaveProperty("wholeMonth");
+  });
+
+  it("goes by the usual figure in a month's first days, before the ad spend says how it is running", () => {
+    const early = (day: string) =>
+      marketing(projectExpenses({ year: 2026, now: new Date(day), expenses: REAL, adSpend, adSpendCurrent: true }).projections).find((p) => p.month === "2026-12")!;
+    expect(early("2026-12-03T15:00:00Z")).toMatchObject({ estimate: 40500, wholeMonth: true });
+    expect(early("2026-12-03T15:00:00Z").adSpend).toBeUndefined();
+    // From the 4th the run rate is used.
+    expect(early("2026-12-04T15:00:00Z").adSpend).toBeCloseTo((19000 * 31) / 4, 2);
   });
 
   it("falls back to the usual figure for the month in progress when an ad account has gone quiet", () => {
@@ -223,7 +269,7 @@ describe("projectExpenses with the ad accounts' spend", () => {
     const m = marketing(projections);
     expect(m[0].adSpend).toBe(35000);
     expect(m[2].adSpend).toBeUndefined();
-    expect(m[2].estimate).toBeCloseTo((40500 * 15) / 31, 1);
+    expect(m[2].estimate).toBe(40500);
   });
 
   it("leaves marketing alone once QuickBooks has caught up", () => {
@@ -233,7 +279,12 @@ describe("projectExpenses with the ad accounts' spend", () => {
         : e,
     );
     const { projections } = projectExpenses({ year: 2026, now: NOW, expenses: caughtUp, adSpend, adSpendCurrent: true });
-    expect(marketing(projections)).toEqual([]);
+    // October and November stand; December is still to run to its end.
+    expect(marketing(projections).map((p) => p.month)).toEqual(["2026-12"]);
+    expect(marketing(projections)[0]).toMatchObject({ actual: 23000, wholeMonth: true });
+    // Once December's own entries pass what it is running at, it stands too.
+    const done = caughtUp.map((e) => (e.category === "marketing" && e.month === "2026-12" ? { ...e, amount: 48000 } : e));
+    expect(marketing(projectExpenses({ year: 2026, now: NOW, expenses: done, adSpend, adSpendCurrent: true }).projections)).toEqual([]);
   });
 
   it("uses the usual figure for a month with no ad spend on record", () => {

@@ -312,8 +312,8 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
       : g.countedThrough === null
         ? " · No expenses entered yet"
         : ` · Expenses entered through ${monthLabel(g.countedThrough)}`;
-  // Some of those expenses are estimates while QuickBooks is behind (metrics.ts, projectExpenses).
-  const projectedNote = g.projectedExpenses ? ` · includes ${money(g.projectedExpenses)} of projected expenses` : "";
+  // Some of those expenses are still expected: QuickBooks is behind, or the month isn't over (metrics.ts, projectExpenses).
+  const projectedNote = g.projectedExpenses ? ` · includes ${money(g.projectedExpenses)} of expenses still expected` : "";
   return (
     <li className={`wr-goal wr-pace-${g.pace}${met ? " wr-goal-met" : ""}`}>
       <span className="wr-goal-icon">
@@ -752,13 +752,25 @@ export function StatusCard({
   const expensesSyncedAt = source.expensesSyncedAt ?? null;
   const expensesSyncError = source.expensesSyncError ?? null;
   const [editingExpenses, setEditingExpenses] = useState(false);
-  // Estimates stand in while QuickBooks is behind (metrics.ts, projectExpenses): say so wherever they count.
+  // Estimates stand in while QuickBooks is behind, and for the rest of the month in progress (metrics.ts,
+  // projectExpenses): say so wherever they count.
   const projected = !sample && totals && totals.projectedExpenses > 0 ? totals : null;
   const projectedMonths = projected ? monthRangeLabel(projected.projectedMonths) : "";
+  const thisMonth = easternDate(now).slice(0, 7);
+  // Why they are expected: the month isn't over, QuickBooks is behind on earlier ones, or both.
+  const projectedWhy = !projected
+    ? ""
+    : projected.projectedMonths.every((m) => m === thisMonth)
+      ? "the rest of the month, at the usual figures"
+      : projected.projectedMonths.includes(thisMonth)
+        ? "what QuickBooks looks behind on, and the rest of the month in progress, at the usual figures"
+        : "what QuickBooks looks behind on, at the usual figures";
   const adSpendProjected = projected !== null && projected.projectedAdSpend > 0;
   const adSpendNote = adSpendProjected
-    ? `Includes ${money(projected.projectedAdSpend)} projected for ${projectedMonths}: QuickBooks looks behind there, so the usual monthly figure is used until it catches up`
+    ? `Includes ${money(projected.projectedAdSpend)} still expected for ${projectedMonths}: ${projectedWhy}`
     : undefined;
+  // The income still expected this month counts toward realized profit, as the expenses still expected do (Jeff, 2026-12-21).
+  const realizedExpected = totals?.realizedExpected ?? 0;
   // What the closings still to come are expected to bring in (Jeff, 2026-12-21): beside what has been received, never added into it.
   const expected = outlook && outlook.expectedClosings > 0 ? outlook : null;
   const lapsed = outlook && outlook.lapsedClosings > 0 ? outlook : null;
@@ -779,7 +791,7 @@ export function StatusCard({
           {
             label: "Closings Scheduled",
             value: (outlook?.expectedClosings ?? 0).toLocaleString(),
-            title: `Contracts signed so far with a closing date in ${nextYear}`,
+            title: `Contracts signed so far with an Estimated Close Date in ${nextYear}`,
             sub:
               outlook && outlook.expectedClosings > 0 ? (
                 <button type="button" className="wr-tile-more" onClick={onOpenClosings}>
@@ -791,7 +803,7 @@ export function StatusCard({
             label: "Income Expected",
             value: money(outlook?.expectedIncome ?? 0),
             tone: "green",
-            title: `Post-split on the closings dated in ${nextYear}: expected, not received`,
+            title: `Post-split on the closings expected in ${nextYear}, by Estimated Close Date: expected, not received`,
           },
         ]
       : [
@@ -804,7 +816,7 @@ export function StatusCard({
                   label: "Income Received",
                   value: money(totals.realizedIncome),
                   tone: "green",
-                  title: "The income QuickBooks records for the period" + (expected ? ". What is still expected is not in it" : ""),
+                  title: "The income QuickBooks records for the period" + (expected ? ". What is still expected is not in this figure" : ""),
                   sub: expectedSub,
                 },
               ]
@@ -824,7 +836,7 @@ export function StatusCard({
             label: projected ? "Expenses · est." : "Expenses",
             value: money(totals.expenses),
             tone: "violet",
-            title: "Ad spend and every other expense for the period" + (projected ? ". Part of it is projected" : ""),
+            title: "Ad spend and every other expense for the period" + (projected ? ". Part of it is still expected" : ""),
           },
           // Profit two ways (Jeff, 2026-12-15): on what is booked, and on the money that has come in.
           ...(totals.profit !== null
@@ -835,19 +847,21 @@ export function StatusCard({
                   tone: "green",
                   title:
                     "Post-split on contracts signed in the period, closed or not, less ad spend and other expenses" +
-                    (projected ? ". Part of the expenses is projected" : ""),
+                    (projected ? ". The expenses still expected are counted" : ""),
                 },
               ]
             : []),
           ...(totals.realizedProfit !== null && totals.realizedIncome !== null
             ? [
                 {
-                  label: projected ? "Realized Profit · est." : "Realized Profit",
+                  label: projected || realizedExpected > 0 ? "Realized Profit · est." : "Realized Profit",
                   value: money(totals.realizedProfit),
                   tone: "green",
                   title:
-                    `Income QuickBooks records for the period (${money(totals.realizedIncome)}) less the same expenses` +
-                    (projected ? ". Part of the expenses is projected" : ""),
+                    `Income QuickBooks records for the period (${money(totals.realizedIncome)})` +
+                    (realizedExpected > 0 ? `, and the ${money(realizedExpected)} still expected this month` : "") +
+                    ", less the same expenses" +
+                    (projected ? ". The expenses still expected are counted" : ""),
                 },
               ]
             : []),
@@ -893,8 +907,8 @@ export function StatusCard({
             <div className="wr-status-foot">
               {nextYear} hasn&apos;t begun, so nothing is booked, received or spent in it yet.{" "}
               {outlook && outlook.expectedClosings > 0
-                ? `What shows is already on its calendar: ${closingsWord(outlook.expectedClosings)} dated in ${nextYear}, from contracts signed so far, and the post-split they are expected to bring in. It grows as contracts are signed and moves when a closing date does.`
-                : `No contract signed so far has a closing date in ${nextYear}.`}
+                ? `What shows is already on its calendar: ${closingsWord(outlook.expectedClosings)} with an Estimated Close Date in ${nextYear}, from contracts signed so far, and the post-split they are expected to bring in, as Salesforce's Commission Check Schedule report has it. It grows as contracts are signed and moves when an estimated date does.`
+                : `No contract signed so far has an Estimated Close Date in ${nextYear}.`}
               {sample ? " Real numbers arrive with the Salesforce Zap." : syncedAt && ` From Salesforce as of ${asOf(syncedAt)}.`}
             </div>
           ) : (
@@ -904,13 +918,16 @@ export function StatusCard({
                 : `Booked profit ${money(totals.profit)}: post-split on contracts signed in the period, less ad spend and other expenses.`}
               {totals.realizedProfit !== null &&
                 totals.realizedIncome !== null &&
-                ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} of income in QuickBooks, less the same expenses.`}
+                ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} of income in QuickBooks${
+                  realizedExpected > 0 ? `, and the ${money(realizedExpected)} still expected this month` : ""
+                }, less the same expenses.`}
               {expected &&
-                ` Still expected by ${by}: ${money(expected.expectedIncome)} post-split from ${closingsWord(expected.expectedClosings)} to come. It is not in income received or realized profit.`}
+                ` Still expected by ${by}: ${money(expected.expectedIncome)} post-split from ${closingsWord(expected.expectedClosings)} to come. It is not in income received${
+                  realizedExpected > 0 && realizedExpected < expected.expectedIncome ? "; realized profit counts only this month's part" : ""
+                }.`}
               {lapsed &&
                 ` ${closingsWord(lapsed.lapsedClosings)} in the period with a date already gone by (${money(lapsed.lapsedIncome)}) ${lapsed.lapsedClosings === 1 ? "isn't" : "aren't"} marked Closed - Won in Salesforce: closed and already paid, or slipped, so not counted as still to come.`}
-              {projected &&
-                ` Includes ${money(projected.projectedExpenses)} of projected expenses for ${projectedMonths}, where QuickBooks looks behind.`}
+              {projected && ` Expenses and both profits include ${money(projected.projectedExpenses)} still expected for ${projectedMonths}: ${projectedWhy}.`}
               {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
               {sample
                 ? " Real numbers arrive with the Salesforce Zap."
@@ -1096,15 +1113,21 @@ function EditExpensesModal({
             {values && <p className="text-muted text-sm">Total {money(total)}</p>}
             {values && monthProjections.length > 0 && (
               <p className="text-muted text-sm">
-                QuickBooks looks behind for {monthLabel(month)}. Until it catches up, the War Room uses an estimate
-                for{" "}
+                {/* The month in progress is counted whole (Jeff, 2026-12-21); one that is over, only where QuickBooks is behind. */}
+                {monthProjections.some((p) => p.wholeMonth)
+                  ? `${monthLabel(month)} isn't over. The War Room counts the whole month's estimate for `
+                  : `QuickBooks looks behind for ${monthLabel(month)}. Until it catches up, the War Room uses an estimate for `}
                 {monthProjections
                   .map(
                     (p) =>
-                      `${EXPENSE_LABELS[p.category]}: ${dollars(p.estimate)} instead of ${dollars(p.actual)}${
+                      `${EXPENSE_LABELS[p.category]}: ${dollars(p.estimate)} ${p.wholeMonth ? "where QuickBooks has" : "instead of"} ${dollars(p.actual)}${
+                        p.wholeMonth ? " so far" : ""
+                      }${
                         p.adSpend === undefined
                           ? " (the usual figure)"
-                          : ` (Google Ads spend of ${dollars(p.adSpend)} plus the usual other marketing)`
+                          : p.wholeMonth
+                            ? ` (Google Ads spend at the rate it is running, ${dollars(p.adSpend)}, plus the usual other marketing)`
+                            : ` (Google Ads spend of ${dollars(p.adSpend)} plus the usual other marketing)`
                       }`,
                   )
                   .join("; ")}

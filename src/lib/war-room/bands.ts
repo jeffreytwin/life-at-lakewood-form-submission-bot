@@ -578,6 +578,8 @@ export interface MonthContract {
   stage: string | null;
   /** "2026-05-20"; null until it has closed */
   closingDate: string | null;
+  /** When the closing is expected (Estimated Close Date in Salesforce); only on the closings to come (store.ts, listOpenClosings) */
+  estimatedCloseDate?: string | null;
   /** The home's price; null when Salesforce has none */
   dealSize: number | null;
   /** Gross commission before the agent's split */

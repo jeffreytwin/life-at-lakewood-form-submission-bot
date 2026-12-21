@@ -197,9 +197,16 @@ export interface PeriodTotals {
    */
   realizedIncome: number | null;
   /**
-   * realizedIncome less the same expenses that profit takes off. Profit is
-   * booked: it counts a contract when it is signed. This counts the money
-   * when QuickBooks has it. Null when realizedIncome is.
+   * The income still expected in the counted months, from the closings to
+   * come in the month in progress: realizedProfit counts it, realizedIncome
+   * doesn't. 0 when none.
+   */
+  realizedExpected: number;
+  /**
+   * realizedIncome and realizedExpected less the same expenses that profit
+   * takes off. Profit is booked: it counts a contract when it is signed.
+   * This counts the money when QuickBooks has it, and for the month in
+   * progress what is still expected by its end. Null when realizedIncome is.
    */
   realizedProfit: number | null;
 }
@@ -311,14 +318,20 @@ export function periodTotals(months: MonthMetrics[], expensesThrough?: string | 
   };
 }
 
-/** Money in and what is left of it after expenses, over months that all have income on record. */
-function realized(counted: MonthMetrics[]): Pick<PeriodTotals, "realizedIncome" | "realizedProfit"> {
+/**
+ * Money in and what is left of it after expenses, over months that all
+ * have income on record. The month in progress counts whole on both sides
+ * (Jeff, 2026-12-21): its income still expected with what has come in, as
+ * its expenses still expected are already with what has been spent.
+ */
+function realized(counted: MonthMetrics[]): Pick<PeriodTotals, "realizedIncome" | "realizedExpected" | "realizedProfit"> {
   if (counted.length === 0 || counted.every((m) => m.realizedIncome === undefined)) {
-    return { realizedIncome: null, realizedProfit: null };
+    return { realizedIncome: null, realizedExpected: 0, realizedProfit: null };
   }
   const income = counted.reduce((s, m) => s + (m.realizedIncome ?? 0), 0);
+  const expected = counted.reduce((s, m) => s + (m.expectedIncome ?? 0), 0);
   const spent = counted.reduce((s, m) => s + m.adSpend + m.otherExpenses, 0);
-  return { realizedIncome: income, realizedProfit: income - spent };
+  return { realizedIncome: income, realizedExpected: expected, realizedProfit: income + expected - spent };
 }
 
 // ============================================================
@@ -365,6 +378,8 @@ export interface BookedFigures {
   contractMonth: string;
   /** "2026-05-20" */
   closingDate: string | null;
+  /** "2027-02-15": when the closing is expected (Estimated Close Date in Salesforce); null or left out when Salesforce has none */
+  estimatedCloseDate?: string | null;
   stage: string | null;
   leadSource: string | null;
   ownerName: string | null;
@@ -391,24 +406,34 @@ const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 export const isClosedWon = (stage: string | null | undefined) => stage?.trim().toLowerCase() === CLOSED_WON;
 
 /**
+ * When a contract is expected to close: its Estimated Close Date, which
+ * every contract has from the day it is signed, and its Closing Date only
+ * without one (Jeff, 2026-12-21: a closing to come needs no closing date
+ * yet, and the months should read as Salesforce's Commission Check
+ * Schedule report does, which goes by Estimated Close Date).
+ */
+export const expectedCloseDate = (c: { estimatedCloseDate?: string | null; closingDate: string | null }): string | null =>
+  c.estimatedCloseDate ?? c.closingDate;
+
+/**
  * A month's closings that Salesforce doesn't have down as Closed - Won
  * (Jeff, 2026-12-21: the income to expect before it is received), by
- * where their date stands against today:
+ * where their expected date (expectedCloseDate) stands against today:
  * - still to come, today's included: the post-split to expect;
  * - gone by: lapsed. Either the closing happened and the stage was never
  *   moved, in which case the money is already in QuickBooks' income, or
  *   it slipped and the date is stale. They can't be told apart from here,
  *   so a lapsed closing is counted neither as received nor as expected.
- * A contract with no closing date is in no month.
+ * A contract with neither date is in no month.
  */
 export function closingsOutlook(
   closings: BookedFigures[],
   month: string,
   today: string,
 ): Pick<MonthMetrics, "expectedIncome" | "expectedClosings" | "lapsedIncome" | "lapsedClosings"> {
-  const open = closings.filter((c) => c.closingDate?.startsWith(`${month}-`) && !isClosedWon(c.stage));
-  const toCome = open.filter((c) => c.closingDate! >= today);
-  const lapsed = open.filter((c) => c.closingDate! < today);
+  const open = closings.filter((c) => expectedCloseDate(c)?.startsWith(`${month}-`) && !isClosedWon(c.stage));
+  const toCome = open.filter((c) => expectedCloseDate(c)! >= today);
+  const lapsed = open.filter((c) => expectedCloseDate(c)! < today);
   const postSplit = (of: BookedFigures[]) => cents(of.reduce((s, c) => s + c.ownerCommission, 0));
   return {
     ...(toCome.length > 0 ? { expectedIncome: postSplit(toCome), expectedClosings: toCome.length } : {}),
@@ -477,6 +502,10 @@ export const STEADY_CATEGORIES: ExpenseCategory[] = ["marketing", "software", "p
 const BEHIND_SHARE = 0.5;
 /** How many earlier months the usual figure is taken from. */
 const USUAL_MONTHS = 3;
+/** Within a tenth of its usual figure, the month in progress is taken as entered whole: nothing more is expected of it. */
+const NEARLY_WHOLE = 0.9;
+/** From this day of the month, the ad spend so far says how the whole month is running; before it there is too little to go by. */
+const RUN_RATE_FROM_DAY = 4;
 
 /** One expense the War Room is estimating until QuickBooks catches up. */
 export interface ExpenseProjection {
@@ -493,6 +522,12 @@ export interface ExpenseProjection {
    * Absent when the estimate is the recent usual figure.
    */
   adSpend?: number;
+  /**
+   * Set for the month in progress: the estimate is of the whole month, so
+   * the part beyond `actual` is spending still expected by its end, not
+   * only what QuickBooks is behind on.
+   */
+  wholeMonth?: true;
 }
 
 /** A month's spend across the ad accounts, as the ad platform reports it. */
@@ -520,9 +555,15 @@ function usual(values: number[]): number {
  * For each steady category, a month's usual figure is the middle one of
  * its last three earlier months that weren't themselves estimated (the
  * average if there are only two; with fewer there is nothing to go on).
- * The month in progress is held to the share of it gone so far. A figure
- * under half of usual is taken as not entered yet and the usual figure is
- * used instead.
+ * For a month that is over, a figure under half of usual is taken as not
+ * entered yet and the usual figure is used instead.
+ *
+ * The month in progress is estimated whole (Jeff, 2026-12-21: as the
+ * income still expected runs to the end of the month, so do the
+ * expenses): whatever QuickBooks has so far, a steady category counts at
+ * its usual full-month figure until what is entered comes within a tenth
+ * of it. The part beyond what QuickBooks has is the spending still
+ * expected.
  *
  * Books are done in order, so only the unbroken run of months ending with
  * the current one can be estimated: a dip months ago, with complete months
@@ -534,10 +575,12 @@ function usual(values: number[]): number {
  * Google Ads is most of it and is always up to date. With `adSpend`, a
  * month's Marketing is expected to be the ad accounts' spend for that month
  * plus the usual rest of marketing (what QuickBooks had beyond the ad
- * spend in the last three complete months). For the month in progress that
- * needs the ad accounts to have reported lately (`adSpendCurrent`), or the
- * figure to date would read low. Without ad spend for a month, Marketing
- * falls back to its usual figure like the others.
+ * spend in the last three complete months). For the month in progress the
+ * ad spend so far is carried to the end of the month at the rate it is
+ * running, which needs the ad accounts to have reported lately
+ * (`adSpendCurrent`) and a few days of the month to go by. Without ad
+ * spend for a month, Marketing falls back to its usual figure like the
+ * others.
  */
 export function projectExpenses(input: {
   year: number;
@@ -574,8 +617,14 @@ export function projectExpenses(input: {
         const inProgress = i === yearMonths.length - 1;
         const actual = amount.get(`${month}|${category}`) ?? 0;
 
+        // What is below the estimate: anything short of a whole month for the one in progress, a figure far below usual for one that is over.
+        const short = (expected: number) => expected > 0 && actual < expected * (inProgress ? NEARLY_WHOLE : BEHIND_SHARE);
+        const whole = inProgress ? ({ wholeMonth: true } as const) : {};
+
         // Marketing from the ad accounts' own spend, where there is some to go by.
-        const spent = category === "marketing" && (!inProgress || input.adSpendCurrent) ? ads.get(month) : undefined;
+        const reported = category === "marketing" && (!inProgress || (input.adSpendCurrent && today.day >= RUN_RATE_FROM_DAY)) ? ads.get(month) : undefined;
+        // The month in progress at the rate it is running.
+        const spent = reported === undefined ? undefined : inProgress ? reported / share : reported;
         if (spent !== undefined) {
           // The usual rest of marketing: what QuickBooks had beyond the ad spend.
           const rest: number[] = [];
@@ -586,10 +635,10 @@ export function projectExpenses(input: {
             }
           }
           if (rest.length >= 2) {
-            const expected = spent + Math.max(0, usual(rest)) * (inProgress ? share : 1);
-            if (expected > 0 && actual < expected * BEHIND_SHARE) {
+            const expected = spent + Math.max(0, usual(rest));
+            if (short(expected)) {
               estimated.add(month);
-              found.push({ month, category, actual, estimate: cents(expected), adSpend: cents(spent) });
+              found.push({ month, category, actual, estimate: cents(expected), adSpend: cents(spent), ...whole });
             }
             continue;
           }
@@ -601,10 +650,10 @@ export function projectExpenses(input: {
           if (hasData.has(m) && !estimated.has(m)) base.push(amount.get(`${m}|${category}`) ?? 0);
         }
         if (base.length < 2) continue;
-        const expected = usual(base) * (inProgress ? share : 1);
-        if (expected > 0 && actual < expected * BEHIND_SHARE) {
+        const expected = usual(base);
+        if (short(expected)) {
           estimated.add(month);
-          found.push({ month, category, actual, estimate: cents(expected) });
+          found.push({ month, category, actual, estimate: cents(expected), ...whole });
         }
       }
     }
@@ -653,7 +702,7 @@ export function monthRangeLabel(months: string[]): string {
  *
  * Given projectExpenses' adjusted expenses and its projections, each month
  * also says how much of its spending is an estimate. Given `closings`
- * (every contract with a closing date in the year, whenever it was
+ * (every contract expected to close in the year, whenever it was
  * booked), each month also says what its closings still to come are worth
  * and which have lapsed (closingsOutlook).
  */
@@ -667,7 +716,7 @@ export function buildMonthMetrics(input: {
   projections?: ExpenseProjection[];
   /** QuickBooks' income by month, once it has come through: with it, each month carries realizedIncome */
   income?: { month: string; amount: number }[];
-  /** The contracts with a closing date in the year: with them, each month carries what is expected and what has lapsed */
+  /** The contracts expected to close in the year: with them, each month carries what is expected and what has lapsed */
   closings?: BookedFigures[];
 }): { months: MonthMetrics[]; expensesThrough: string | null } {
   const { year, now } = input;
