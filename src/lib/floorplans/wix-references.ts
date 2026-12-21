@@ -155,6 +155,12 @@ export interface ReferenceSite {
  * own here. Their rows keep the community's name as text and point at
  * "Skye Ranch"'s page; the site has no page named after any of the three.
  *
+ * Tiburon, in Nokomis, is the same with two (2026-12-21): Taylor Morrison
+ * keeps its single-family homes on its "Tiburon" page and its townhomes on
+ * "The Towns at Tiburon", so each is a connection, and the townhomes are
+ * shown on "Tiburon"'s page with the rest. The new-neighborhood list has
+ * counted the townhomes as part of Tiburon since 2026-12-14.
+ *
  * The same table says a community has a page wherever the Hub asks: the
  * new-neighborhood scan (new-neighborhoods.ts, pageKeys) and a sold-out
  * alert's pages (sold-out.ts, matchVillage). The village ranges fold the
@@ -167,6 +173,7 @@ export const VILLAGE_PAGES: Readonly<Record<string, string>> = {
   "Esplanade at Skye Ranch": "Skye Ranch",
   "Cassia at Skye Ranch": "Skye Ranch",
   "The Towns at Skye Ranch": "Skye Ranch",
+  "The Towns at Tiburon": "Tiburon",
 };
 
 /** The neighborhood page a community's rows point at, when it is not the one named like it. Pure; exported for tests. */

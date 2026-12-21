@@ -117,7 +117,9 @@ export const PARRISH_PROFILE: VillageRangeProfile = {
  * the "Skye Ranch" row with the listings (wix-references.ts, VILLAGE_PAGES,
  * points their rows at the same page). Without these the three would be
  * villages no row matches, and the row would say it has no new
- * construction.
+ * construction. The Towns at Tiburon is Taylor Morrison's townhome
+ * community at Tiburon and counts toward the "Tiburon" row the same way
+ * (2026-12-21).
  */
 export const SARASOTA_PROFILE: VillageRangeProfile = {
   ...PARRISH_PROFILE,
@@ -126,5 +128,6 @@ export const SARASOTA_PROFILE: VillageRangeProfile = {
     "Esplanade at Skye Ranch": "Skye Ranch",
     "Cassia at Skye Ranch": "Skye Ranch",
     "The Towns at Skye Ranch": "Skye Ranch",
+    "The Towns at Tiburon": "Tiburon",
   },
 };

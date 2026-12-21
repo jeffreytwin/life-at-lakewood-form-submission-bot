@@ -126,6 +126,39 @@ describe("Skye Ranch: one neighborhood page, three Taylor Morrison communities (
     const skye = Object.entries(VILLAGE_PAGES).filter(([, page]) => page === "Skye Ranch");
     expect(skye.map(([community]) => community).sort()).toEqual([...COMMUNITIES].sort());
     for (const [community, page] of skye) expect(SARASOTA_PROFILE.villageAliases[community]).toBe(page);
-    expect(Object.keys(SARASOTA_PROFILE.villageAliases).sort()).toEqual([...COMMUNITIES].sort());
+    // Sarasota's other alias is Tiburon's townhomes (below); nothing else is folded.
+    expect(Object.keys(SARASOTA_PROFILE.villageAliases).sort()).toEqual([...COMMUNITIES, "The Towns at Tiburon"].sort());
+  });
+});
+
+describe("Tiburon: one neighborhood page, Taylor Morrison's homes and its townhomes (2026-12-21)", () => {
+  beforeEach(() => {
+    collections.Builders = [{ id: "taylor-morrison", data: { title: "Taylor Morrison" } }];
+    // As the site has it: a "Tiburon" item and none named after the townhomes.
+    collections["HousesforSale-DynamicPages"] = [
+      { id: "tiburon", data: { title: "Tiburon" } },
+      { id: "skye-ranch", data: { title: "Skye Ranch" } },
+    ];
+  });
+
+  it("knows the townhomes are shown on Tiburon's page, and maps nothing near them", () => {
+    expect(villagePageOf("The Towns at Tiburon")).toBe("Tiburon");
+    expect(villagePageOf(" the towns at  tiburon ")).toBe("Tiburon");
+    expect(villagePageOf("Tiburon")).toBeNull();
+    expect(villagePageOf("Towns at Tiburon")).toBeNull();
+  });
+
+  it("points both communities' rows at Tiburon's page", async () => {
+    const site = { wix_site_id: "sarasota-tiburon", wix_collection_id: "FloorPlansV2" };
+    expect(await referencesFor(site, "Taylor Morrison", "The Towns at Tiburon")).toEqual({ builderId: "taylor-morrison", villageId: "tiburon" });
+    expect(await referencesFor(site, "Taylor Morrison", "Tiburon")).toEqual({ builderId: "taylor-morrison", villageId: "tiburon" });
+  });
+
+  it("finds no page for the townhomes' name on its own, which is why it is set out", async () => {
+    expect(await referenceIdOf("sarasota-tiburon-own", "HousesforSale-DynamicPages", "The Towns at Tiburon")).toBeNull();
+  });
+
+  it("folds the townhomes into the Tiburon row of the village ranges", () => {
+    expect(SARASOTA_PROFILE.villageAliases["The Towns at Tiburon"]).toBe("Tiburon");
   });
 });

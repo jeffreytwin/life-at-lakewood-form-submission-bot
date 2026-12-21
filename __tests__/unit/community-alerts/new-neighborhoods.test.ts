@@ -69,6 +69,14 @@ describe("pageKeys: the neighborhoods a site has a page for", () => {
     }
   });
 
+  it("counts The Towns at Tiburon as on Tiburon's page (2026-12-21)", () => {
+    const pages = pageKeys([...sarasota, { name: "Tiburon", wix_slug: "tiburon" }]);
+    expect(pages.has(placeKey("The Towns at Tiburon"))).toBe(true);
+    expect(pages.has(groupHomes([{ neighborhood: "The Towns at Tiburon", builder: "Taylor Morrison", price: 274_079 }])[0].key)).toBe(true);
+    // Not on a site without Tiburon's page.
+    expect(pageKeys(sarasota).has(placeKey("The Towns at Tiburon"))).toBe(false);
+  });
+
   it("does not count a community whose page the site lacks, or another community at the same place", () => {
     expect(pageKeys([{ name: "Grand Park", wix_slug: "grand-park" }]).has(placeKey("Cassia at Skye Ranch"))).toBe(false);
     const pages = pageKeys(sarasota);
