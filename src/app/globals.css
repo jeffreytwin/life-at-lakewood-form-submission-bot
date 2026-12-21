@@ -2593,6 +2593,8 @@ table tbody tr.fp-fold > td > div {
 .wr-chart-tip-row i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
 .wr-chart-tip-row b { font-weight: 600; color: var(--text-heading); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wr-chart-tip-sub { padding-left: 15px; font-size: 11px; }
+/* Under the results: how much of the income is still expected, and of the expenses estimated (Jeff, 2026-12-21). */
+.wr-chart-tip-note { margin: 8px 0 0; font-size: 11px; line-height: 1.4; color: var(--text-muted); white-space: normal; }
 .wr-chart-tip-sub b { font-weight: 500; color: var(--text); }
 
 .wr-chart-tip-result {

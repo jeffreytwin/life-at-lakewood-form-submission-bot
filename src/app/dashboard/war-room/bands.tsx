@@ -8,7 +8,7 @@
  * lib/war-room/bands.ts.
  */
 
-import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   OTHER_SOURCES,
   personKey,
@@ -232,13 +232,13 @@ export function MoneyChart({
           {anyExpected && (
             <span>
               <i className="wr-chart-hatch" style={{ color: SERIES[1].color }} aria-hidden="true" />
-              Income expected, closings to come
+              Income still expected
             </span>
           )}
           {anyEstimate && (
             <span>
               <i className="wr-chart-hatch" style={{ color: SERIES[2].color }} aria-hidden="true" />
-              Spend still expected
+              Expenses estimated
             </span>
           )}
         </div>
@@ -272,9 +272,9 @@ export function MoneyChart({
                   ? d.expectedClosings === 0
                     ? `${monthLabel(d.month)}: no closings on the calendar yet`
                     : `${monthLabel(d.month)}: ${money(d.expected)} expected from ${count(d.expectedClosings)} ${d.expectedClosings === 1 ? "closing" : "closings"} to come. Open for the closings`
-                  : `${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, received ${money(d.received)}` : ""}${
-                      d.expected > 0 ? `, ${money(d.expected)} more expected from closings to come` : ""
-                    }, spent ${money(d.spent - d.estimated)}${d.estimated > 0 ? `, ${money(d.estimated)} more spend expected` : ""}. Open for its contracts and expenses`
+                  : `${monthLabel(d.month)}: booked ${money(d.booked)}${hasReceived ? `, income ${money(d.received + d.expected)}` : ""}${
+                      d.expected > 0 ? ` of which ${money(d.expected)} still expected` : ""
+                    }, expenses ${money(d.spent)}${d.estimated > 0 ? ` of which ${money(d.estimated)} estimated` : ""}. Open for its contracts and expenses`
               }
             >
               <div className="wr-chart-bars">
@@ -313,37 +313,29 @@ export function MoneyChart({
                     </>
                   ) : (
                     <>
-                      {/* Each thing with what is still expected of it right under it (Jeff, 2026-12-21). What the spending
-                          is made of is a click away, so it isn't listed here. */}
-                      {series.map((s) => {
-                        // Spent is what QuickBooks has; the rest of the bar is still expected.
-                        const more = s.key === "received" ? d.expected : s.key === "spent" ? d.estimated : 0;
-                        return (
-                          <Fragment key={s.key}>
-                            <div className="wr-chart-tip-row">
-                              <span>
-                                <i style={{ background: s.color }} aria-hidden="true" />
-                                {s.label}
-                              </span>
-                              <b>{money(s.key === "spent" ? d.spent - d.estimated : d[s.key])}</b>
-                            </div>
-                            {more > 0 && (
-                              <div className="wr-chart-tip-row">
-                                <span>
-                                  <i className="wr-chart-hatch" style={{ color: s.color }} aria-hidden="true" />
-                                  {s.key === "received" ? "Income still expected" : "Spend still expected"}
-                                </span>
-                                <b>{money(more)}</b>
-                              </div>
-                            )}
-                          </Fragment>
-                        );
-                      })}
-                      {/* Both count what is still expected: all of the spending, and for realized the income to come. */}
+                      {/* One line each for income and for expenses, what is expected or estimated counted in, and a note
+                          under the results saying how much of each that is (Jeff, 2026-12-21: it reads easier). What the
+                          spending is made of is a click away, so it isn't listed here. */}
+                      {series.map((s) => (
+                        <div key={s.key} className="wr-chart-tip-row">
+                          <span>
+                            <i style={{ background: s.color }} aria-hidden="true" />
+                            {s.key === "received" ? "Income" : s.key === "spent" ? "Expenses" : s.label}
+                          </span>
+                          <b>{money(d[s.key] + (s.key === "received" ? d.expected : 0))}</b>
+                        </div>
+                      ))}
+                      {/* Both follow from the lines above: booked less expenses, income less expenses. */}
                       <div className="wr-chart-tip-result">
                         <Result label="Booked" amount={d.booked - d.spent} est={d.estimated > 0} />
                         {hasReceived && <Result label="Realized" amount={d.received + d.expected - d.spent} est={d.estimated > 0 || d.expected > 0} />}
                       </div>
+                      {(d.expected > 0 || d.estimated > 0) && (
+                        <p className="wr-chart-tip-note">
+                          {d.expected > 0 && `Income includes ${money(d.expected)} still expected. `}
+                          {d.estimated > 0 && `Expenses include ${money(d.estimated)} estimated.`}
+                        </p>
+                      )}
                     </>
                   )}
                 </div>
@@ -360,30 +352,34 @@ export function MoneyChart({
               <tr>
                 <th>Month</th>
                 {!ahead && <th style={NUM}>Booked (post-split)</th>}
-                {!ahead && hasReceived && <th style={NUM}>Income received</th>}
+                {!ahead && hasReceived && (
+                  <th style={NUM} title="What QuickBooks has received, and what the closings to come are still expected to bring in">
+                    Income
+                  </th>
+                )}
                 {ahead && <th style={NUM}>Closings to come</th>}
                 {anyExpected && (
                   <th style={NUM} title="Post-split on the closings still to come: not received yet">
-                    Income expected
+                    {ahead ? "Income expected" : "Of which expected"}
                   </th>
                 )}
                 {!ahead && (
-                  <th style={NUM} title="What QuickBooks has for the month">
-                    Spent
+                  <th style={NUM} title="What QuickBooks has for the month, and what is estimated on top of it">
+                    Expenses
                   </th>
                 )}
                 {anyEstimate && (
                   <th style={NUM} title="What QuickBooks looks behind on, and the rest of the month in progress">
-                    Spend still expected
+                    Of which estimated
                   </th>
                 )}
                 {!ahead && (
-                  <th style={NUM} title="Booked (post-split) less spent and spend still expected">
+                  <th style={NUM} title="Booked (post-split) less expenses">
                     Booked Profit / Loss
                   </th>
                 )}
                 {!ahead && hasReceived && (
-                  <th style={NUM} title="Income received and still expected, less spent and spend still expected">
+                  <th style={NUM} title="Income less expenses">
                     Realized Profit / Loss
                   </th>
                 )}
@@ -403,10 +399,10 @@ export function MoneyChart({
                     </button>
                   </td>
                   {!ahead && <td style={NUM}>{money(d.booked)}</td>}
-                  {!ahead && hasReceived && <td style={NUM}>{money(d.received)}</td>}
+                  {!ahead && hasReceived && <td style={NUM}>{money(d.received + d.expected)}</td>}
                   {ahead && <td style={NUM}>{dash(d.expectedClosings, count(d.expectedClosings))}</td>}
                   {anyExpected && <td style={NUM}>{dash(d.expected, money(d.expected))}</td>}
-                  {!ahead && <td style={NUM}>{money(d.spent - d.estimated)}</td>}
+                  {!ahead && <td style={NUM}>{money(d.spent)}</td>}
                   {anyEstimate && <td style={NUM}>{dash(d.estimated, money(d.estimated))}</td>}
                   {!ahead && <ResultCell amount={d.booked - d.spent} />}
                   {!ahead && hasReceived && <ResultCell amount={d.received + d.expected - d.spent} />}
@@ -646,28 +642,17 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
             <span>Booked (post-split)</span>
             <b>{money(m.postSplit)}</b>
           </div>
-          {m.realizedIncome !== undefined && (
+          {/* Income and expenses each as one figure, what is expected or estimated counted in; the line under the tiles says how much that is. */}
+          {(m.realizedIncome !== undefined || expectedClosings > 0) && (
             <div>
-              <span>Income received</span>
-              <b>{money(m.realizedIncome)}</b>
-            </div>
-          )}
-          {expectedClosings > 0 && (
-            <div>
-              <span>Income still expected</span>
-              <b>{money(m.expectedIncome ?? 0)}</b>
+              <span>{expectedClosings > 0 ? "Income · est." : "Income received"}</span>
+              <b>{money((m.realizedIncome ?? 0) + (m.expectedIncome ?? 0))}</b>
             </div>
           )}
           <div>
-            <span>Spent</span>
-            <b>{money(shownSpent - stillExpected)}</b>
+            <span>{stillExpected > 0 ? "Expenses · est." : "Expenses"}</span>
+            <b>{money(shownSpent)}</b>
           </div>
-          {stillExpected > 0 && (
-            <div>
-              <span>Spend still expected</span>
-              <b>{money(stillExpected)}</b>
-            </div>
-          )}
           <div>
             <span>
               Booked {result < 0 ? "loss" : "profit"}
@@ -692,15 +677,18 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
           )}
         </div>
 
-        {(expectedClosings > 0 || lapsedClosings > 0) && (
+        {(expectedClosings > 0 || lapsedClosings > 0 || stillExpected > 0) && (
           <p className="wr-status-foot">
             {expectedClosings > 0 &&
-              `${money(m.expectedIncome ?? 0)} is still expected from ${count(expectedClosings)} ${expectedClosings === 1 ? "closing" : "closings"} to come in the month: not received yet. `}
+              `Income includes ${money(m.expectedIncome ?? 0)} still expected from ${count(expectedClosings)} ${expectedClosings === 1 ? "closing" : "closings"} to come in the month: not received yet. `}
+            {stillExpected > 0 && `Expenses include ${money(stillExpected)} estimated. `}
             {lapsedClosings > 0 &&
               `${count(lapsedClosings)} ${lapsedClosings === 1 ? "closing has" : "closings have"} a date that has gone by without being marked Closed - Won in Salesforce (${money(m.lapsedIncome ?? 0)}): not counted as still to come. `}
-            <button type="button" className="wr-link" onClick={() => setClosingsOpen(true)}>
-              See the closings
-            </button>
+            {(expectedClosings > 0 || lapsedClosings > 0) && (
+              <button type="button" className="wr-link" onClick={() => setClosingsOpen(true)}>
+                See the closings
+              </button>
+            )}
           </p>
         )}
 
@@ -835,7 +823,7 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
         )}
         {(m.projectedExpenses ?? 0) > 0 && (
           <p className="wr-status-foot">
-            {money(m.projectedExpenses ?? 0)} of this is still expected: what QuickBooks looks behind on for the month, and for a month in
+            {money(m.projectedExpenses ?? 0)} of this is estimated: what QuickBooks looks behind on for the month, and for a month in
             progress the rest of it, at the usual figures. The profit above counts it. Only QuickBooks&apos; own entries are listed behind a
             category.
           </p>
