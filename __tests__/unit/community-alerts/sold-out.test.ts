@@ -85,6 +85,8 @@ describe("nameKey and matchVillage", () => {
       expect(matchVillage(community, sarasota)?.name).toBe("Skye Ranch");
     }
     expect(matchVillage("Skye Ranch", sarasota)?.name).toBe("Skye Ranch");
+    // Tiburon's townhomes are on Tiburon's page (2026-12-21).
+    expect(matchVillage("The Towns at Tiburon", [...sarasota, village("Tiburon", "tiburon")])?.name).toBe("Tiburon");
     expect(matchVillage("Crosswind Ranch", villages)?.name).toBe("Crosswind");
   });
 

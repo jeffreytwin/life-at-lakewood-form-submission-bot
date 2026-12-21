@@ -308,12 +308,13 @@ describe("Sarasota's words", () => {
     expect(sarasota).toEqual(parrish);
     expect([name, sarasotaName]).toEqual(["parrish", "sarasota"]);
     expect(Object.keys(villageAliases).length).toBeGreaterThan(0);
-    // Its aliases are its own: none of Parrish's, the three Skye Ranch communities instead.
+    // Its aliases are its own: none of Parrish's, the three Skye Ranch communities and Tiburon's townhomes instead.
     for (const alias of Object.keys(villageAliases)) expect(sarasotaAliases[alias]).toBeUndefined();
     expect(sarasotaAliases).toEqual({
       "Esplanade at Skye Ranch": "Skye Ranch",
       "Cassia at Skye Ranch": "Skye Ranch",
       "The Towns at Skye Ranch": "Skye Ranch",
+      "The Towns at Tiburon": "Tiburon",
     });
     expect(noAvailabilityFields(SARASOTA_PROFILE).buildYourHomeColor).toBe("#BEBEBE");
     const skye = rangeFields(aggregateVillageRanges(applyVillageAliases(rows, SARASOTA_PROFILE))[1], SARASOTA_PROFILE);
@@ -344,5 +345,16 @@ describe("Sarasota's words", () => {
     expect(skye.homeTypeNew).toEqual(["Single Family Homes", "Townhomes"]);
     // Parrish's profile knows none of the three: there they would be villages no row matches.
     expect(aggregateVillageRanges(applyVillageAliases(skyeRows, PARRISH_PROFILE)).map((r) => r.village)).toContain("Cassia at Skye Ranch");
+  });
+
+  it("counts The Towns at Tiburon toward the one Tiburon row (2026-12-21)", () => {
+    const tiburonRows: VillageRow[] = [
+      { village: "Tiburon", source: "plan", price: 481_999, sqft: 2_582, beds: 4, baths: 4, garages: 2, homeType: "Single Family Home" },
+      { village: "The Towns at Tiburon", source: "plan", price: 274_079, sqft: 1_404, beds: 3, baths: 2.5, garages: 1, homeType: "Townhome" },
+    ];
+    const ranges = aggregateVillageRanges(applyVillageAliases(tiburonRows, SARASOTA_PROFILE));
+    expect(ranges.map((r) => r.village)).toEqual(["Tiburon"]);
+    expect(ranges[0]).toMatchObject({ key: villageKey("Tiburon"), plans: 2, minPrice: 274_079, maxPrice: 481_999, minBeds: 3, maxBeds: 4 });
+    expect(rangeFields(ranges[0], SARASOTA_PROFILE).homeTypeNew).toEqual(["Single Family Homes", "Townhomes"]);
   });
 });
