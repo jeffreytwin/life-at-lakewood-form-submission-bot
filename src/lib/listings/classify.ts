@@ -4,7 +4,9 @@
 // Outcomes:
 //   eligible   - Active, an allowed property type, in the site's market,
 //                MLS display rights intact, not new construction (unless the
-//                site shows it), and a village term matches.
+//                site shows it), a whole home (not a share of one, and with
+//                at least one bedroom unless it is land), a garage count the
+//                home could hold, and a village term matches.
 //   ineligible - one of those failed; `reason` is the removal reason code the
 //                site listing carries if the site currently holds it. For a
 //                listing the site never held it simply means "do not add".
@@ -31,6 +33,18 @@ export interface ClassifyListing {
   mlg_can_view: boolean | null;
   /** RESO NewConstructionYN; null when the record does not say. */
   new_construction?: boolean | null;
+  /**
+   * What the record says of the home itself, for the three checks Jeff asked
+   * for on 2026-12-21. A field left out (undefined) is not judged, so a
+   * caller that does not load it rules nothing out by accident; null is the
+   * record saying nothing, which for bedrooms is the same as none.
+   */
+  bedrooms?: number | null;
+  living_area?: number | null;
+  /** RESO GarageSpaces and Ownership; read from `raw` when not given. */
+  garage_spaces?: unknown;
+  ownership?: unknown;
+  raw?: Record<string, unknown> | null;
 }
 
 export interface ClassifyContext {
@@ -91,6 +105,48 @@ export function matchVillage(
   return best?.village ?? null;
 }
 
+/**
+ * A share of a home, not the home: the MLS files these as Residential with
+ * Ownership "Fractional". Life At Sarasota carried six at The Residences on
+ * Siesta Key Beach, $20,000 to $80,000 for a sixteenth or an eighth (Jeff,
+ * 2026-12-21: "filter out anything that is fractional ownership").
+ *
+ * The Ownership field alone decides. The remarks do not: "a fraction of the
+ * cost" is an ordinary condo at $549,000, and "includes 1/14" is a fee-simple
+ * house with a share of a dock.
+ */
+export function isFractionalOwnership(ownership: unknown): boolean {
+  return typeof ownership === "string" && /fraction|time[\s-]?share/i.test(ownership);
+}
+
+/** A garage count is only questioned from here up: one to four is any ordinary home. */
+export const GARAGE_CHECK_FROM = 5;
+/** Fewer square feet of home than this per garage space, and the count is a typing mistake. */
+export const MIN_SQFT_PER_GARAGE_SPACE = 125;
+/** With no living area to measure against, a count above this is not believed. */
+export const MAX_GARAGE_SPACES_UNMEASURED = 20;
+
+/**
+ * A garage count the home could not hold (Jeff, 2026-12-21: "a 33 car garage
+ * for 770 Palm Avenue Unit 1603 is obviously a mistake ... the 12 car garage
+ * is real and should be on the website").
+ *
+ * Big counts are real on big homes, so the count is weighed against the
+ * living area rather than capped. As the MLS had them that day, the mistakes
+ * were 2,319 spaces on a 1,316 sq ft house, 33 on a 1,284 sq ft condo (39
+ * sq ft of home a space), 30 on a 2,112 sq ft house (70) and 25 on a 2,165
+ * sq ft condo (87). The real ones started at 193: eight spaces on a 1,541
+ * sq ft house, ten in a 60x40 garage beside a 2,144 sq ft one (214), twelve
+ * at 4205 Higel Avenue's 7,003 (584), fifteen on Longboat Key's 11,257 (750).
+ * 125 sits in the gap.
+ */
+export function implausibleGarageSpaces(garageSpaces: unknown, livingArea: number | null | undefined): boolean {
+  const spaces = typeof garageSpaces === "number" ? garageSpaces : typeof garageSpaces === "string" && garageSpaces.trim() ? Number(garageSpaces) : NaN;
+  if (!Number.isFinite(spaces) || spaces < GARAGE_CHECK_FROM) return false;
+  if (typeof livingArea === "number" && livingArea > 0) return livingArea / spaces < MIN_SQFT_PER_GARAGE_SPACE;
+  return spaces > MAX_GARAGE_SPACES_UNMEASURED;
+}
+
 export function classifyListing(listing: ClassifyListing, ctx: ClassifyContext): ClassifyOutcome {
   if (listing.mlg_can_view === false) {
     return {
@@ -138,6 +194,36 @@ export function classifyListing(listing: ClassifyListing, ctx: ClassifyContext):
       kind: "ineligible",
       reason: "new_construction",
       detail: "New construction (the MLS flags it NewConstructionYN); the site shows resale listings only",
+    };
+  }
+
+  const ownership = listing.ownership ?? listing.raw?.Ownership;
+  if (isFractionalOwnership(ownership)) {
+    return {
+      kind: "ineligible",
+      reason: "fractional_ownership",
+      detail: `Fractional ownership (the MLS files its Ownership as "${String(ownership)}"): a share of a home, not the home`,
+    };
+  }
+
+  // Land has no bedrooms to count. Anything else without one is not a home
+  // to live in: a boat rack ("Dock-Rackominium") or a garage condo, which
+  // the MLS leaves blank, or a studio, which it files as 0 (Jeff,
+  // 2026-12-21: "get rid of any '0' bedroom listings that are not land").
+  if (propertyType !== "land" && listing.bedrooms !== undefined && !(Number(listing.bedrooms) > 0)) {
+    return {
+      kind: "ineligible",
+      reason: "no_bedrooms",
+      detail: `No bedrooms (the MLS ${listing.bedrooms == null ? "gives none" : "says 0"}${listing.property_sub_type ? ` for this ${listing.property_sub_type}` : ""}); the site shows homes with at least one`,
+    };
+  }
+
+  const garageSpaces = listing.garage_spaces ?? listing.raw?.GarageSpaces;
+  if (implausibleGarageSpaces(garageSpaces, listing.living_area)) {
+    return {
+      kind: "ineligible",
+      reason: "garage_count",
+      detail: `Garage count looks like a mistake in the MLS record: ${String(garageSpaces)} spaces${listing.living_area ? ` for ${listing.living_area.toLocaleString("en-US")} sq ft of home` : ""}; kept off the site until the record is corrected`,
     };
   }
 

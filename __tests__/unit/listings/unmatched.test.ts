@@ -39,6 +39,10 @@ describe("groupUnmatched", () => {
         listing("MFR8", "BAILEY-DOBSON", 650_000, { city: "SARASOTA" }),
         // Builder inventory is ruled out before the term match, so it is not a missing-term candidate.
         listing("MFR9", "NORTH RIVER RANCH PH IV", 450_000, { new_construction: true }),
+        // Neither is a share of a home, a boat rack or a garage count that is a mistake (Jeff, 2026-12-21).
+        listing("MFR10", "RESIDENCES ON SIESTA KEY BEACH", 48_000, { ownership: "Fractional", bedrooms: 3, living_area: 1750 }),
+        listing("MFR11", "PHILLIPPI HARBOR CLUB", 169_000, { property_sub_type: "Dock-Rackominium", bedrooms: null }),
+        listing("MFR12", "EMBASSY HOUSE", 899_999, { bedrooms: 2, living_area: 1284, garage_spaces: 33 }),
       ],
       ctx
     );

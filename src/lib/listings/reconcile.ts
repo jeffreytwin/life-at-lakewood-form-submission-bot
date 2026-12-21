@@ -84,7 +84,8 @@ const FETCH_RESERVE_MS = 90_000;
  * spreads over idle ticks.
  */
 export const FULL_VERIFY_MAX_LISTINGS = 1_500;
-const DATA_DRIVEN_REASONS: ReadonlySet<ReasonCode> = new Set(["city_change", "no_village", "mls_revoked", "not_in_feed"]);
+// garage_count is a judgement that the record is wrong, so its removals are shown as warnings too.
+const DATA_DRIVEN_REASONS: ReadonlySet<ReasonCode> = new Set(["city_change", "no_village", "mls_revoked", "not_in_feed", "garage_count"]);
 
 /** The photo step inside a run gets at most this long, and always leaves the writes this much. */
 export const PHOTOS_BUDGET_MS = 90_000;
