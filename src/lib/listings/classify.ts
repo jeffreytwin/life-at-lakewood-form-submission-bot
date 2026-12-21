@@ -151,6 +151,9 @@ export function implausibleGarageSpaces(garageSpaces: unknown, livingArea: numbe
 /** RESO PropertySubType values that are Residential in the MLS and not somewhere to live (lowercased). */
 export const NOT_A_HOME_SUB_TYPES = new Set(["dock-rackominium", "garage condo"]);
 
+/** The MLS's "Condo - Hotel", however it is spaced. */
+const isCondoHotel = (subType: string): boolean => /^condo\s*-?\s*hotel$/i.test(subType);
+
 /**
  * Why a listing that is not land is not a home, or null when it is one.
  *
@@ -163,12 +166,22 @@ export const NOT_A_HOME_SUB_TYPES = new Set(["dock-rackominium", "garage condo"]
  * (6), bar one garage condo filed as 0. So the sub type decides for those
  * two, and a blank count for anything else; a 0 is a studio and stays.
  *
+ * Except a hotel room (Jeff, the same day: "rule out the hotel-condo rooms
+ * too"): a "Condo - Hotel" with 0 bedrooms, which was six 348 sq ft rooms
+ * at the Ramada, $89,000 to $155,000. The sub type alone does not decide
+ * that one. A Condo - Hotel with bedrooms is a resort condo, and eight were
+ * live: Casa del Mar and The Resort at Longboat Key Club on Longboat Key,
+ * The Beach Club at Siesta Key, up to $2,295,000.
+ *
  * Pure; exported for tests.
  */
 export function notAHome(listing: Pick<ClassifyListing, "property_sub_type" | "bedrooms">): string | null {
   const subType = (listing.property_sub_type ?? "").trim();
   if (NOT_A_HOME_SUB_TYPES.has(subType.toLowerCase())) {
     return `Not a home: the MLS files it as a ${subType}; the site shows places to live`;
+  }
+  if (isCondoHotel(subType) && listing.bedrooms === 0) {
+    return `Not a home: a hotel room (the MLS files it as a ${subType} with 0 bedrooms); a ${subType} with a bedroom is shown`;
   }
   if (listing.bedrooms === null) {
     return `Not a home: the MLS gives no bedroom count${subType ? ` for this ${subType}` : ""}, as it does for a boat rack or a garage (a studio is filed as 0 and is shown)`;

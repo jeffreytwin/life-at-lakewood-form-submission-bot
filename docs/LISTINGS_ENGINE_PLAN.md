@@ -2503,7 +2503,12 @@ code (migrations 115 and 116), so the Hub says why a listing is not shown.
   bar one garage condo filed as 0. So the rule (`notAHome`) goes by the
   sub type for those two, and by a blank count for anything else; a 0 is a
   studio and is shown. Two boat racks at Phillippi Harbor Club were live.
-  Land is not judged; Longboat Key's lots have no count.
+  Land is not judged; Longboat Key's lots have no count. One exception to
+  "a 0 is a studio", asked for the same day: a hotel room, which is a
+  "Condo - Hotel" with 0 bedrooms (six 348 sq ft rooms at the Ramada,
+  $89,000 to $155,000, none on a site). The sub type alone does not decide
+  it, because a Condo - Hotel with bedrooms is a resort condo: eight were
+  live, at Casa del Mar and The Resort at Longboat Key Club among them.
 - **`garage_count`.** A garage count the home could not hold. Big counts
   are real on big homes (Jeff: "the 12 car garage is real and should be on
   the website"), so the count is weighed against the living area rather
