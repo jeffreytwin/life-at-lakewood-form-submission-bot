@@ -4,7 +4,8 @@
  * "Overall Hand Raise Distribution This Month": each agent's hand raises
  * this month, from Salesforce (/api/internal/lead-distribution), read again
  * every five minutes. On the Overview page and, since 2026-12-15, under the
- * drafts on Email Drafts, where Jeff checks it when CCing an agent.
+ * drafts on Email Drafts, where Jeff checks it when CCing an agent: there
+ * only while a draft is waiting.
  */
 
 import { useCallback, useEffect, useState } from "react";
