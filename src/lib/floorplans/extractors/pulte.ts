@@ -1,4 +1,4 @@
-// PulteGroup extractor (Pulte, Del Webb, Centex): the three brands share one
+// PulteGroup extractor (Pulte, Del Webb, Centex, DiVosta): the brands share one
 // site, and each community page loads its plans and its homes for sale
 // from two feeds of its own (read off Riversong's page, 2026-09-23):
 //
