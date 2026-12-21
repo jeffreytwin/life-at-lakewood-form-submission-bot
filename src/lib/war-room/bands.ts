@@ -661,6 +661,7 @@ export function previousPeriodMonths(period: StatusPeriod, now: Date): string[] 
       return first > 3 ? [monthKey(year, first - 3), monthKey(year, first - 2), monthKey(year, first - 1)] : [];
     }
     case "ytd":
+    case "next_year":
       return [];
   }
 }

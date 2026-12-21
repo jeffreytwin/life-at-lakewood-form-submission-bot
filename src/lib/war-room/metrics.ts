@@ -149,13 +149,15 @@ export function goalProgress(
   });
 }
 
-export type StatusPeriod = "month" | "last_month" | "quarter" | "ytd";
+// Next year (Jeff, 2026-12-21) has nothing booked or spent in it yet: it shows the closings already on its calendar.
+export type StatusPeriod = "month" | "last_month" | "quarter" | "ytd" | "next_year";
 
 export const PERIOD_LABELS: Record<StatusPeriod, string> = {
   month: "This Month",
   last_month: "Last Month",
   quarter: "This Quarter",
   ytd: "Year to Date",
+  next_year: "Next Year",
 };
 
 export interface PeriodTotals {
@@ -202,7 +204,11 @@ export interface PeriodTotals {
   realizedProfit: number | null;
 }
 
-/** The months a period covers, for a year in progress up to `now`. */
+/**
+ * The months a period covers, for a year in progress up to `now`. Next
+ * year's are the months to come (buildUpcomingMonths), when `months` has
+ * them.
+ */
 export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now: Date): MonthMetrics[] {
   const { year, month } = easternParts(now);
   const key = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
@@ -218,7 +224,60 @@ export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now
     }
     case "ytd":
       return months.filter((m) => m.month.startsWith(`${year}-`) && m.month <= key(year, month));
+    case "next_year":
+      return months.filter((m) => m.month.startsWith(`${year + 1}-`));
   }
+}
+
+/** What a period still expects from the closings on the calendar, and what it leaves uncounted. */
+export interface PeriodOutlook {
+  /** Post-split on the closings still to come, from today to the end of the period's span */
+  expectedIncome: number;
+  expectedClosings: number;
+  /** The months those closings fall in, in order */
+  expectedMonths: string[];
+  /** "2026-12-31": the last day counted to; null for a period that is over */
+  through: string | null;
+  /** Post-split on the period's closings whose date has gone by without being marked Closed - Won */
+  lapsedIncome: number;
+  lapsedClosings: number;
+  lapsedMonths: string[];
+}
+
+/**
+ * The income a period still expects (Jeff, 2026-12-21): the closings
+ * dated from today to the end of this month, this quarter, this year or
+ * next year, whichever the period is. Last month is over, so it expects
+ * nothing. `months` are the year's so far and the ones to come
+ * (buildMonthMetrics, buildUpcomingMonths).
+ */
+export function periodOutlook(months: MonthMetrics[], period: StatusPeriod, now: Date): PeriodOutlook {
+  const { year, month } = easternParts(now);
+  const key = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+  const lastDay = (y: number, m: number) => `${key(y, m)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const quarterEnd = Math.floor((month - 1) / 3) * 3 + 3;
+  // The months a closing still to come can fall in, and the last day of them.
+  const [from, to, through] =
+    period === "month"
+      ? [key(year, month), key(year, month), lastDay(year, month)]
+      : period === "quarter"
+        ? [key(year, month), key(year, quarterEnd), lastDay(year, quarterEnd)]
+        : period === "ytd"
+          ? [key(year, month), key(year, 12), lastDay(year, 12)]
+          : period === "next_year"
+            ? [key(year + 1, 1), key(year + 1, 12), lastDay(year + 1, 12)]
+            : [null, null, null];
+  const ahead = from === null ? [] : months.filter((m) => m.month >= from && m.month <= to && (m.expectedClosings ?? 0) > 0);
+  const behind = monthsInPeriod(months, period, now).filter((m) => (m.lapsedClosings ?? 0) > 0);
+  return {
+    expectedIncome: ahead.reduce((s, m) => s + (m.expectedIncome ?? 0), 0),
+    expectedClosings: ahead.reduce((s, m) => s + (m.expectedClosings ?? 0), 0),
+    expectedMonths: ahead.map((m) => m.month),
+    through,
+    lapsedIncome: behind.reduce((s, m) => s + (m.lapsedIncome ?? 0), 0),
+    lapsedClosings: behind.reduce((s, m) => s + (m.lapsedClosings ?? 0), 0),
+    lapsedMonths: behind.map((m) => m.month),
+  };
 }
 
 /**
@@ -327,6 +386,65 @@ export interface ExpenseEntry {
 const CLOSED_WON = "closed - won";
 
 const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+/** Whether Salesforce has the contract down as closed. */
+export const isClosedWon = (stage: string | null | undefined) => stage?.trim().toLowerCase() === CLOSED_WON;
+
+/**
+ * A month's closings that Salesforce doesn't have down as Closed - Won
+ * (Jeff, 2026-12-21: the income to expect before it is received), by
+ * where their date stands against today:
+ * - still to come, today's included: the post-split to expect;
+ * - gone by: lapsed. Either the closing happened and the stage was never
+ *   moved, in which case the money is already in QuickBooks' income, or
+ *   it slipped and the date is stale. They can't be told apart from here,
+ *   so a lapsed closing is counted neither as received nor as expected.
+ * A contract with no closing date is in no month.
+ */
+export function closingsOutlook(
+  closings: BookedFigures[],
+  month: string,
+  today: string,
+): Pick<MonthMetrics, "expectedIncome" | "expectedClosings" | "lapsedIncome" | "lapsedClosings"> {
+  const open = closings.filter((c) => c.closingDate?.startsWith(`${month}-`) && !isClosedWon(c.stage));
+  const toCome = open.filter((c) => c.closingDate! >= today);
+  const lapsed = open.filter((c) => c.closingDate! < today);
+  const postSplit = (of: BookedFigures[]) => cents(of.reduce((s, c) => s + c.ownerCommission, 0));
+  return {
+    ...(toCome.length > 0 ? { expectedIncome: postSplit(toCome), expectedClosings: toCome.length } : {}),
+    ...(lapsed.length > 0 ? { lapsedIncome: postSplit(lapsed), lapsedClosings: lapsed.length } : {}),
+  };
+}
+
+/**
+ * The months that haven't begun, from the one after this through next
+ * December: nothing is booked or spent in them, so each carries only the
+ * closings already on its calendar. What Next Year shows, and what the
+ * rest of this quarter and this year still expect.
+ */
+export function buildUpcomingMonths(input: { now: Date; closings: BookedFigures[] }): MonthMetrics[] {
+  const today = easternParts(input.now);
+  const date = easternDate(input.now);
+  const months: MonthMetrics[] = [];
+  for (let y = today.year; y <= today.year + 1; y++) {
+    for (let m = y === today.year ? today.month + 1 : 1; m <= 12; m++) {
+      const key = monthKey(y, m);
+      months.push({
+        month: key,
+        contracts: 0,
+        closings: 0,
+        preSplit: 0,
+        postSplit: 0,
+        adSpend: 0,
+        otherExpenses: 0,
+        profit: 0,
+        upcoming: true,
+        ...closingsOutlook(input.closings, key, date),
+      });
+    }
+  }
+  return months;
+}
 
 /** "Aug 2026" from "2026-08". */
 export function monthLabel(month: string): string {
@@ -534,7 +652,10 @@ export function monthRangeLabel(months: string[]): string {
  * closing this year of a contract booked last year is not counted.
  *
  * Given projectExpenses' adjusted expenses and its projections, each month
- * also says how much of its spending is an estimate.
+ * also says how much of its spending is an estimate. Given `closings`
+ * (every contract with a closing date in the year, whenever it was
+ * booked), each month also says what its closings still to come are worth
+ * and which have lapsed (closingsOutlook).
  */
 export function buildMonthMetrics(input: {
   year: number;
@@ -546,9 +667,12 @@ export function buildMonthMetrics(input: {
   projections?: ExpenseProjection[];
   /** QuickBooks' income by month, once it has come through: with it, each month carries realizedIncome */
   income?: { month: string; amount: number }[];
+  /** The contracts with a closing date in the year: with them, each month carries what is expected and what has lapsed */
+  closings?: BookedFigures[];
 }): { months: MonthMetrics[]; expensesThrough: string | null } {
   const { year, now } = input;
   const today = easternParts(now);
+  const date = easternDate(now);
   const lastMonth = year < today.year ? 12 : year === today.year ? today.month : 0;
   const months: MonthMetrics[] = [];
   for (let m = 1; m <= lastMonth; m++) {
@@ -564,9 +688,7 @@ export function buildMonthMetrics(input: {
     months.push({
       month: key,
       contracts: booked.length,
-      closings: input.contracts.filter(
-        (c) => c.closingDate?.startsWith(`${key}-`) && c.stage?.trim().toLowerCase() === CLOSED_WON,
-      ).length,
+      closings: input.contracts.filter((c) => c.closingDate?.startsWith(`${key}-`) && isClosedWon(c.stage)).length,
       preSplit,
       postSplit,
       adSpend,
@@ -582,6 +704,7 @@ export function buildMonthMetrics(input: {
             projectedExpenses: added(estimated),
           }
         : {}),
+      ...(input.closings ? closingsOutlook(input.closings, key, date) : {}),
     });
   }
   return { months, expensesThrough: lastExpenseMonth(input.expenses, year) };

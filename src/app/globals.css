@@ -2185,6 +2185,24 @@ table tbody tr.fp-fold > td > div {
 
 .wr-tile-label { font-size: 12px; color: var(--text-muted); }
 
+/* Under a tile's number: what is still expected, which opens the closings behind it (Jeff, 2026-12-21). */
+.wr-tile-more {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--text-muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wr-tile-more:hover, .wr-tile-more:focus-visible { color: var(--text-heading); }
+
 .wr-tile-value {
   font-size: 26px;
   font-weight: 800;
