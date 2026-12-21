@@ -16,7 +16,7 @@ export type ReasonCode =
   | "not_in_feed"
   | "new_construction"
   | "fractional_ownership"
-  | "no_bedrooms"
+  | "not_a_home"
   | "garage_count"
   | "manual_refresh";
 

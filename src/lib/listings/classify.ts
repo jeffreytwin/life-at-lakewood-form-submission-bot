@@ -4,9 +4,9 @@
 // Outcomes:
 //   eligible   - Active, an allowed property type, in the site's market,
 //                MLS display rights intact, not new construction (unless the
-//                site shows it), a whole home (not a share of one, and with
-//                at least one bedroom unless it is land), a garage count the
-//                home could hold, and a village term matches.
+//                site shows it), a whole home (not a share of one, and not
+//                a boat rack or a garage condo), a garage count the home
+//                could hold, and a village term matches.
 //   ineligible - one of those failed; `reason` is the removal reason code the
 //                site listing carries if the site currently holds it. For a
 //                listing the site never held it simply means "do not add".
@@ -37,7 +37,8 @@ export interface ClassifyListing {
    * What the record says of the home itself, for the three checks Jeff asked
    * for on 2026-12-21. A field left out (undefined) is not judged, so a
    * caller that does not load it rules nothing out by accident; null is the
-   * record saying nothing, which for bedrooms is the same as none.
+   * record saying nothing, which for bedrooms is how the MLS files a
+   * listing that is not a home (notAHome).
    */
   bedrooms?: number | null;
   living_area?: number | null;
@@ -147,6 +148,34 @@ export function implausibleGarageSpaces(garageSpaces: unknown, livingArea: numbe
   return spaces > MAX_GARAGE_SPACES_UNMEASURED;
 }
 
+/** RESO PropertySubType values that are Residential in the MLS and not somewhere to live (lowercased). */
+export const NOT_A_HOME_SUB_TYPES = new Set(["dock-rackominium", "garage condo"]);
+
+/**
+ * Why a listing that is not land is not a home, or null when it is one.
+ *
+ * Jeff, 2026-12-21, first asked for every listing with no bedrooms to go,
+ * then for a rule that keeps studios. The MLS tells the two apart itself:
+ * it files a studio as 0 bedrooms, with a bathroom and a living area, and
+ * leaves the count blank for what was never a home. In the engine's pool
+ * that day every blank was a boat rack ("Dock-Rackominium", 86) or a garage
+ * condo (20), and every 0 was a studio condo (15) or a condo-hotel room
+ * (6), bar one garage condo filed as 0. So the sub type decides for those
+ * two, and a blank count for anything else; a 0 is a studio and stays.
+ *
+ * Pure; exported for tests.
+ */
+export function notAHome(listing: Pick<ClassifyListing, "property_sub_type" | "bedrooms">): string | null {
+  const subType = (listing.property_sub_type ?? "").trim();
+  if (NOT_A_HOME_SUB_TYPES.has(subType.toLowerCase())) {
+    return `Not a home: the MLS files it as a ${subType}; the site shows places to live`;
+  }
+  if (listing.bedrooms === null) {
+    return `Not a home: the MLS gives no bedroom count${subType ? ` for this ${subType}` : ""}, as it does for a boat rack or a garage (a studio is filed as 0 and is shown)`;
+  }
+  return null;
+}
+
 export function classifyListing(listing: ClassifyListing, ctx: ClassifyContext): ClassifyOutcome {
   if (listing.mlg_can_view === false) {
     return {
@@ -206,17 +235,9 @@ export function classifyListing(listing: ClassifyListing, ctx: ClassifyContext):
     };
   }
 
-  // Land has no bedrooms to count. Anything else without one is not a home
-  // to live in: a boat rack ("Dock-Rackominium") or a garage condo, which
-  // the MLS leaves blank, or a studio, which it files as 0 (Jeff,
-  // 2026-12-21: "get rid of any '0' bedroom listings that are not land").
-  if (propertyType !== "land" && listing.bedrooms !== undefined && !(Number(listing.bedrooms) > 0)) {
-    return {
-      kind: "ineligible",
-      reason: "no_bedrooms",
-      detail: `No bedrooms (the MLS ${listing.bedrooms == null ? "gives none" : "says 0"}${listing.property_sub_type ? ` for this ${listing.property_sub_type}` : ""}); the site shows homes with at least one`,
-    };
-  }
+  // Land has no bedrooms to count and is not judged by this.
+  const whyNotAHome = propertyType === "land" ? null : notAHome(listing);
+  if (whyNotAHome) return { kind: "ineligible", reason: "not_a_home", detail: whyNotAHome };
 
   const garageSpaces = listing.garage_spaces ?? listing.raw?.GarageSpaces;
   if (implausibleGarageSpaces(garageSpaces, listing.living_area)) {

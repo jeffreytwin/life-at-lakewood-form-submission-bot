@@ -2484,7 +2484,7 @@ Jeff, looking at Life At Sarasota: a condo with a 33 car garage, listings
 with no bedrooms, and listings under $100,000 that turned out to be shares
 of a condo. Three checks in `classify.ts`, on every site, after status and
 property type and before the neighborhood match. Each has its own reason
-code (migration 115), so the Hub says why a listing is not shown.
+code (migrations 115 and 116), so the Hub says why a listing is not shown.
 
 - **`fractional_ownership`.** RESO `Ownership` is "Fractional" (or a
   timeshare). Six were live, all at The Residences on Siesta Key Beach
@@ -2493,13 +2493,17 @@ code (migration 115), so the Hub says why a listing is not shown.
   cheapest was a real condo at $119,000. Only the field is read. The
   remarks are not: "a fraction of the cost" is an ordinary condo, and
   "includes 1/14" was a fee-simple house with a share of a dock.
-- **`no_bedrooms`.** A listing that is not land and has no bedroom. The MLS
-  leaves the count blank for boat racks ("Dock-Rackominium", 86 in the
-  engine's pool that day) and garage condos (21), and files studios as 0
-  (15 condos, 6 condo-hotel units). Jeff's rule is any of them, so the
-  studios go too: three were live (170 Roosevelt Drive 8, 5830 Midnight
-  Pass Road 8 and 9) beside two boat racks at Phillippi Harbor Club. Land
-  is not judged; Longboat Key's lots have no count.
+- **`not_a_home`.** A boat rack or a garage condo. Jeff first asked for
+  every listing with no bedrooms to go (`no_bedrooms`, live for an hour),
+  then for a rule that keeps studios. The MLS tells the two apart itself:
+  it files a studio as 0 bedrooms, with a bathroom and a living area, and
+  leaves the count blank for what was never a home. In the engine's pool
+  that day every blank was a boat rack ("Dock-Rackominium", 86) or a garage
+  condo (20); every 0 was a studio condo (15) or a condo-hotel room (6),
+  bar one garage condo filed as 0. So the rule (`notAHome`) goes by the
+  sub type for those two, and by a blank count for anything else; a 0 is a
+  studio and is shown. Two boat racks at Phillippi Harbor Club were live.
+  Land is not judged; Longboat Key's lots have no count.
 - **`garage_count`.** A garage count the home could not hold. Big counts
   are real on big homes (Jeff: "the 12 car garage is real and should be on
   the website"), so the count is weighed against the living area rather
@@ -2512,8 +2516,10 @@ code (migration 115), so the Hub says why a listing is not shown.
   warning, since it is a judgement about the record.
 
 A listing a site already holds comes off when it is next pulled: at once if
-the MLS record changes, otherwise on the nightly full run. The twelve live
-on Life At Sarasota on 2026-12-21 were marked removed by hand the same day.
+the MLS record changes, otherwise on the nightly full run. The nine live on
+Life At Sarasota on 2026-12-21 (six shares, two boat racks, the Palm Avenue
+condo) were marked removed by hand the same day. Three studios marked with
+them under the first rule were put back before a run acted on it.
 The neighborhoods' active ranges are worked out from the live rows each
 run, so Downtown Sarasota's "1 - 33 Car" and Siesta Key's "$0s - $17M"
 correct themselves; the all-time ranges had not taken either in.

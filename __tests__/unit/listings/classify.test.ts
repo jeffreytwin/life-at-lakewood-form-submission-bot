@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyListing, implausibleGarageSpaces, isFractionalOwnership, matchVillage, type ClassifyListing } from "@/lib/listings/classify";
+import { classifyListing, implausibleGarageSpaces, isFractionalOwnership, matchVillage, notAHome, type ClassifyListing } from "@/lib/listings/classify";
 import type { VillageWithTerms } from "@/lib/listings/types";
 
 const village = (name: string, terms: Array<[string, string | null] | [string, string | null, string | null]>): VillageWithTerms => ({
@@ -164,16 +164,33 @@ describe("fractional ownership is not shown", () => {
   });
 });
 
-describe("a listing with no bedrooms is not shown, unless it is land", () => {
+describe("a boat rack or a garage condo is not shown; a studio is", () => {
   const landCtx = { ...ctx, propertyTypes: ["Residential", "Land"] };
 
-  it("rules out a boat rack or garage condo, which the MLS leaves blank, and a studio, which it files as 0", () => {
-    const rack = classifyListing({ ...active, property_sub_type: "Dock-Rackominium", bedrooms: null }, ctx);
-    expect(rack).toMatchObject({ kind: "ineligible", reason: "no_bedrooms" });
-    expect((rack as { detail: string }).detail).toContain("gives none for this Dock-Rackominium");
-    const studio = classifyListing({ ...active, bedrooms: 0, living_area: 392 }, ctx);
-    expect(studio).toMatchObject({ kind: "ineligible", reason: "no_bedrooms" });
-    expect((studio as { detail: string }).detail).toContain("says 0");
+  it("rules out a boat rack and a garage condo by what the MLS calls them, whatever the count", () => {
+    // 1780 Phillippi Shores Drive F1-44: a rack for a 28 ft boat at $169,000, bedrooms blank.
+    const rack = classifyListing({ ...active, property_sub_type: "Dock-Rackominium", bedrooms: null, living_area: null }, ctx);
+    expect(rack).toMatchObject({ kind: "ineligible", reason: "not_a_home" });
+    expect((rack as { detail: string }).detail).toContain("files it as a Dock-Rackominium");
+    // The Motor Enclave's unit 101: a garage condo the MLS files with 0 bedrooms and a bathroom.
+    expect(classifyListing({ ...active, property_sub_type: "Garage Condo", bedrooms: 0, living_area: 1121 }, ctx)).toMatchObject({ reason: "not_a_home" });
+    expect(classifyListing({ ...active, property_sub_type: "GARAGE CONDO", bedrooms: null }, ctx)).toMatchObject({ reason: "not_a_home" });
+    expect(notAHome({ property_sub_type: " dock-rackominium ", bedrooms: 2 })).toContain("Not a home");
+  });
+
+  it("rules out anything else whose bedroom count the MLS leaves blank", () => {
+    const blank = classifyListing({ ...active, bedrooms: null }, ctx);
+    expect(blank).toMatchObject({ kind: "ineligible", reason: "not_a_home" });
+    expect((blank as { detail: string }).detail).toContain("gives no bedroom count for this Condominium");
+  });
+
+  it("keeps a studio, which the MLS files as 0 bedrooms (Jeff, 2026-12-21: a rule that keeps studios)", () => {
+    // 170 Roosevelt Drive 8 (294 sq ft, $325,000) and 5830 Midnight Pass Road 8 and 9 (392 sq ft).
+    expect(classifyListing({ ...active, bedrooms: 0, living_area: 294 }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(classifyListing({ ...active, bedrooms: 0, living_area: 392 }, ctx)).toMatchObject({ kind: "eligible" });
+    // A condo-hotel room is a studio too.
+    expect(classifyListing({ ...active, property_sub_type: "Condo - Hotel", bedrooms: 0, living_area: 348 }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(notAHome({ property_sub_type: "Condominium", bedrooms: 0 })).toBeNull();
   });
 
   it("keeps land, which has no bedrooms to count", () => {
@@ -185,6 +202,7 @@ describe("a listing with no bedrooms is not shown, unless it is land", () => {
   it("keeps a home with a bedroom, and does not judge a listing whose bedrooms were not loaded", () => {
     expect(classifyListing({ ...active, bedrooms: 1 }, ctx)).toMatchObject({ kind: "eligible" });
     expect(classifyListing({ ...active }, ctx)).toMatchObject({ kind: "eligible" });
+    expect(notAHome({ property_sub_type: "Single Family Residence", bedrooms: undefined })).toBeNull();
   });
 });
 
@@ -229,7 +247,9 @@ describe("the three checks among the others", () => {
     expect(classifyListing({ ...share, standard_status: "Pending" }, ctx)).toMatchObject({ reason: "status_change" });
     expect(classifyListing({ ...share, property_type: "Residential Lease" }, ctx)).toMatchObject({ reason: "property_type" });
     expect(classifyListing({ ...share, subdivision: "NOWHERE" }, ctx)).toMatchObject({ reason: "fractional_ownership" });
-    expect(classifyListing({ ...active, bedrooms: 0, subdivision: "NOWHERE" }, ctx)).toMatchObject({ reason: "no_bedrooms" });
+    expect(classifyListing({ ...active, bedrooms: null, subdivision: "NOWHERE" }, ctx)).toMatchObject({ reason: "not_a_home" });
+    // A studio with no neighborhood is missing a neighborhood, like any other home.
+    expect(classifyListing({ ...active, bedrooms: 0, subdivision: "NOWHERE" }, ctx)).toMatchObject({ reason: "no_village" });
   });
 
   it("a listing the site never held is simply not added; one it holds is removed", () => {
