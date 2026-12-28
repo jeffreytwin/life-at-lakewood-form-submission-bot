@@ -3,13 +3,21 @@ import { exchangeAuthCode, getProfile } from "@/lib/gmail/client";
 import { supabase } from "@/lib/supabase/client";
 import { registerWatch } from "@/lib/gmail/watch";
 import { logger } from "@/lib/shared/logger";
+import { finishGoogleAdsConnect, isGoogleAdsState } from "@/lib/google-ads/connect";
 import type { EmailAccount } from "@/lib/supabase/types";
 
 /**
  * OAuth callback handler. Google redirects here with ?code=...&state=account_id
  * Exchanges code for tokens, stores them, and redirects to the dashboard.
+ *
+ * The War Room's Google Ads sign-in comes back here too (2026-12-28): this
+ * is the one address the hub's Google app allows. Its `state` says which it
+ * is, and it is handed to lib/google-ads/connect.ts untouched.
  */
 export async function GET(request: NextRequest) {
+  if (isGoogleAdsState(new URL(request.url).searchParams.get("state"))) {
+    return finishGoogleAdsConnect(request);
+  }
   try {
     const { searchParams } = new URL(request.url);
     const code = searchParams.get("code");

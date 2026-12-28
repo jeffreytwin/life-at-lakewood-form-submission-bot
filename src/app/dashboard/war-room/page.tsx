@@ -54,6 +54,8 @@ interface Bands {
   expenseMonths: ExpenseMonth[];
   setAsideMonths: SetAsideMonth[];
   feeds: FeedFreshness[];
+  /** Whether the hub is signed in to Google Ads, and why its latest pull failed; left out by a hub on a version before it */
+  googleAds?: { connected: boolean; error: string | null };
 }
 
 interface Summary {
@@ -122,6 +124,8 @@ export default function WarRoomPage() {
   // for the booked contracts now. The report comes back through the Zap
   // over the next several seconds, so the numbers are read again a few
   // times before the button frees up; if the report never arrives, it says so.
+  // The same press reads Google Ads spend (Jeff, 2026-12-28), which is
+  // already written when the request answers.
   const [contractsPull, setContractsPull] = useState<{ state: "idle" | "asking" | "failed"; note?: string | null }>({
     state: "idle",
   });
@@ -134,8 +138,14 @@ export default function WarRoomPage() {
     try {
       const before = (await read())?.syncedAt ?? null;
       const r = await fetch("/api/internal/war-room/refresh", { method: "POST" });
+      const data = await r.json().catch(() => null);
+      const adsError =
+        data?.googleAds?.connected && typeof data.googleAds.error === "string"
+          ? `Google Ads spend wasn't read: ${data.googleAds.error}`
+          : null;
       if (!r.ok) {
-        const data = await r.json().catch(() => null);
+        // The ad spend may have come through all the same.
+        void loadBands();
         setContractsPull({ state: "failed", note: typeof data?.error === "string" ? data.error : null });
         return;
       }
@@ -152,7 +162,9 @@ export default function WarRoomPage() {
       await Promise.all([loadSummary(), loadBands()]);
       setContractsPull(
         arrived
-          ? { state: "idle" }
+          ? adsError
+            ? { state: "failed", note: adsError }
+            : { state: "idle" }
           : {
               state: "failed",
               note: latest?.syncError
@@ -177,6 +189,24 @@ export default function WarRoomPage() {
       clearInterval(slow);
     };
   }, [loadSummary, loadBands]);
+
+  // Back from Google's sign-in (the Connect Google Ads button): how it went,
+  // said once, and the address tidied so a reload doesn't say it again.
+  const [adsConnect, setAdsConnect] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("google_ads");
+    if (!result) return;
+    const detail = params.get("detail");
+    setAdsConnect(
+      result === "connected"
+        ? { ok: true, text: `Google Ads connected. ${detail ?? ""}`.trim() }
+        : result === "denied"
+          ? { ok: false, text: "Google Ads wasn't connected: the sign-in was cancelled." }
+          : { ok: false, text: `Google Ads: ${detail ?? "connecting failed. Try again."}` },
+    );
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   useEffect(() => {
     try {
@@ -343,7 +373,13 @@ export default function WarRoomPage() {
               onGoalsSaved={loadBands}
               nextYear={period === "next_year"}
             />
-            <FreshnessLine feeds={bands?.feeds ?? null} contractsPull={contractsPull} onPullContracts={pullContracts} />
+            <FreshnessLine
+              feeds={bands?.feeds ?? null}
+              contractsPull={contractsPull}
+              onPullContracts={pullContracts}
+              googleAds={bands?.googleAds ?? null}
+              googleAdsNote={adsConnect}
+            />
           </>
         )}
         {closingsOpen && <ExpectedClosings months={closingMonths} label={PERIOD_LABELS[period]} onClose={() => setClosingsOpen(false)} />}

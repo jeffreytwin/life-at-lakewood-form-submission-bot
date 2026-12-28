@@ -741,6 +741,28 @@ export async function adSpendForEstimates(
 }
 
 // ============================================================
+// THE HUB'S OWN SIGN-IN TO GOOGLE ADS (migration 117)
+// ============================================================
+
+/** The hub's pull of Google Ads spend, as a whole, in wr_syncs; each site's part is its adSpendFeed. */
+export const GOOGLE_ADS_FEED = "google_ads_pull";
+
+/** The refresh token of the hub's sign-in to Google Ads; null until someone has connected it. */
+export async function getGoogleAdsRefreshToken(): Promise<string | null> {
+  const { data, error } = await supabase.from("wr_google_ads_connection").select("refresh_token").eq("id", 1).maybeSingle();
+  if (error) throw error;
+  return (data?.refresh_token as string | null) ?? null;
+}
+
+/** Keeps a new sign-in, in place of any before it. */
+export async function saveGoogleAdsRefreshToken(refreshToken: string): Promise<void> {
+  const { error } = await supabase
+    .from("wr_google_ads_connection")
+    .upsert({ id: 1, refresh_token: refreshToken, connected_at: new Date().toISOString() }, { onConflict: "id" });
+  if (error) throw error;
+}
+
+// ============================================================
 // INCOME FROM QUICKBOOKS (migration 104)
 // ============================================================
 

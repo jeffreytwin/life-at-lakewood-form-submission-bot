@@ -2149,18 +2149,33 @@ export function ExpensesBand({
 // HOW FRESH EACH SOURCE IS
 // ============================================================
 
+/** Where the Connect Google Ads button sends the browser (lib/google-ads/connect.ts). */
+const GOOGLE_ADS_CONNECT = "/api/internal/war-room/google-ads/connect";
+
 export function FreshnessLine({
   feeds,
   contractsPull,
   onPullContracts,
+  googleAds,
+  googleAdsNote,
 }: {
   feeds: FeedFreshness[] | null;
   /** Where a press of Refresh stands; `note` says why one didn't go through */
   contractsPull?: { state: "idle" | "asking" | "failed"; note?: string | null };
   /** Asks Salesforce for the booked contracts now; without it there is no button */
   onPullContracts?: () => void;
+  /**
+   * Whether the hub is signed in to Google Ads, whose spend it reads itself
+   * (Jeff, 2026-12-28), and why its latest pull failed. Not signed in, or
+   * failing: a button to sign in. Signed in: Refresh reads the spend too.
+   * Null or left out: nothing about Google Ads is offered.
+   */
+  googleAds?: { connected: boolean; error: string | null } | null;
+  /** How a sign-in just finished went, said once */
+  googleAdsNote?: { ok: boolean; text: string } | null;
 }) {
   if (!feeds || feeds.length === 0) return null;
+  const adsToo = !!googleAds?.connected;
   return (
     <div className="wr-freshness">
       <p>
@@ -2172,20 +2187,51 @@ export function FreshnessLine({
           </span>
         ))}
       </p>
-      {onPullContracts && (
+      {(onPullContracts || googleAds) && (
         <p className="wr-freshness-pull">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onPullContracts}
-            disabled={contractsPull?.state === "asking"}
-            title="Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
-          >
-            {contractsPull?.state === "asking" ? "Refreshing..." : "Refresh Salesforce contracts"}
-          </button>
+          {onPullContracts && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onPullContracts}
+              disabled={contractsPull?.state === "asking"}
+              title={
+                adsToo
+                  ? "Ask Salesforce for the booked contracts and Google Ads for each site's spend now, rather than waiting for the daily update"
+                  : "Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
+              }
+            >
+              {contractsPull?.state === "asking"
+                ? "Refreshing..."
+                : adsToo
+                  ? "Refresh Salesforce contracts and Google Ads spend"
+                  : "Refresh Salesforce contracts"}
+            </button>
+          )}
+          {googleAds && (!googleAds.connected || googleAds.error) && (
+            <>
+              {" "}
+              <a
+                className="btn btn-secondary btn-sm"
+                href={GOOGLE_ADS_CONNECT}
+                title={
+                  googleAds.connected
+                    ? `The latest read of Google Ads failed: ${googleAds.error}`
+                    : "Sign the hub in to Google Ads, so it reads each site's spend in the daily update and on Refresh"
+                }
+              >
+                {googleAds.connected ? "Reconnect Google Ads" : "Connect Google Ads"}
+              </a>
+            </>
+          )}
           {contractsPull?.state === "failed" && (
             <span className="wr-freshness-bad"> {contractsPull.note ?? "Refresh failed, try again"}</span>
           )}
+        </p>
+      )}
+      {googleAdsNote && (
+        <p className={googleAdsNote.ok ? undefined : "wr-freshness-bad"} role="status">
+          {googleAdsNote.text}
         </p>
       )}
     </div>

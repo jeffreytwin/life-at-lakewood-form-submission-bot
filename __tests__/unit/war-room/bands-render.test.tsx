@@ -1,12 +1,40 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentContracts, AgentPerformanceBand, ExpectedClosings, ExpensesBand, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
+import { AgentContracts, AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
 import { GoalsCard, StatusCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import { periodTotals, type GoalProgress, type PeriodOutlook } from "@/lib/war-room/metrics";
 
 describe("the bands, rendered", () => {
+  it("offers to connect Google Ads until it is, then reads its spend on Refresh", () => {
+    const feeds = [
+      { label: "Salesforce contracts", asOf: "2026-12-28T17:24:12Z" },
+      { label: "Google Ads", asOf: "2026-12-15T17:49:09Z" },
+    ];
+    const line = (googleAds: { connected: boolean; error: string | null } | null, note?: { ok: boolean; text: string }) =>
+      renderToStaticMarkup(createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds, googleAdsNote: note }));
+
+    const before = line({ connected: false, error: null });
+    expect(before).toContain("Connect Google Ads");
+    expect(before).toContain('href="/api/internal/war-room/google-ads/connect"');
+    expect(before).toContain(">Refresh Salesforce contracts<");
+
+    const connected = line({ connected: true, error: null }, { ok: true, text: "Google Ads connected. Spend read for Life At Lakewood." });
+    expect(connected).not.toContain("Connect Google Ads");
+    expect(connected).toContain(">Refresh Salesforce contracts and Google Ads spend<");
+    expect(connected).toContain("Spend read for Life At Lakewood.");
+
+    const failing = line({ connected: true, error: "Token has been expired or revoked." });
+    expect(failing).toContain("Reconnect Google Ads");
+    expect(failing).toContain("Token has been expired or revoked.");
+
+    // A hub that says nothing of Google Ads: the line as it was.
+    const silent = line(null);
+    expect(silent).not.toContain("Google Ads</a>");
+    expect(silent).toContain(">Refresh Salesforce contracts<");
+  });
+
   it("shows each line as something to open, the set-aside section, and profit or loss by month", () => {
     const html = renderToStaticMarkup(
       createElement(ExpensesBand, {

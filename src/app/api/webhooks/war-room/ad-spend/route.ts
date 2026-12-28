@@ -57,6 +57,10 @@ function keyAccepted(key: string): boolean {
  * KEY_SHA256), so a script in an ad account holds nothing that opens any
  * other door.
  *
+ * Since 2026-12-28 the hub reads Google Ads spend itself
+ * (lib/google-ads/pull.ts), writing the same rows; this door stays for
+ * Meta and Microsoft, which are still read by hand.
+ *
  * The account's months are replaced (store.ts, replaceAdSpend). The War
  * Room uses the spend to estimate Marketing where QuickBooks is behind
  * (metrics.ts, projectExpenses); it is not an expense by itself.

@@ -9,6 +9,7 @@ import {
   type RelayReport,
 } from "@/lib/salesforce-reports/relay";
 import { getSavedReportIds } from "@/lib/war-room/store";
+import { pullGoogleAdsSpend } from "@/lib/google-ads/pull";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,11 @@ export const dynamic = "force-dynamic";
  * With them, once that report exists, the agents' overall close rates for
  * the War Room (relay.ts, allTimeCloseRateReport): they move slowly, so
  * once a day is plenty.
+ *
+ * And each site's Google Ads spend (Jeff, 2026-12-28), which the hub reads
+ * from Google Ads itself, not through the Zap (lib/google-ads/pull.ts):
+ * nothing is asked for until someone has connected Google Ads on the War
+ * Room, and a failure there never holds up the Salesforce reports.
  */
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get("authorization");
@@ -38,11 +44,14 @@ export async function GET(request: NextRequest) {
         logger.warn("Salesforce reports: reading the close rate report's id failed", { error: describeError(error) });
         return [];
       });
-    const outcome = await requestReports([...SITE_METRIC_REPORTS, ...SITE_METRIC_DAY_REPORTS, ...closeRates]);
+    const [outcome, googleAds] = await Promise.all([
+      requestReports([...SITE_METRIC_REPORTS, ...SITE_METRIC_DAY_REPORTS, ...closeRates]),
+      pullGoogleAdsSpend(),
+    ]);
     if (outcome.failed.length > 0) {
       logger.error("Salesforce reports: some could not be requested", { failed: outcome.failed });
     }
-    return NextResponse.json(outcome);
+    return NextResponse.json({ ...outcome, googleAds });
   } catch (error) {
     logger.error("Salesforce reports: requesting failed", { error: describeError(error) });
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

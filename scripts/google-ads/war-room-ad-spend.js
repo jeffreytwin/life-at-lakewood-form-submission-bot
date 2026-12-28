@@ -7,6 +7,11 @@
  *
  * It only reads spend. It changes nothing in this account.
  *
+ * Not needed since 2026-12-28: the hub reads Google Ads spend itself, in
+ * its daily update and on the War Room's Refresh button
+ * (src/lib/google-ads/pull.ts). This script never delivered; it is kept in
+ * case an account ever has to send its own spend.
+ *
  * HUB_KEY is this feed's key: it is pasted into the copy in Google Ads and
  * never saved in this repository (the hub keeps only its fingerprint).
  */
