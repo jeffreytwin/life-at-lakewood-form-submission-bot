@@ -11,6 +11,8 @@
 -- because parts of the hub read every column of that row; nothing reads
 -- this one but the pull. Row level security with no policy: only the
 -- hub's server can read it.
+--
+-- (Applied to production 2026-12-28 via MCP.)
 
 CREATE TABLE IF NOT EXISTS wr_google_ads_connection (
   -- Only ever one row
