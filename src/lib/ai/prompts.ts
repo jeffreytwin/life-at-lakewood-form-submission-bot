@@ -18,6 +18,18 @@ interface PromptContext {
     agentEmail: string;
     agentGender: "male" | "female" | null;
   };
+  leadOwner?: LeadOwnerContext;
+}
+
+/**
+ * The agent a lead already belongs to. Takes the place of `agentHandoff`:
+ * an owned lead is never offered to anyone else.
+ */
+export interface LeadOwnerContext {
+  ownerName: string;
+  /** The owner is CC'd on the reply, so the draft may bring them in. */
+  canCc: boolean;
+  ownerGender?: "male" | "female" | null;
 }
 
 function pronounPhrase(gender: "male" | "female" | null): string {
@@ -70,7 +82,28 @@ These are drafts that were flagged as needing improvement. Learn from this feedb
 ${feedbackSection}`;
   }
 
-  if (ctx.agentHandoff) {
+  if (ctx.leadOwner) {
+    // The reference examples are full of handoffs to named teammates. Left
+    // unsaid, the model copies one of those names onto a lead that is
+    // somebody else's, so the owner is spelled out either way.
+    const owner = ctx.leadOwner.ownerName;
+    if (ctx.leadOwner.canCc) {
+      const pronouns = pronounPhrase(ctx.leadOwner.ownerGender ?? null);
+      systemPrompt += `
+
+## This Lead Already Has an Agent
+${owner} is already this lead's agent. ${owner} is the only teammate you may name, introduce or CC in this reply. The reference examples hand leads to other teammates; never use any of those names here.
+
+If this lead is ready to be connected with a live salesperson — for example, they want to schedule a tour, speak with someone on the phone, be sent specific homes or options, make an offer, or discuss specifics that need a licensed agent — bring ${owner} in: let the lead know ${owner} will take it from here and mention that you're CCing ${owner} on this email. When you refer to ${owner} with a pronoun, use ${pronouns}.
+
+If the lead is still in early information-gathering (general questions, pricing inquiries, availability, etc.), reply normally and do not mention ${owner} at all.`;
+    } else {
+      systemPrompt += `
+
+## This Lead Already Has an Agent
+This lead already belongs to ${owner}, and nobody can be CC'd on this reply. Do not hand this lead off: do not name, introduce or offer to connect any teammate, and do not say you are CCing or copying anyone. The reference examples hand leads to teammates; that does not apply to this lead. Answer as Lynn yourself and keep the conversation moving.`;
+    }
+  } else if (ctx.agentHandoff) {
     const pronouns = pronounPhrase(ctx.agentHandoff.agentGender);
     systemPrompt += `
 

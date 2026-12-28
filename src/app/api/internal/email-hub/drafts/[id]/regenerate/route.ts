@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase/client";
 import { generateDraft } from "@/lib/ai/draft-generator";
 import { stripQuotedText } from "@/lib/gmail/quote";
 import { logger } from "@/lib/shared/logger";
+import { loadThreadOwner, ownerIsCcd } from "@/lib/email/owner-agent";
 
 /**
  * POST /api/internal/email-hub/drafts/:id/regenerate
@@ -75,12 +76,24 @@ export async function POST(
       }
     }
 
+    // A regenerated body keeps the draft's CCs, so on an owned lead it may
+    // bring the owner in only when they are already CC'd, and nobody else
+    // either way.
+    const owner = await loadThreadOwner(draft.thread_id);
+
     // Generate a new draft
     const newDraft = await generateDraft({
       locationName,
       locationId,
       emailAddress: account?.email_address ?? null,
       conversationThread,
+      leadOwner: owner
+        ? {
+            ownerName: owner.name,
+            canCc: ownerIsCcd(owner, draft.cc_emails),
+            ownerGender: owner.agent?.gender ?? null,
+          }
+        : undefined,
     });
 
     // Update the draft with the new body

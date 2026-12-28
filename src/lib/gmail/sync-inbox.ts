@@ -23,12 +23,15 @@ import {
 import { generateDraft } from "@/lib/ai/draft-generator";
 import {
   detectHandoffIntent,
+  mentionsCc,
   findNamedAgent,
   rewriteHandoffBody,
   type ReconcilerAgent,
 } from "@/lib/ai/handoff-reconciler";
 import { selectHandoffAgent } from "@/lib/routing/select-handoff-agent";
 import { threadOwnerName } from "@/lib/email/thread-owner";
+import { loadOwnerAgent } from "@/lib/email/owner-agent";
+import { autoApprovedDraftReadyText, type OwnerNote } from "@/lib/email/draft-texts";
 import { stripQuotedText } from "./quote";
 import { getTwilioClient, getTwilioPhoneNumber } from "@/lib/twilio/client";
 import type { EmailAccount, GmailCredentials } from "@/lib/supabase/types";
@@ -527,19 +530,32 @@ export async function generateAndStoreDraft(
     // model used the agent's name.
     // A lead that already belongs to someone is not ours to hand to a new
     // agent: sending a handoff rewrites the Salesforce owner, which is how one
-    // lead ends up with two agents believing it is theirs. Withholding the
-    // candidate keeps the "Available Agent for Handoff" block out of the
-    // prompt entirely, so the model never drafts an introduction we would
-    // then have to refuse to CC.
+    // lead ends up with two agents believing it is theirs. The only agent an
+    // owned lead's reply may bring in is the owner, so the owner stands in as
+    // the candidate — or nobody does, when the owner cannot be CC'd. Either
+    // way the prompt names the owner: left unsaid, the model copies a
+    // teammate out of the training examples and "CCs" them in the body.
     const ownerName = threadOwnerName(contact);
+    const ownerRow = ownerName ? await loadOwnerAgent(contact) : null;
+    const ownerAgent: DraftHandoffAgent | null = ownerRow
+      ? {
+          agentId: ownerRow.id,
+          agentName: ownerRow.name,
+          agentEmail: ownerRow.email,
+          agentGender: ownerRow.gender,
+        }
+      : null;
     if (ownerName) {
-      logger.info("Lead is already owned — offering no handoff candidate", {
+      logger.info("Lead is already owned — the owner is the only handoff candidate", {
         threadId,
         ownerName,
+        ownerCanBeCcd: !!ownerAgent,
       });
     }
 
-    let candidateHandoff: DraftHandoffAgent | null = handoffAgent ?? null;
+    let candidateHandoff: DraftHandoffAgent | null = ownerName
+      ? ownerAgent
+      : (handoffAgent ?? null);
     if (!candidateHandoff && !ownerName) {
       const best = await selectHandoffAgent({
         locationId: account.location_id,
@@ -574,11 +590,19 @@ export async function generateAndStoreDraft(
         timeline: contact.timeline ?? undefined,
         interests: contact.property_interest ?? undefined,
       },
-      agentHandoff: candidateHandoff
+      agentHandoff:
+        candidateHandoff && !ownerName
+          ? {
+              agentName: candidateHandoff.agentName,
+              agentEmail: candidateHandoff.agentEmail,
+              agentGender: candidateHandoff.agentGender,
+            }
+          : undefined,
+      leadOwner: ownerName
         ? {
-            agentName: candidateHandoff.agentName,
-            agentEmail: candidateHandoff.agentEmail,
-            agentGender: candidateHandoff.agentGender,
+            ownerName,
+            canCc: !!ownerAgent,
+            ownerGender: ownerAgent?.agentGender ?? null,
           }
         : undefined,
     });
@@ -587,14 +611,17 @@ export async function generateAndStoreDraft(
     // If the draft reads as a handoff but names someone other than the
     // pre-selected teammate (a known failure mode when training examples
     // bias the model toward specific teammates), rewrite the body via Haiku
-    // so the pre-selected teammate is the one named and CC'd.
-    let resolvedHandoff: DraftHandoffAgent | null = handoffAgent ?? null;
+    // so the pre-selected teammate is the one named and CC'd. On an owned
+    // lead the candidate is the owner, so the same rewrite turns "CCing
+    // <someone else>" into "CCing <the owner>".
+    let resolvedHandoff: DraftHandoffAgent | null = ownerName ? null : (handoffAgent ?? null);
     let finalBodyText = draft.bodyText;
 
     if (!resolvedHandoff && detectHandoffIntent(draft.bodyText)) {
       if (!candidateHandoff) {
-        logger.warn("Draft shows handoff intent but no eligible candidate was pre-selected", {
+        logger.warn("Draft shows handoff intent but there is nobody to CC", {
           threadId,
+          ownerName,
         });
       } else {
         const { data: rosterRows } = await supabase
@@ -608,6 +635,14 @@ export async function generateAndStoreDraft(
 
         if (namedAgent && namedAgent.id === candidateHandoff.agentId) {
           resolvedHandoff = candidateHandoff;
+        } else if (ownerName && !namedAgent) {
+          // The handoff phrases also turn up in ordinary replies ("I'll reach
+          // out to you tomorrow"). With nobody named there is nothing to
+          // correct, and it is not worth pulling the owner in on a guess.
+          logger.info("Owned lead's draft names no teammate — leaving the owner off", {
+            threadId,
+            ownerName,
+          });
         } else if (toAgent) {
           try {
             finalBodyText = await rewriteHandoffBody({
@@ -631,10 +666,10 @@ export async function generateAndStoreDraft(
       }
     }
 
-    // Belt and braces: an explicit handoffAgent argument skips the selection
-    // above, so re-check before anything is persisted. Storing agent_handoff_id
-    // is what makes sending the reply rewrite the Salesforce owner.
-    if (resolvedHandoff && ownerName) {
+    // Belt and braces: re-check before anything is persisted. Storing
+    // agent_handoff_id is what makes sending the reply rewrite the Salesforce
+    // owner, so on an owned lead it may only ever be the owner's.
+    if (resolvedHandoff && ownerName && resolvedHandoff.agentId !== ownerAgent?.agentId) {
       logger.warn("Refusing to attach a handoff to a lead that is already owned", {
         threadId,
         ownerName,
@@ -694,7 +729,18 @@ export async function generateAndStoreDraft(
 
     // Auto-approve if the global setting is enabled
     if (insertedDraft?.id) {
-      await maybeAutoApproveDraft(insertedDraft.id, locationName, contactName, ownerName);
+      await maybeAutoApproveDraft(insertedDraft.id, locationName, contactName, {
+        owner: ownerName
+          ? {
+              name: ownerName,
+              ccd: !!resolvedHandoff,
+              offboarded: !!contact.previous_agent_offboarded,
+            }
+          : null,
+        // The body says someone is CC'd and nobody is: what the sender
+        // most needs to catch before it goes out.
+        handoffWithoutCc: !resolvedHandoff && mentionsCc(finalBodyText),
+      });
     }
 
     return true;
@@ -711,15 +757,16 @@ export async function generateAndStoreDraft(
  * If the global auto_approve_drafts setting is enabled, immediately approve
  * the draft and send SMS to eligible agents with a warning message.
  *
- * When the lead already belongs to someone (`ownerName`), the SMS carries a
- * heads-up naming that agent so the reviewer knows the relationship is
- * spoken for before sending.
+ * When the lead already belongs to someone, the SMS names that agent right
+ * under the headline and says whether they are CC'd, so the reviewer knows
+ * the relationship is spoken for before sending. It also says so when the
+ * draft talks about CCing a teammate and nobody is CC'd.
  */
 async function maybeAutoApproveDraft(
   draftId: string,
   locationName: string,
-  leadName?: string,
-  ownerName?: string | null
+  leadName: string | undefined,
+  flags: { owner: OwnerNote | null; handoffWithoutCc: boolean }
 ): Promise<void> {
   try {
     // Check the global setting
@@ -754,13 +801,14 @@ async function maybeAutoApproveDraft(
       (a: { draft_success_phone: string | null }) => a.draft_success_phone?.trim()
     );
 
-    const prefix = locationName && locationName !== "General" ? `${locationName} ` : "";
-    const leadSuffix = leadName ? ` (${leadName})` : "";
-    const ownerNote = ownerName
-      ? `\n\nHeads up: this lead is already owned by ${ownerName} in Salesforce`
-      : "";
-    const smsBody =
-      `${prefix}Draft Ready${leadSuffix}\n\nJeff is likely sleeping - please review the draft carefully before sending${ownerNote}`;
+    let smsBody = autoApprovedDraftReadyText(
+      locationName && locationName !== "General" ? locationName : null,
+      leadName ?? null,
+      flags.owner
+    );
+    if (flags.handoffWithoutCc) {
+      smsBody += "\n\nThis draft mentions CCing a teammate, but nobody is CC'd - fix that before sending";
+    }
 
     for (const agent of eligible) {
       try {

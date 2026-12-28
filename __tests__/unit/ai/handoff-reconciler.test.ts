@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   detectHandoffIntent,
+  mentionsCc,
   findNamedAgent,
   type ReconcilerAgent,
 } from "@/lib/ai/handoff-reconciler";
@@ -114,5 +115,18 @@ describe("findNamedAgent", () => {
     // We match — but the integration point in sync-inbox only calls this
     // after detectHandoffIntent returns true, so the caller protects us.
     expect(findNamedAgent(body, roster)?.name).toBe("Liz Gasich");
+  });
+});
+
+describe("mentionsCc", () => {
+  it("catches a body that says someone is CC'd", () => {
+    expect(mentionsCc("I'm CCing Liz Gasich.")).toBe(true);
+    expect(mentionsCc("I've CC'd Michelle on this.")).toBe(true);
+    expect(mentionsCc("I'm copying Liz to help get you options.")).toBe(true);
+  });
+
+  it("ignores handoff-sounding phrases that CC nobody", () => {
+    expect(mentionsCc("I'll reach out to you tomorrow.")).toBe(false);
+    expect(mentionsCc("Happy to help with the Talise!")).toBe(false);
   });
 });

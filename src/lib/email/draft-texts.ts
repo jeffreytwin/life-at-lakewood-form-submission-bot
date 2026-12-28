@@ -1,12 +1,69 @@
 /**
- * Texts to the frontlines "draft success" phones about a draft whose approval
- * was taken back: the hold, the approval that ends it, and the discard that
- * ends it without one.
+ * Texts to the frontlines "draft success" phones about a draft: that it is
+ * ready, and, when its approval was taken back, the hold, the approval that
+ * ends it, and the discard that ends it without one.
  */
 
 import { supabase } from "@/lib/supabase/client";
 import { getTwilioClient, getTwilioPhoneNumber } from "@/lib/twilio/client";
 import { logger } from "@/lib/shared/logger";
+
+/**
+ * Who already owns the lead, as a "draft ready" text says it. The person
+ * reading the text sends the reply from Gmail and never sees the dashboard's
+ * "Owned by" badge, so the text is the only place they learn of it.
+ */
+export interface OwnerNote {
+  name: string;
+  /** The owner is CC'd on the draft. */
+  ccd: boolean;
+  /** The owner left; nobody is there to CC. */
+  offboarded?: boolean;
+}
+
+export function ownerNoteText(owner: OwnerNote | null | undefined): string {
+  if (!owner) return "";
+  if (owner.offboarded) return `Owned by ${owner.name} (offboarded)`;
+  return owner.ccd
+    ? `Owned by ${owner.name} - CC'd on this draft`
+    : `Owned by ${owner.name} - NOT CC'd on this draft`;
+}
+
+/** "[LOCATION] Draft Ready (LEAD NAME)", with the owner on a line of its own. */
+export function draftReadyText(
+  locationName: string | null,
+  leadName: string | null,
+  owner?: OwnerNote | null
+): string {
+  let body = locationName ? `${locationName} Draft Ready` : "Draft Ready";
+  if (leadName) body += ` (${leadName})`;
+  const note = ownerNoteText(owner);
+  return note ? `${body}\n\n${note}` : body;
+}
+
+/**
+ * Sent when a new draft is approved automatically, with nobody having read
+ * it first. The owner comes before the warning so it is not the last line of
+ * a long text.
+ */
+export function autoApprovedDraftReadyText(
+  locationName: string | null,
+  leadName: string | null,
+  owner?: OwnerNote | null
+): string {
+  return `${draftReadyText(locationName, leadName, owner)}\n\nJeff is likely sleeping - please review the draft carefully before sending`;
+}
+
+/** Sent as a nudge about an approved draft that has not gone out. */
+export function reminderText(
+  locationName: string | null,
+  leadName: string | null,
+  owner?: OwnerNote | null
+): string {
+  const body = `Reminder: ${draftReadyText(locationName, leadName)} — still waiting to be sent.`;
+  const note = ownerNoteText(owner);
+  return note ? `${body}\n\n${note}` : body;
+}
 
 /** Sent when an approved draft is unapproved. */
 export function holdText(leadName: string | null): string {
@@ -17,11 +74,13 @@ export function holdText(leadName: string | null): string {
 /** Sent when a draft that was on hold is approved again. */
 export function updatedDraftReadyText(
   locationName: string | null,
-  leadName: string | null
+  leadName: string | null,
+  owner?: OwnerNote | null
 ): string {
   let body = locationName ? `${locationName} Updated Draft Ready` : "Updated Draft Ready";
   if (leadName) body += ` (${leadName})`;
-  return body;
+  const note = ownerNoteText(owner);
+  return note ? `${body}\n\n${note}` : body;
 }
 
 /** Sent when a draft that was on hold is discarded instead of re-approved. */

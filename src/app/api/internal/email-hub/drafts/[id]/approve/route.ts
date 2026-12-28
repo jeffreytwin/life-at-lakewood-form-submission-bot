@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase/client";
 import { pushDraftToGmail } from "@/lib/gmail/push-draft";
-import { sendFrontlinesDraftText, updatedDraftReadyText } from "@/lib/email/draft-texts";
+import {
+  draftReadyText,
+  sendFrontlinesDraftText,
+  updatedDraftReadyText,
+} from "@/lib/email/draft-texts";
+import { loadThreadOwner, ownerIsCcd } from "@/lib/email/owner-agent";
 import { logger } from "@/lib/shared/logger";
 import type { EmailAccount, EmailDraft } from "@/lib/supabase/types";
 
@@ -10,7 +15,8 @@ import type { EmailAccount, EmailDraft } from "@/lib/supabase/types";
  *
  * Approves a draft (status → 'approved') and sends an SMS to all frontlines
  * agents who have send_draft_success_texts enabled, notifying them a draft
- * is ready in Gmail.
+ * is ready in Gmail. When the lead already belongs to an agent the text says
+ * who, and whether they are CC'd.
  *
  * A draft that was unapproved is on hold and out of Gmail: approving it puts
  * it back in Gmail first, then texts "Updated Draft Ready".
@@ -102,15 +108,16 @@ export async function POST(
       leadName = thread?.sender_name || thread?.sender_email || null;
     }
 
+    const owner = await loadThreadOwner(draft.thread_id);
+    const ownerNote = owner
+      ? { name: owner.name, offboarded: owner.offboarded, ccd: ownerIsCcd(owner, draft.cc_emails) }
+      : null;
+
     // SMS body: "[LOCATION] Draft Ready (LEAD NAME)" or just "Draft Ready";
     // "Updated Draft Ready" when this approval ends a hold.
-    let smsBody: string;
-    if (wasOnHold) {
-      smsBody = updatedDraftReadyText(locationName, leadName);
-    } else {
-      smsBody = locationName ? `${locationName} Draft Ready` : "Draft Ready";
-      if (leadName) smsBody += ` (${leadName})`;
-    }
+    const smsBody = wasOnHold
+      ? updatedDraftReadyText(locationName, leadName, ownerNote)
+      : draftReadyText(locationName, leadName, ownerNote);
 
     const results = await sendFrontlinesDraftText(smsBody, {
       draftId: id,
