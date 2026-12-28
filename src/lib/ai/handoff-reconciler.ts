@@ -15,6 +15,13 @@ export function detectHandoffIntent(body: string): boolean {
   return HANDOFF_PHRASE_REGEX.test(body);
 }
 
+const CC_PHRASE_REGEX = /\b(cc(?:'?ing|'?d|ed)?|copying|copied)\b/i;
+
+/** Whether a body tells the reader that someone is being CC'd. */
+export function mentionsCc(body: string): boolean {
+  return CC_PHRASE_REGEX.test(body);
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

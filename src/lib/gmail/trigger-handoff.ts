@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { sendHandoffNotification } from "@/lib/twilio/send-sms";
+import { findOwnerAgent } from "@/lib/email/thread-owner";
 
 export interface HandoffResult {
   success: boolean;
@@ -35,7 +36,7 @@ export async function triggerAgentHandoff(
     .select(`
       *,
       email_accounts(id, email_address, display_name, location_id, locations(id, name)),
-      email_threads(id, subject, sender_email, sender_name, salesforce_lead_id, provider_thread_id)
+      email_threads(id, subject, sender_email, sender_name, salesforce_lead_id, provider_thread_id, salesforce_owner_id, salesforce_owner_name, is_master_agent_owned, previous_agent_offboarded)
     `)
     .eq("id", draftId)
     .single();
@@ -86,7 +87,15 @@ export async function triggerAgentHandoff(
     sender_name: string | null;
     salesforce_lead_id: string | null;
     provider_thread_id: string | null;
+    salesforce_owner_id: string | null;
+    salesforce_owner_name: string | null;
+    is_master_agent_owned: boolean | null;
+    previous_agent_offboarded: string | null;
   } | null;
+
+  // The lead was this agent's before the email went out: they were brought
+  // back in on their own lead, not given a new one.
+  const alreadyOwner = !!thread && findOwnerAgent(thread, [agentInfo]) !== null;
 
   const account = draft.email_accounts as {
     id: string;
@@ -160,6 +169,17 @@ export async function triggerAgentHandoff(
       agent_handoff_transferred_at: new Date().toISOString(),
     })
     .eq("id", draftId);
+
+  // Being brought back in on a lead they already own is not a lead received:
+  // it neither spends the agent's preference nor counts toward their month.
+  if (alreadyOwner) {
+    logger.info("Agent handoff transferred to the lead's existing owner", {
+      draftId,
+      agentName: agentInfo.name ?? "none",
+      salesforceLeadId: thread?.salesforce_lead_id ?? "none",
+    });
+    return { success: true };
+  }
 
   // Clear preference flag now that this agent has received a handoff
   if (agentInfo.is_preferred) {

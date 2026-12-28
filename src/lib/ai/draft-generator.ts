@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { buildSystemPrompt, buildUserMessage } from "./prompts";
+import { buildSystemPrompt, buildUserMessage, type LeadOwnerContext } from "./prompts";
 import { loadTrainingExamples, loadDraftFeedback } from "./training-loader";
 import type { TrainingExample } from "@/lib/supabase/types";
 import { logger } from "@/lib/shared/logger";
@@ -35,6 +35,8 @@ export interface DraftInput {
     agentEmail: string;
     agentGender: "male" | "female" | null;
   };
+  /** The agent this lead already belongs to; rules out `agentHandoff`. */
+  leadOwner?: LeadOwnerContext;
   /** Override training examples (for simulation) */
   trainingExamples?: TrainingExample[];
 }
@@ -69,6 +71,7 @@ export async function generateDraft(input: DraftInput): Promise<DraftOutput> {
     conversationThread: input.conversationThread,
     leadInfo: input.leadInfo,
     agentHandoff: input.agentHandoff,
+    leadOwner: input.leadOwner,
   });
 
   const userMessage = buildUserMessage({
@@ -84,6 +87,7 @@ export async function generateDraft(input: DraftInput): Promise<DraftOutput> {
     trainingExampleCount: trainingExamples.length,
     hasLeadInfo: !!input.leadInfo,
     hasAgentHandoff: !!input.agentHandoff,
+    hasLeadOwner: !!input.leadOwner,
   });
 
   const response = await client.messages.create({

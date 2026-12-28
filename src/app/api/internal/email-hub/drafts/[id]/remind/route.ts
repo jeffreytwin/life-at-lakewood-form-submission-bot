@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase/client";
 import { getTwilioClient, getTwilioPhoneNumber } from "@/lib/twilio/client";
 import { logger } from "@/lib/shared/logger";
+import { reminderText } from "@/lib/email/draft-texts";
+import { loadThreadOwner, ownerIsCcd } from "@/lib/email/owner-agent";
 
 /**
  * POST /api/internal/email-hub/drafts/:id/remind
@@ -70,10 +72,14 @@ export async function POST(
     } | null;
     const leadName = thread?.sender_name || thread?.sender_email || null;
 
-    let smsBody = "Reminder: ";
-    smsBody += locationName ? `${locationName} Draft Ready` : "Draft Ready";
-    if (leadName) smsBody += ` (${leadName})`;
-    smsBody += " — still waiting to be sent.";
+    const owner = await loadThreadOwner(draft.thread_id);
+    const smsBody = reminderText(
+      locationName,
+      leadName,
+      owner
+        ? { name: owner.name, offboarded: owner.offboarded, ccd: ownerIsCcd(owner, draft.cc_emails) }
+        : null
+    );
 
     const results: { agentName: string; success: boolean; error?: string }[] = [];
 

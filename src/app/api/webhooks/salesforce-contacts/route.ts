@@ -230,6 +230,7 @@ async function backfillDraftsForContact(
           salesforce_owner_id: contact.salesforce_owner_id ?? null,
           salesforce_owner_name: contact.salesforce_owner_name ?? null,
           is_master_agent_owned: contact.is_master_agent_owned ?? null,
+          previous_agent_offboarded: contact.previous_agent_offboarded ?? null,
         })
         .eq("id", thread.id);
     } else {
@@ -240,6 +241,7 @@ async function backfillDraftsForContact(
           salesforce_owner_id: contact.salesforce_owner_id ?? null,
           salesforce_owner_name: contact.salesforce_owner_name ?? null,
           is_master_agent_owned: contact.is_master_agent_owned ?? null,
+          previous_agent_offboarded: contact.previous_agent_offboarded ?? null,
         })
         .eq("id", thread.id);
     }

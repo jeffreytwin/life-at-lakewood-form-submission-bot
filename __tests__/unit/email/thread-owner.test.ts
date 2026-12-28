@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { threadOwnerName } from "@/lib/email/thread-owner";
+import { findOwnerAgent, threadOwnerName } from "@/lib/email/thread-owner";
 
 describe("threadOwnerName", () => {
   it("names a non-frontlines Salesforce owner", () => {
@@ -67,5 +67,81 @@ describe("threadOwnerName", () => {
 
   it("returns null when nothing is known", () => {
     expect(threadOwnerName({})).toBeNull();
+  });
+});
+
+describe("findOwnerAgent", () => {
+  const roster = [
+    { id: "a-liz", name: "Liz Gasich", email: "liz@example.com", salesforce_user_id: "005LIZ" },
+    {
+      id: "a-michelle",
+      name: "Michelle Klamrzynski",
+      email: "michelle@example.com",
+      salesforce_user_id: "005MICHELLE",
+    },
+  ];
+
+  it("finds the owner by Salesforce user id", () => {
+    // The id wins over the name, which Salesforce can spell differently.
+    expect(
+      findOwnerAgent(
+        {
+          salesforce_owner_id: "005MICHELLE",
+          salesforce_owner_name: "Michelle K.",
+          is_master_agent_owned: false,
+        },
+        roster
+      )?.id
+    ).toBe("a-michelle");
+  });
+
+  it("falls back to the owner's name", () => {
+    expect(
+      findOwnerAgent(
+        { salesforce_owner_name: "michelle klamrzynski", is_master_agent_owned: false },
+        roster
+      )?.id
+    ).toBe("a-michelle");
+  });
+
+  it("finds nobody for an unowned lead", () => {
+    expect(
+      findOwnerAgent(
+        {
+          salesforce_owner_id: "005MICHELLE",
+          salesforce_owner_name: "Michelle Klamrzynski",
+          is_master_agent_owned: true,
+        },
+        roster
+      )
+    ).toBeNull();
+  });
+
+  it("finds nobody when the owner was offboarded", () => {
+    // The lead sits on the frontlines account; there is nobody to CC.
+    expect(
+      findOwnerAgent(
+        {
+          salesforce_owner_name: "Liz Gasich",
+          is_master_agent_owned: false,
+          previous_agent_offboarded: "Kathryn W. Plosica",
+        },
+        roster
+      )
+    ).toBeNull();
+  });
+
+  it("finds nobody when the owner is not on the roster or has no email", () => {
+    expect(
+      findOwnerAgent(
+        { salesforce_owner_name: "Leslie Heath", is_master_agent_owned: false },
+        roster
+      )
+    ).toBeNull();
+    expect(
+      findOwnerAgent({ salesforce_owner_name: "Liz Gasich", is_master_agent_owned: false }, [
+        { id: "a-liz", name: "Liz Gasich", email: null },
+      ])
+    ).toBeNull();
   });
 });
