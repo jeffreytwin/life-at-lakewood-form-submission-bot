@@ -2704,6 +2704,7 @@ table tbody tr.fp-fold > td > div {
 .wr-chart-table td.wr-bad { color: var(--danger); font-weight: 600; }
 /* A loss in a band's table (Location Performance): red, with its minus sign beside it. */
 .wr-card td.wr-bad { color: var(--danger); }
+.wr-card td.wr-good { color: var(--success); }
 
 @media (max-width: 1300px) {
   .wr-goals-wide .wr-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }

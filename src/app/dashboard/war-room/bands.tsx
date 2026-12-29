@@ -1121,8 +1121,8 @@ export function LocationPerformanceBand({
         <td style={NUM}>{dash(r.preSplit, money(r.preSplit))}</td>
         <td style={NUM}>{dash(r.postSplit, money(r.postSplit))}</td>
         <td style={NUM}>{dash(r.adSpend, money(r.adSpend))}</td>
-        {/* Nothing booked and nothing spent: nothing to say. A loss is said in red, with its sign. */}
-        <td style={NUM} className={r.profit < 0 ? "wr-bad" : undefined}>
+        {/* Nothing booked and nothing spent: nothing to say. A profit is green (Jeff, 2026-12-29); a loss is red, with its sign. */}
+        <td style={NUM} className={r.profit > 0 ? "wr-good" : r.profit < 0 ? "wr-bad" : undefined}>
           {r.contracts === 0 && r.adSpend === 0 ? "—" : money(r.profit)}
         </td>
         <td style={NUM}>{r.roas === null ? "—" : `${r.roas.toFixed(1)}x`}</td>

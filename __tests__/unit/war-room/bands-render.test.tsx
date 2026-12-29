@@ -34,13 +34,15 @@ describe("the bands, rendered", () => {
     for (const heading of ["Location", "Contracts", "Median Deal Size", "Median Post-Split", "Pre-Split Booked", "Post-Split Booked", "Ad Spend", "Location Profit", "ROAS", "Profit Margin"]) {
       expect(html).toContain(`>${heading}<`);
     }
-    // Lakewood: 3 contracts; the median deal with the average a hover away; 43,000 post-split less 8,600 of ads is 34,400, 5.0x and 80%.
-    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*>\$86K<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
+    // Lakewood: 3 contracts; the median deal with the average a hover away; 43,000 post-split less 8,600 of ads is 34,400 (a profit, in green), 5.0x and 80%.
+    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*>\$86K<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*class="wr-good">\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
     // Advertised, nothing booked: the spend is a loss, said in red with its minus sign, and there is no margin to give.
     expect(html).toMatch(/Life At Sarasota<\/span><\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>\$500<\/td><td[^>]*class="wr-bad">−\$500<\/td><td[^>]*>0\.0x<\/td><td[^>]*>—<\/td>/);
     // Not advertised, and its one contract has no price: everything booked is left, with no ROAS or margin.
-    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
+    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*class="wr-good">\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
     expect(html).toContain("All locations");
+    // A profit is green (Jeff, 2026-12-29), the total's too; only the profit column is coloured.
+    expect(html.match(/class="wr-good"/g)).toHaveLength(3);
     // It is location profit, and the note says what it leaves in (Jeff, 2026-12-29).
     expect(html).toContain("Location profit is post-split booked less ad spend, before agents&#x27; and corporate overhead");
     // Waiting on the contracts.
