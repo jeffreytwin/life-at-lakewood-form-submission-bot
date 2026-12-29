@@ -87,7 +87,8 @@ export async function GET(request: NextRequest) {
     if (live) {
       const [contracts, closings, stored, history, ads] = await Promise.all([
         listContracts(year),
-        // Income, closed and still to come: a failure here leaves the months without it.
+        // Income, closed and still to come, from the Commission Check Schedule alone. Null until that report
+        // has come through once, and on a failure here: the months are then left without income.
         listClosings(`${year}-01-01`, `${year + 1}-12-31`).catch((error): BookedFigures[] | null => {
           logger.error("War Room: reading the closings on the calendar failed", { year, error: describeError(error) });
           return null;

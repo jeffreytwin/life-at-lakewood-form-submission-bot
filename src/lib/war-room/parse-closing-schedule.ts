@@ -19,9 +19,8 @@
  * is grouped by Estimated Close Date by calendar month: it says which
  * month a closing is expected in but not the day. A report like that is
  * read too. The day is then the official Closing Date when that falls in
- * the same month, else the booked report's Estimated Close Date for the
- * same contract (closing-schedule.ts fills that in), else the month's
- * last day. Neither has pre-split revenue.
+ * the same month, else the month's last day. Neither has pre-split
+ * revenue.
  *
  * A changed report has to fail loudly: no opportunity, no commission to
  * the business owner or no date to go by, or a report cut short, and the
@@ -63,8 +62,7 @@ export interface ParsedClosingSchedule {
   window: { from: string; to: string } | null;
   /**
    * The closings the report only gives a month for, with that month: each
-   * carries the month's last day as its Estimated Close Date until a
-   * better one is known (closing-schedule.ts).
+   * carries the month's last day as its Estimated Close Date.
    */
   monthOnly: { id: string; month: string }[];
   /** Things worth knowing that didn't stop the report being read. */

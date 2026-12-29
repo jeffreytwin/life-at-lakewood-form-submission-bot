@@ -7,10 +7,10 @@
  *
  * The report asked for has the Estimated Close Date as a column, so each
  * closing has its day. Should a closing only have a month to go by (the
- * original schedule is grouped by month; parse-closing-schedule.ts), the
- * booked report's Estimated Close Date for the same contract gives the
- * day, when it falls in that month; a closing neither can date keeps the
- * month's last day, and counts as closed once the month is over.
+ * original schedule is grouped by month; parse-closing-schedule.ts), it
+ * keeps the month's last day and counts as closed once the month is over.
+ * Nothing is taken from the booked report to fill it in: income is this
+ * report's alone (Jeff, 2026-12-29).
  *
  * A report that can't be read is refused and the reason kept for the War
  * Room's freshness line, the stored closings untouched. So is one with no
@@ -24,7 +24,6 @@ import { parseClosingSchedule, type ParsedClosingSchedule } from "./parse-closin
 import { easternParts } from "./sample-metrics";
 import {
   CLOSINGS_FEED,
-  bookedEstimatedCloseDates,
   countScheduledClosings,
   recordSyncError,
   recordSyncSuccess,
@@ -87,28 +86,11 @@ export async function syncClosingSchedule(report: unknown, now: Date = new Date(
       return outcome({ error: refusal });
     }
 
-    // The day within the month, from the booked report, for the closings the schedule only gives a month for.
     if (parsed.monthOnly.length > 0) {
-      let undated = parsed.monthOnly.length;
-      try {
-        const known = await bookedEstimatedCloseDates(parsed.monthOnly.map((c) => c.id));
-        const byId = new Map(parsed.rows.map((r) => [r.salesforce_opportunity_id, r]));
-        for (const { id, month } of parsed.monthOnly) {
-          const day = known.get(id);
-          const row = byId.get(id);
-          if (row && day?.startsWith(`${month}-`)) {
-            row.estimated_close_date = day;
-            undated--;
-          }
-        }
-      } catch (error) {
-        logger.warn("War Room: reading the booked report's Estimated Close Dates failed", { error: describeError(error) });
-      }
-      if (undated > 0) {
-        parsed.problems.push(
-          `${undated} ${undated === 1 ? "closing has" : "closings have"} only a month to go by (no Closing Date in it, and not in the booked report): taken as the month's last day`,
-        );
-      }
+      const n = parsed.monthOnly.length;
+      parsed.problems.push(
+        `${n} ${n === 1 ? "closing has" : "closings have"} only a month to go by (no Estimated Close Date of its own, and no Closing Date in that month): taken as the month's last day`,
+      );
     }
 
     const { removed } = await replaceScheduledClosings(parsed.window, parsed.rows);
