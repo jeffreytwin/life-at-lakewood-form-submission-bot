@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  closingScheduleReport,
   requestReports,
+  savedReports,
   SITE_METRIC_DAY_REPORTS,
   SITE_METRIC_REPORTS,
   type RelayReport,
@@ -82,5 +84,26 @@ describe("SITE_METRIC_DAY_REPORTS", () => {
       expect(r.details).toBe(false);
       expect(r.path).toBe("site-metrics");
     }
+  });
+});
+
+describe("the reports asked for by an id the hub has learned", () => {
+  it("asks for the Commission Check Schedule with details, to the War Room's closings webhook", () => {
+    expect(closingScheduleReport("00OUp000001AbCdMAK")).toEqual({
+      label: "Commission Check Schedule - Owner",
+      reportId: "00OUp000001AbCdMAK",
+      details: true,
+      path: "war-room/closings",
+    });
+  });
+
+  it("asks for each report it has an id for, and none it hasn't", () => {
+    expect(savedReports({ booked: "00OUp000001BookMAK", closingSchedule: "00OUp000001SchdMAK", allTimeCloseRate: "00OUp000001RateMAK" }).map((r) => r.path)).toEqual([
+      "war-room/booked-revenue",
+      "war-room/closings",
+      "war-room/close-rates",
+    ]);
+    expect(savedReports({ booked: "00OUp000001BookMAK", closingSchedule: null }).map((r) => r.path)).toEqual(["war-room/booked-revenue"]);
+    expect(savedReports({})).toEqual([]);
   });
 });

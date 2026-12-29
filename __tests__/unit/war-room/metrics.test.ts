@@ -8,6 +8,7 @@ import {
   closingsOutlook,
   goalProgress,
   hasClosed,
+  incomeClosings,
   monthLabel,
   monthsInPeriod,
   paceStatus,
@@ -277,6 +278,21 @@ describe("income still expected from the closings on the calendar", () => {
     expect(closingsOutlook(closings, "2027-04", "2026-12-21")).toEqual({ realizedIncome: 0, expectedIncome: 3500, expectedClosings: 2 });
     // No closing dated in the month: no income, and nothing else.
     expect(closingsOutlook(closings, "2026-09", "2026-12-21")).toEqual({ realizedIncome: 0 });
+  });
+
+  it("reads income from the Commission Check Schedule's closings, and from the booked contracts only for a year it has nothing in", () => {
+    const at = (closingDate: string | null, ownerCommission: number, estimatedCloseDate?: string) => ({ ...closing(closingDate, "Escrow", ownerCommission), estimatedCloseDate });
+    // The schedule covers 2026: one closing of a contract booked the year before, one booked this year.
+    const scheduled = [at("2026-01-14", 9000), at("2026-12-04", 6000)];
+    // The booked contracts: that same December closing at another figure, one more in 2026 the schedule doesn't have, and two next year.
+    const booked = [at("2026-12-04", 5999), at("2026-11-20", 4000), at("2027-02-10", 8000), at(null, 7000, "2027-03-01"), at(null, 1)];
+    const income = incomeClosings(scheduled, booked);
+    // 2026 is the schedule's alone; 2027, which it has nothing in, comes from the booked contracts; a contract with no date is in no year.
+    expect(income.map((c) => c.ownerCommission)).toEqual([9000, 6000, 8000, 7000]);
+    // Until the schedule has come through at all, the booked contracts stand in everywhere.
+    expect(incomeClosings([], booked).map((c) => c.ownerCommission)).toEqual([5999, 4000, 8000, 7000]);
+    // Once it reaches a year, that year is its own too.
+    expect(incomeClosings([...scheduled, at("2027-01-05", 100)], booked).map((c) => c.ownerCommission)).toEqual([9000, 6000, 100]);
   });
 
   it("takes a closing past its date as closed whatever its stage, and today's as still to come", () => {
