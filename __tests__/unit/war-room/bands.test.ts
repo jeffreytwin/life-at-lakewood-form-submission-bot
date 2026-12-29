@@ -267,20 +267,39 @@ describe("agent performance", () => {
       yearShare,
     });
 
-  it("lists everyone who booked, then the active agents who haven't, by name", () => {
+  it("lists every agent who booked, then the active agents who haven't, by name", () => {
     const listed = rows(["2026-02"]);
     // Ada and "Not set" booked in February; Ben booked only in January and has left; Cy and Di are active.
-    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Cy Lane", "Di Moss"]);
+    // "Not set" is no agent on the close rate report, so it doesn't show up (Jeff, 2026-12-29).
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
     expect(listed[0]).toMatchObject({ contracts: 1, closeRate12m: 0.05, closeRateAllTime: null, postSplit: 6000 });
     // Hand raises are no part of the table.
     expect(listed[0]).not.toHaveProperty("handRaises");
-    // Booked, but not an agent in the hub: no close rates, picture or tags.
-    expect(listed[1]).toMatchObject({ standing: null, closeRate12m: null, goal: null, pace: null });
-    expect(listed[3]).toMatchObject({ name: "Di Moss", contracts: 0, postSplit: 0, avgDealSize: null, agentCommission: null });
-    expect(listed[2].standing).toMatchObject({ rookie: true });
+    expect(listed[2]).toMatchObject({ name: "Di Moss", contracts: 0, postSplit: 0, avgDealSize: null, agentCommission: null });
+    expect(listed[1].standing).toMatchObject({ rookie: true });
     // An agent who booked in the period stays listed after leaving.
     expect(rows(["2026-01"]).map((r) => r.name)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
     expect(rows(["2026-01"])[1].standing).toMatchObject({ inactive: true });
+  });
+
+  it("leaves off anyone who isn't on the close rate report, whatever they booked", () => {
+    const table = (agents: Parameters<typeof agentStandings>[0]) =>
+      agentPerformance({
+        people: buildPeopleMonths(contracts, 2026),
+        months: ["2026-01", "2026-02"],
+        yearMonths: ["2026-01", "2026-02"],
+        agents: agentStandings(agents, "2026-12-18"),
+        goals: [],
+        yearShare: 0.5,
+      }).map((r) => r.name);
+    // Ben has dropped off the report: off the table, though he booked in January. Ada is on it; Cy and Di haven't been spoken for yet, and stay.
+    const marked = roster.map((a) => (a.name === "Ben Ortiz" ? { ...a, onCloseRateReport: false } : a.name === "Ada Park" ? { ...a, onCloseRateReport: true } : { ...a, onCloseRateReport: null }));
+    expect(table(marked)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
+    expect(agentStandings(marked, "2026-12-18").map((a) => a.name)).not.toContain("Ben Ortiz");
+    // An active agent who isn't on it doesn't show up either, booked or not.
+    expect(table(roster.map((a) => (a.name === "Ada Park" || a.name === "Di Moss" ? { ...a, onCloseRateReport: false } : a)))).toEqual(["Ben Ortiz", "Cy Lane"]);
+    // The Agents page couldn't be read: nobody is known to be off the report, so everyone who booked is listed.
+    expect(table([])).toEqual(["Ada Park", "Not set", "Ben Ortiz"]);
   });
 
   it("lists an agent who has left only for what they booked, and an active one even with nothing yet", () => {
@@ -299,15 +318,17 @@ describe("agent performance", () => {
   });
 
   it("sets next year's goals for everyone on the table but the agents who have left", () => {
-    // January: Ada and Ben booked; Ben has left since; "Not set" booked in February and isn't on the Agents page.
+    // January: Ada and Ben booked; Ben has left since; "Not set" booked in February and is no agent, so isn't on the table.
     const table = rows(["2026-01", "2026-02"]);
-    expect(table.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    expect(table.map((r) => r.name)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
     // This year's goals are for everyone on the table, Ben included: he booked in it.
-    expect(goalSettingNames(table, 2026, 2026)).toEqual(["Ada Park", "Not set", "Ben Ortiz", "Cy Lane", "Di Moss"]);
-    // Next year's leave him out; someone not known to have left stays.
-    expect(goalSettingNames(table, 2027, 2026)).toEqual(["Ada Park", "Not set", "Cy Lane", "Di Moss"]);
+    expect(goalSettingNames(table, 2026, 2026)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    // Next year's leave him out.
+    expect(goalSettingNames(table, 2027, 2026)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
+    // Someone on the table with no standing isn't known to have left, and stays.
+    expect(goalSettingNames([...table, { name: "Zed Nobody", standing: null }], 2027, 2026)).toContain("Zed Nobody");
     // Once 2027 is the year in progress, its list is its table again, and 2028's leaves out whoever has left.
-    expect(goalSettingNames(table, 2027, 2027)).toEqual(["Ada Park", "Not set", "Ben Ortiz", "Cy Lane", "Di Moss"]);
+    expect(goalSettingNames(table, 2027, 2027)).toEqual(["Ada Park", "Ben Ortiz", "Cy Lane", "Di Moss"]);
     expect(goalSettingNames(table, 2028, 2027)).not.toContain("Ben Ortiz");
   });
 
@@ -322,7 +343,7 @@ describe("agent performance", () => {
       goals: [],
       yearShare: 0.5,
     });
-    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Not set", "Cy Lane", "Di Moss"]);
+    expect(listed.map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
     // Still among the people the contracts are added up for.
     expect(sumPeople(people, ["2026-02"]).map((p) => p.name)).toContain("Lynn Brown");
   });
