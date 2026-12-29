@@ -4,8 +4,6 @@ import { NextRequest } from "next/server";
 const state = vi.hoisted(() => ({
   held: 0,
   replaced: null as { window: { from: string; to: string } | null; rows: { salesforce_opportunity_id: string; estimated_close_date: string | null; owner_commission: number }[] } | null,
-  booked: new Map<string, string>(),
-  bookedFails: false,
   saveFails: false,
   successes: [] as { feed: string; rows: number }[],
   errors: [] as { feed: string; message: string }[],
@@ -14,10 +12,6 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/war-room/store", () => ({
   CLOSINGS_FEED: "closing_schedule",
   countScheduledClosings: vi.fn(async () => state.held),
-  bookedEstimatedCloseDates: vi.fn(async (ids: string[]) => {
-    if (state.bookedFails) throw new Error("wr_contracts is unreachable");
-    return new Map(ids.filter((id) => state.booked.has(id)).map((id) => [id, state.booked.get(id)!]));
-  }),
   replaceScheduledClosings: vi.fn(async (window: { from: string; to: string } | null, rows: never[]) => {
     if (state.saveFails) throw new Error("wr_closings is unreachable");
     state.replaced = { window, rows };
@@ -81,7 +75,7 @@ const DEC = new Date("2026-12-29T15:00:00Z");
 
 beforeEach(() => {
   process.env.ZAPIER_UPCOMING_CLOSINGS_WEBHOOK_SECRET = "closings-secret";
-  Object.assign(state, { held: 0, replaced: null, booked: new Map(), bookedFails: false, saveFails: false, successes: [], errors: [] });
+  Object.assign(state, { held: 0, replaced: null, saveFails: false, successes: [], errors: [] });
 });
 
 describe("keeping the Commission Check Schedule's closings", () => {
@@ -97,23 +91,14 @@ describe("keeping the Commission Check Schedule's closings", () => {
     expect(state.errors).toEqual([]);
   });
 
-  it("takes the day from the booked report where the schedule only has the month, when it falls in that month", async () => {
-    // A: the booked report has a day in December. B: its day is in another month. C: it isn't in the booked report.
-    state.booked = new Map([
-      [A, "2026-12-30"],
-      [B, "2027-01-08"],
+  it("takes nothing from the booked report: a closing with only a month keeps the month's last day, and says so", async () => {
+    // One report for income (Jeff, 2026-12-29). A: an official date in the month. B and C: none.
+    const sync = await syncClosingSchedule(schedule({ "2026-12": [[A, "2026-12-04", 1000], [B, null, 2000], [C, "2027-01-08", 3000]] }), DEC);
+    expect(sync.ok).toBe(true);
+    expect(state.replaced?.rows.map((r) => r.estimated_close_date)).toEqual(["2026-12-04", "2026-12-31", "2026-12-31"]);
+    expect(sync.problems).toEqual([
+      "2 closings have only a month to go by (no Estimated Close Date of its own, and no Closing Date in that month): taken as the month's last day",
     ]);
-    const sync = await syncClosingSchedule(schedule({ "2026-12": [[A, null, 1000], [B, null, 2000], [C, null, 3000]] }), DEC);
-    expect(sync.ok).toBe(true);
-    expect(state.replaced?.rows.map((r) => r.estimated_close_date)).toEqual(["2026-12-30", "2026-12-31", "2026-12-31"]);
-    expect(sync.problems).toEqual(["2 closings have only a month to go by (no Closing Date in it, and not in the booked report): taken as the month's last day"]);
-  });
-
-  it("still keeps the closings when the booked report can't be read for the day", async () => {
-    state.bookedFails = true;
-    const sync = await syncClosingSchedule(schedule({ "2026-12": [[A, null, 1000]] }), DEC);
-    expect(sync.ok).toBe(true);
-    expect(state.replaced?.rows[0].estimated_close_date).toBe("2026-12-31");
   });
 
   it("refuses a report it can't read, keeps what is held, and says why for the War Room", async () => {

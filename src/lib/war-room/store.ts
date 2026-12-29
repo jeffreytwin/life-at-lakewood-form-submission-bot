@@ -17,12 +17,9 @@ import {
   type ExpenseEntry,
   type GoalMetric,
   type GoalTarget,
-  incomeClosings,
 } from "./metrics";
 import type { BookedContract } from "./parse-booked-report";
 import type { ScheduledClosing } from "./parse-closing-schedule";
-import { logger } from "@/lib/shared/logger";
-import { describeError } from "@/lib/shared/describe-error";
 
 export type TaskPriority = "high" | "medium" | "low";
 
@@ -368,9 +365,9 @@ const expectedBetween = (from: string, through: string) =>
   `and(estimated_close_date.is.null,closing_date.gte.${from},closing_date.lte.${through})`;
 
 /**
- * The contracts expected to close in `months`, soonest first: the
- * closings behind a month's income, closed and still to come (metrics.ts,
- * closingsOutlook).
+ * The closings expected in `months`, soonest first: the Commission Check
+ * Schedule's, which are what is behind a month's income, closed and still
+ * to come (metrics.ts, closingsOutlook; listClosings below).
  */
 export async function listMonthClosings(months: string[]): Promise<MonthContract[]> {
   if (months.length === 0) return [];
@@ -381,7 +378,6 @@ export async function listMonthClosings(months: string[]): Promise<MonthContract
     "salesforce_opportunity_id, opportunity_name, account_name, owner_name, lead_source, stage, closing_date, estimated_close_date, offering_amount, revenue, owner_commission, agent_commission";
   type Row = {
     salesforce_opportunity_id: string;
-    contract_month?: string;
     opportunity_name: string | null;
     account_name: string | null;
     owner_name: string | null;
@@ -397,7 +393,7 @@ export async function listMonthClosings(months: string[]): Promise<MonthContract
   const closing = (r: Row): MonthContract => ({
     id: r.salesforce_opportunity_id,
     // The schedule doesn't say when a contract was signed.
-    month: r.contract_month ?? "",
+    month: "",
     client: r.account_name,
     opportunity: r.opportunity_name,
     agent: r.owner_name,
@@ -410,14 +406,15 @@ export async function listMonthClosings(months: string[]): Promise<MonthContract
     postSplit: Number(r.owner_commission) || 0,
     agentCommission: amount(r.agent_commission),
   });
-  const between = expectedBetween(`${sorted[0]}-01`, lastDay);
-  const [booked, scheduled] = await Promise.all([
-    supabase.from("wr_contracts").select(`contract_month, ${columns}`).or(between).range(0, MAX_ROWS - 1),
-    scheduledRows<Row>(columns, between),
-  ]);
-  if (booked.error) throw booked.error;
+  const { data, error } = await supabase
+    .from("wr_closings")
+    .select(columns)
+    .or(expectedBetween(`${sorted[0]}-01`, lastDay))
+    .range(0, MAX_ROWS - 1);
+  if (error) throw error;
   const due = (c: MonthContract) => c.estimatedCloseDate ?? c.closingDate ?? "";
-  return incomeClosings(scheduled.map(closing), ((booked.data ?? []) as Row[]).map(closing))
+  return ((data ?? []) as unknown as Row[])
+    .map(closing)
     .filter((c) => months.includes(due(c).slice(0, 7)))
     .sort((a, b) => due(a).localeCompare(due(b)) || b.postSplit - a.postSplit);
 }
@@ -426,39 +423,24 @@ const CONTRACT_COLUMNS =
   "salesforce_opportunity_id, contract_month, closing_date, estimated_close_date, stage, lead_source, owner_name, revenue, owner_commission, offering_amount, agent_commission";
 
 /**
- * The Commission Check Schedule's rows matching a date filter; none (and
- * a warning, no error) when they can't be read, so income falls back on
- * the booked contracts rather than going missing.
+ * The closings expected from `from` through `through` ("2026-01-01"):
+ * what the War Room's income is read from, closed and still to come, this
+ * year's and next year's. They are the Commission Check Schedule's and no
+ * other report's (Jeff, 2026-12-29: one report for realized income and
+ * upcoming realized income, one for booked commissions), so a closing the
+ * schedule doesn't list isn't counted, whatever the booked report says of
+ * it. Null until the schedule has come through once: income isn't known
+ * then, which is not the same as none.
  */
-async function scheduledRows<T>(columns: string, between: string): Promise<T[]> {
-  try {
-    const { data, error } = await supabase.from("wr_closings").select(columns).or(between).range(0, MAX_ROWS - 1);
-    if (error) throw error;
-    return (data ?? []) as T[];
-  } catch (error) {
-    logger.warn("War Room: reading the Commission Check Schedule's closings failed", { error: describeError(error) });
-    return [];
-  }
-}
-
-/**
- * The closings expected from `from` through `through` ("2026-01-01"),
- * whenever they were booked: the Commission Check Schedule's, and for a
- * year it has nothing in, the booked contracts' (metrics.ts,
- * incomeClosings). What the War Room's income is read from.
- */
-export async function listClosings(from: string, through: string): Promise<BookedFigures[]> {
-  const between = expectedBetween(from, through);
-  const [booked, scheduled] = await Promise.all([
-    supabase.from("wr_contracts").select(CONTRACT_COLUMNS).or(between).range(0, MAX_ROWS - 1),
-    scheduledRows<Omit<ContractRow, "contract_month">>(CLOSING_COLUMNS, between),
+export async function listClosings(from: string, through: string): Promise<BookedFigures[] | null> {
+  const [sync, closings] = await Promise.all([
+    getSync(CLOSINGS_FEED),
+    supabase.from("wr_closings").select(CLOSING_COLUMNS).or(expectedBetween(from, through)).range(0, MAX_ROWS - 1),
   ]);
-  if (booked.error) throw booked.error;
-  return incomeClosings(
-    // The schedule doesn't say when a contract was signed, and income doesn't go by it.
-    scheduled.map((r) => toFigures({ ...r, contract_month: "" })),
-    (booked.data ?? []).map(toFigures),
-  );
+  if (closings.error) throw closings.error;
+  if (!sync?.syncedAt) return null;
+  // The schedule doesn't say when a contract was signed, and income doesn't go by it.
+  return ((closings.data ?? []) as Omit<ContractRow, "contract_month">[]).map((r) => toFigures({ ...r, contract_month: "" }));
 }
 
 // ============================================================
@@ -470,25 +452,6 @@ export const CLOSINGS_FEED = "closing_schedule";
 
 const CLOSING_COLUMNS =
   "salesforce_opportunity_id, closing_date, estimated_close_date, stage, lead_source, owner_name, revenue, owner_commission, offering_amount, agent_commission";
-
-/**
- * The Estimated Close Date the booked report has for each of these
- * contracts, by opportunity id: the day the schedule, which is grouped by
- * month, doesn't give. Only the contracts it has, with a date.
- */
-export async function bookedEstimatedCloseDates(ids: string[]): Promise<Map<string, string>> {
-  const dates = new Map<string, string>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await supabase
-      .from("wr_contracts")
-      .select("salesforce_opportunity_id, estimated_close_date")
-      .in("salesforce_opportunity_id", ids.slice(i, i + 200))
-      .not("estimated_close_date", "is", null);
-    if (error) throw error;
-    for (const r of data ?? []) dates.set(r.salesforce_opportunity_id as string, String(r.estimated_close_date).slice(0, 10));
-  }
-  return dates;
-}
 
 /** How many of the schedule's closings are held for these dates. */
 export async function countScheduledClosings(window: { from: string; to: string }): Promise<number> {

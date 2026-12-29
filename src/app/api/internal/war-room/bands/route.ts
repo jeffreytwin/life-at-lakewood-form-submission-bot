@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
 
     const feeds: FeedFreshness[] = [
       { label: "Salesforce contracts", asOf: booked?.syncedAt ?? null, error: booked?.error ?? null },
-      // What income is read from (Jeff, 2026-12-29). Until its first send, income goes by the contracts above.
+      // What income is read from, and nothing else is (Jeff, 2026-12-29). Until its first send there is no income to show.
       { label: "Salesforce closings", asOf: schedule?.syncedAt ?? null, error: schedule?.error ?? null },
       { label: "QuickBooks", asOf: quickbooks?.syncedAt ?? null, error: quickbooks?.error ?? null },
       {
