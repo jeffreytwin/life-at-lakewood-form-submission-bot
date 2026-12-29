@@ -70,6 +70,30 @@ describe("POST /api/webhooks/war-room/ad-spend", () => {
     expect(state.successes).toEqual(["ad_spend:google_ads:Life At Lakewood"]);
   });
 
+  it("keeps the spend under the site the account is named for, however the account spells it", async () => {
+    // A Google Ads account is named as its owner named it: the site's name in other letters, or with more around it.
+    for (const [sent, site] of [
+      ["life at lakewood", "Life At Lakewood"],
+      ["Life In Wellen Park - Search", "Life in Wellen Park"],
+      ["Longboat Key", "Life in Longboat Key"],
+    ]) {
+      const res = await send({ key: KEY, account: sent, months });
+      expect(res.status).toBe(200);
+      expect((await res.json()).account).toBe(site);
+      expect(state.replaced?.account).toBe(site);
+    }
+  });
+
+  it("refuses an account named for no site, or for more than one, and stores nothing", async () => {
+    state.replaced = null;
+    const none = await send({ key: KEY, account: "Local Service Ads", months });
+    expect(none.status).toBe(422);
+    expect((await none.json()).error).toContain('"Local Service Ads" isn\'t named for one of the sites');
+    // "Life" alone could be any of them.
+    expect((await send({ key: KEY, account: "Life", months })).status).toBe(422);
+    expect(state.replaced).toBeNull();
+  });
+
   it("takes Meta and Microsoft spend under their own source, and no other", async () => {
     expect((await send({ key: KEY, source: "microsoft_ads", account: "Life in Wellen Park", months })).status).toBe(200);
     expect(state.replaced?.source).toBe("microsoft_ads");

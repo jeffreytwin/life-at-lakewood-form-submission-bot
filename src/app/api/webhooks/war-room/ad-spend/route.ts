@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
+import { siteForAccount } from "@/lib/google-ads/pull";
+import { SITES } from "@/lib/site-metrics/parse-metric-report";
 import { AD_SOURCES, adSpendFeed, recordSyncError, recordSyncSuccess, replaceAdSpend } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +63,13 @@ function keyAccepted(key: string): boolean {
  * (lib/google-ads/pull.ts), writing the same rows; this door stays for
  * Meta and Microsoft, which are still read by hand.
  *
+ * The spend is kept under the site the account is named for, as the hub's
+ * own pull keeps it (google-ads/pull.ts, siteForAccount): a Google Ads
+ * account is named as its owner named it, which need not be the site's
+ * name letter for letter, and spend kept under another spelling would sit
+ * beside the site's instead of replacing it. An account named for no site
+ * is refused with 422, and nothing is stored.
+ *
  * The account's months are replaced (store.ts, replaceAdSpend). The War
  * Room uses the spend to estimate Marketing where QuickBooks is behind
  * (metrics.ts, projectExpenses); it is not an expense by itself.
@@ -80,7 +89,15 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  const { source, account, months } = parsed.data;
+  const { source, months } = parsed.data;
+  const account = siteForAccount(parsed.data.account);
+  if (!account) {
+    logger.warn("War Room: ad spend from an account named for no site", { source, account: parsed.data.account });
+    return NextResponse.json(
+      { error: `"${parsed.data.account}" isn't named for one of the sites (${SITES.join(", ")}), so its spend wasn't stored` },
+      { status: 422 },
+    );
+  }
   // A month named twice: the later one stands.
   const rows = [...new Map(months.map((m) => [m.month, { month: m.month, cost: Math.round(m.cost * 100) / 100 }])).values()];
 

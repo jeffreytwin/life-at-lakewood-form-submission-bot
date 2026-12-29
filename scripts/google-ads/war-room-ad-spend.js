@@ -1,16 +1,19 @@
 /**
  * Frontlines Hub - Monthly Ad Spend (War Room)
  *
- * Runs once a day in each Google Ads account and sends the account's spend
- * by month (January of last year to today) to the Frontlines Hub, which
- * uses it to estimate Marketing while QuickBooks is behind.
+ * Runs every hour in each Google Ads account and sends the account's spend
+ * by month (January of last year to today) to the Frontlines Hub, for the
+ * War Room's ad spend by site, Location Performance, and its estimate of
+ * Marketing while QuickBooks is behind.
  *
  * It only reads spend. It changes nothing in this account.
  *
- * Not needed since 2026-12-28: the hub reads Google Ads spend itself, in
- * its daily update and on the War Room's Refresh button
- * (src/lib/google-ads/pull.ts). This script never delivered; it is kept in
- * case an account ever has to send its own spend.
+ * The hub can also read Google Ads spend itself (src/lib/google-ads/
+ * pull.ts, built 2026-12-28), but that needs Google's approval of the
+ * hub's own access, which was still waiting on brand verification on
+ * 2026-12-29. Until then this script is how the spend arrives (Jeff,
+ * 2026-12-29). The hub keeps the spend under the site the account is
+ * named for, and refuses an account named for no site.
  *
  * HUB_KEY is this feed's key: it is pasted into the copy in Google Ads and
  * never saved in this repository (the hub keeps only its fingerprint).
