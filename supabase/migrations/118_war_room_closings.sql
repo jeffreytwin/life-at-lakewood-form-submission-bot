@@ -12,6 +12,8 @@
 -- Refresh button (src/lib/war-room/closing-schedule.ts). Each send is the
 -- whole picture for the dates the report covers; a closing outside them is
 -- left as it was, so last year's stay when the report moves on to the next.
+--
+-- (Applied to production 2026-12-29 via MCP.)
 
 CREATE TABLE IF NOT EXISTS wr_closings (
   salesforce_opportunity_id TEXT PRIMARY KEY,
