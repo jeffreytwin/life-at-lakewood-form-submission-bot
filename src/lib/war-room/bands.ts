@@ -172,6 +172,8 @@ export interface LocationDeal {
   dealSize: number | null;
   preSplit: number;
   postSplit: number;
+  /** Commission to the agent; null or left out when Salesforce has none entered */
+  agentCommission?: number | null;
 }
 
 /** The year's booked contracts as deals, by the month each was signed. */
@@ -184,6 +186,7 @@ export function buildLocationDeals(contracts: BookedFigures[], year: number): Lo
       dealSize: c.offeringAmount ?? null,
       preSplit: c.revenue,
       postSplit: c.ownerCommission,
+      agentCommission: c.agentCommission ?? null,
     }));
 }
 
@@ -199,6 +202,11 @@ export interface LocationRow {
   /** The middle post-split per contract; null with no contracts */
   medianPostSplit: number | null;
   averagePostSplit: number | null;
+  /** The middle commission to the agent per contract, of the contracts that have it (Jeff, 2026-12-29); null with none */
+  medianAgentCommission: number | null;
+  averageAgentCommission: number | null;
+  /** How many of the contracts have a commission to the agent */
+  agentCommissions: number;
   preSplit: number;
   postSplit: number;
   /** Across every ad platform; 0 for a source that isn't advertised */
@@ -230,6 +238,7 @@ const mean = (values: number[]): number | null => (values.length === 0 ? null : 
 const locationRow = (location: string, deals: LocationDeal[], adSpend: number): LocationRow => {
   const sizes = deals.flatMap((d) => (d.dealSize === null ? [] : [d.dealSize]));
   const postSplits = deals.map((d) => d.postSplit);
+  const toAgents = deals.flatMap((d) => (typeof d.agentCommission === "number" ? [d.agentCommission] : []));
   const postSplit = cents(postSplits.reduce((s, v) => s + v, 0));
   const spend = cents(adSpend);
   return {
@@ -240,6 +249,9 @@ const locationRow = (location: string, deals: LocationDeal[], adSpend: number): 
     dealSizes: sizes.length,
     medianPostSplit: median(postSplits),
     averagePostSplit: mean(postSplits),
+    medianAgentCommission: median(toAgents),
+    averageAgentCommission: mean(toAgents),
+    agentCommissions: toAgents.length,
     preSplit: cents(deals.reduce((s, d) => s + d.preSplit, 0)),
     postSplit,
     adSpend: spend,
