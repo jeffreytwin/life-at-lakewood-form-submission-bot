@@ -29,6 +29,16 @@ describe("the bands, rendered", () => {
     expect(failing).toContain("Reconnect Google Ads");
     expect(failing).toContain("Token has been expired or revoked.");
 
+    // With a Zap to ask, Refresh brings QuickBooks' expenses too, and the button says so (Jeff, 2026-12-29).
+    const everything = renderToStaticMarkup(
+      createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds: { connected: true, error: null }, quickbooksToo: true }),
+    );
+    expect(everything).toContain(">Refresh Salesforce contracts, QuickBooks expenses and Google Ads spend<");
+    const books = renderToStaticMarkup(
+      createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds: { connected: false, error: null }, quickbooksToo: true }),
+    );
+    expect(books).toContain(">Refresh Salesforce contracts and QuickBooks expenses<");
+
     // A hub that says nothing of Google Ads: the line as it was.
     const silent = line(null);
     expect(silent).not.toContain("Google Ads</a>");
@@ -586,6 +596,9 @@ describe("the bands, rendered", () => {
     expect(html).toContain("Realized profit $71K: income of $86K, less the same expenses. Income is the $41K post-split on closings that have closed, from Salesforce, and $45K still expected this month.");
     // Next Year is in the list of periods.
     expect(html).toContain('<option value="next_year">Next Year</option>');
+    // The year so far goes by This Year in the list (Jeff, 2026-12-29); it was Year to Date.
+    expect(html).toContain('<option value="ytd">This Year</option>');
+    expect(html).not.toContain("Year to Date");
     // Nothing expected: nothing said.
     const none = card({ totals: periodTotals([received]), outlook: { ...outlook, expectedIncome: 0, expectedClosings: 0, expectedMonths: [], unmarkedIncome: 0, unmarkedClosings: 0, unmarkedMonths: [] } });
     expect(none).not.toContain("wr-tile-more");

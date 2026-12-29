@@ -4,6 +4,7 @@ import { describeError } from "@/lib/shared/describe-error";
 import { CLOSING_SCHEDULE_REPORT, requestReports, savedReports } from "@/lib/salesforce-reports/relay";
 import { getSavedReportIds } from "@/lib/war-room/store";
 import { pullGoogleAdsSpend } from "@/lib/google-ads/pull";
+import { requestQuickbooksRefresh } from "@/lib/war-room/quickbooks-refresh";
 
 export const dynamic = "force-dynamic";
 
@@ -24,20 +25,29 @@ export const dynamic = "force-dynamic";
  * (lib/google-ads/pull.ts): `googleAds` says how that went, and is
  * `connected: false` with nothing asked for until Google Ads is connected.
  *
+ * And QuickBooks' expenses (Jeff, 2026-12-29), through a Zap of their own
+ * (lib/war-room/quickbooks-refresh.ts): `quickbooks` says whether that Zap
+ * took the request, and is `configured: false` with nothing asked for
+ * until its hook address is set. They arrive some seconds later at
+ * webhooks/war-room/expenses.
+ *
  * 409 while the booked report's Salesforce id isn't known: it is kept from
  * the report each time it comes through, so the first press works after
- * the next nightly send. The ad spend is still pulled.
+ * the next nightly send. The ad spend is still pulled, and QuickBooks
+ * still asked.
  */
 export async function POST() {
-  // Started first, so it runs beside the Salesforce asks; it never throws.
+  // Started first, so they run beside the Salesforce asks; neither throws.
   const adSpend = pullGoogleAdsSpend();
+  const expenses = requestQuickbooksRefresh();
+  const others = async () => ({ googleAds: await adSpend, quickbooks: await expenses });
   try {
     const ids = await getSavedReportIds();
     if (!ids.booked) {
       return NextResponse.json(
         {
           error: "Available after tonight's Salesforce send: the hub learns which report to ask for from it",
-          googleAds: await adSpend,
+          ...(await others()),
         },
         { status: 409 },
       );
@@ -46,9 +56,9 @@ export async function POST() {
     if (outcome.failed.length > 0) {
       logger.error("War Room refresh: some reports could not be requested", { failed: outcome.failed });
     }
-    return NextResponse.json({ ...outcome, googleAds: await adSpend }, { status: outcome.requested > 0 ? 200 : 502 });
+    return NextResponse.json({ ...outcome, ...(await others()) }, { status: outcome.requested > 0 ? 200 : 502 });
   } catch (error) {
     logger.error("War Room refresh failed", { error: describeError(error) });
-    return NextResponse.json({ error: describeError(error), googleAds: await adSpend }, { status: 500 });
+    return NextResponse.json({ error: describeError(error), ...(await others()) }, { status: 500 });
   }
 }

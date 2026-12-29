@@ -2190,6 +2190,7 @@ export function FreshnessLine({
   onPullContracts,
   googleAds,
   googleAdsNote,
+  quickbooksToo = false,
 }: {
   feeds: FeedFreshness[] | null;
   /** Where a press of Refresh stands; `note` says why one didn't go through */
@@ -2205,9 +2206,14 @@ export function FreshnessLine({
   googleAds?: { connected: boolean; error: string | null } | null;
   /** How a sign-in just finished went, said once */
   googleAdsNote?: { ok: boolean; text: string } | null;
+  /** Refresh asks for QuickBooks' expenses too (Jeff, 2026-12-29): there is a Zap to ask (lib/war-room/quickbooks-refresh.ts) */
+  quickbooksToo?: boolean;
 }) {
   if (!feeds || feeds.length === 0) return null;
   const adsToo = !!googleAds?.connected;
+  // What a press of Refresh brings, in words: "A", "A and B", "A, B and C".
+  const brings = ["Salesforce contracts", ...(quickbooksToo ? ["QuickBooks expenses"] : []), ...(adsToo ? ["Google Ads spend"] : [])];
+  const listed = brings.length === 1 ? brings[0] : `${brings.slice(0, -1).join(", ")} and ${brings[brings.length - 1]}`;
   return (
     <div className="wr-freshness">
       <p>
@@ -2228,16 +2234,12 @@ export function FreshnessLine({
               onClick={onPullContracts}
               disabled={contractsPull?.state === "asking"}
               title={
-                adsToo
-                  ? "Ask Salesforce for the booked contracts and Google Ads for each site's spend now, rather than waiting for the daily update"
+                brings.length > 1
+                  ? `Ask now for the ${listed}, rather than waiting for the daily updates${quickbooksToo ? ". QuickBooks takes up to a minute longer than the rest" : ""}`
                   : "Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
               }
             >
-              {contractsPull?.state === "asking"
-                ? "Refreshing..."
-                : adsToo
-                  ? "Refresh Salesforce contracts and Google Ads spend"
-                  : "Refresh Salesforce contracts"}
+              {contractsPull?.state === "asking" ? "Refreshing..." : `Refresh ${listed}`}
             </button>
           )}
           {googleAds && (!googleAds.connected || googleAds.error) && (

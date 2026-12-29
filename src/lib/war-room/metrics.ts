@@ -156,7 +156,8 @@ export const PERIOD_LABELS: Record<StatusPeriod, string> = {
   month: "This Month",
   last_month: "Last Month",
   quarter: "This Quarter",
-  ytd: "Year to Date",
+  // It was Year to Date (Jeff, 2026-12-29): the year so far, as before.
+  ytd: "This Year",
   next_year: "Next Year",
 };
 
