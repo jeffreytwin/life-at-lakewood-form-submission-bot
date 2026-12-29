@@ -185,8 +185,8 @@ describe("the bands, rendered", () => {
     const [short, exact, past, stretch, unmeasured] = rows(
       card([
         goal({ actual: 99, progress: 0.99, pace: "ahead" }),
-        goal({ metric: "pre_split", label: "Pre-Split Revenue", actual: 100, progress: 1, pace: "ahead" }),
-        goal({ metric: "post_split", label: "Post-Split Revenue", actual: 130, progress: 1.3, pace: "ahead", stretchTarget: 150 }),
+        goal({ metric: "pre_split", label: "Pre-Split Booked Revenue", actual: 100, progress: 1, pace: "ahead" }),
+        goal({ metric: "post_split", label: "Post-Split Booked Revenue", actual: 130, progress: 1.3, pace: "ahead", stretchTarget: 150 }),
         goal({ metric: "profit", label: "Booked Profit", actual: 160, progress: 1.6, pace: "ahead", stretchTarget: 150, countedThrough: "2026-11" }),
         // No expenses entered: the profit goal can't be measured, so it can't be met.
         goal({ metric: "profit", label: "Booked Profit", actual: 0, progress: 0, countedThrough: null }),

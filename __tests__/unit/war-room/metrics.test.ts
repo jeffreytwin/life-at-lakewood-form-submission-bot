@@ -437,7 +437,7 @@ describe("buildBriefing", () => {
       goals: [
         goal({}),
         goal({ metric: "profit", label: "Profit", progress: 0.6, expected: 0.85 }),
-        goal({ metric: "pre_split", label: "Pre-Split Revenue", progress: 0.9, pace: "ahead" }),
+        goal({ metric: "pre_split", label: "Pre-Split Booked Revenue", progress: 0.9, pace: "ahead" }),
       ],
       leadsToday: 17,
       tasks: [],
