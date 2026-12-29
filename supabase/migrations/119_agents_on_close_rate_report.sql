@@ -11,6 +11,8 @@
 -- NULL is not known: an agent with no Salesforce user id (the frontlines
 -- bot), or one the report hasn't spoken for yet. Only FALSE takes someone
 -- off the table. Routing doesn't read this column.
+--
+-- (Applied to production 2026-12-29 via MCP.)
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS on_close_rate_report BOOLEAN;
 
 -- So it holds from the start, not from the next nightly report: every
