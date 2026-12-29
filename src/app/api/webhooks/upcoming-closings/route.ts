@@ -17,7 +17,6 @@ import {
 } from "@/lib/reviews/logic";
 import { getReviewSettings, loadLocationsAndAgents } from "@/lib/reviews/run";
 import { parseClosingsReport } from "@/lib/reviews/parse-closings-report";
-import { syncClosingSchedule } from "@/lib/war-room/closing-schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -68,11 +67,6 @@ function splitName(full: string | null): [string | null, string | null] {
  *
  * Or, in place of `closings`, `report`: the Salesforce report exactly as
  * its Analytics API returns it, run with details (parse-closings-report.ts).
- * That report is the Commission Check Schedule, which is also the basis
- * for the War Room's realized income (Jeff, 2026-12-29): the same send
- * keeps its money for the War Room (lib/war-room/closing-schedule.ts),
- * whatever becomes of the review texts' part, and never the other way
- * round. `war_room` in the answer says how that went.
  *
  * The report may reach back as far as it likes (the commission schedule
  * covers the fiscal year): a closing new to the Hub that is already too old
@@ -97,9 +91,6 @@ export async function POST(request: NextRequest) {
     }
 
     let closings: unknown = body.closings;
-    // The War Room's part first, so a report the review texts can't use still counts there. It never throws.
-    const warRoom = body.report !== undefined ? await syncClosingSchedule(body.report) : null;
-    const forWarRoom = warRoom ? { war_room: warRoom.ok ? { closings: warRoom.closings, removed: warRoom.removed } : { error: warRoom.error } } : {};
     if (body.report !== undefined) {
       const parsed = parseClosingsReport(body.report);
       if (parsed.missing.length > 0) {
@@ -109,7 +100,6 @@ export async function POST(request: NextRequest) {
             error: `The report is missing: ${parsed.missing.join(", ")}`,
             missing_columns: parsed.missing,
             columns_found: parsed.columns,
-            ...forWarRoom,
           },
           { status: 400 }
         );
@@ -309,7 +299,6 @@ export async function POST(request: NextRequest) {
       too_old: tooOld,
       skipped_owners: skippedOwnerIds.length,
       skipped,
-      ...forWarRoom,
     });
   } catch (error) {
     logger.error("Upcoming closings webhook failed", { error: describeError(error) });

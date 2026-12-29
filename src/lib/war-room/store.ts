@@ -198,34 +198,25 @@ export async function recordSyncSuccess(feed: string, rowCount: number): Promise
  * - `booked`: the booked commission report (migration 110), learned from
  *   the report itself each time it comes through;
  * - `allTimeCloseRate`: the copy of the close rate report with its dates
- *   set to All Time (migration 111), once there is one;
- * - `closingSchedule`: the Commission Check Schedule report (migration
- *   118), learned from the report itself as the booked one is.
+ *   set to All Time (migration 111), once there is one.
  * Each is null until then.
  */
 export interface SavedReportIds {
   booked: string | null;
   allTimeCloseRate: string | null;
-  closingSchedule: string | null;
 }
 
 export async function getSavedReportIds(): Promise<SavedReportIds> {
   const { data, error } = await supabase
     .from("system_settings")
-    .select("wr_booked_report_id, wr_all_time_close_rate_report_id, wr_closings_report_id")
+    .select("wr_booked_report_id, wr_all_time_close_rate_report_id")
     .eq("id", 1)
     .maybeSingle();
   if (error) throw error;
   return {
     booked: (data?.wr_booked_report_id as string | null) ?? null,
     allTimeCloseRate: (data?.wr_all_time_close_rate_report_id as string | null) ?? null,
-    closingSchedule: (data?.wr_closings_report_id as string | null) ?? null,
   };
-}
-
-export async function saveClosingScheduleReportId(reportId: string): Promise<void> {
-  const { error } = await supabase.from("system_settings").update({ wr_closings_report_id: reportId }).eq("id", 1);
-  if (error) throw error;
 }
 
 export async function saveBookedReportId(reportId: string): Promise<void> {

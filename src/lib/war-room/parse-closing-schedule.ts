@@ -1,25 +1,27 @@
 /**
- * Reads the Salesforce report "Commission Check Schedule - Owner" as its
- * Analytics API returns it, run with details (Jeff, 2026-12-29: it is the
- * basis for all realized income). One row per closing: when it is expected
- * to close, where it stands, and the commission to the business owner.
+ * Reads Salesforce's Commission Check Schedule as its Analytics API
+ * returns it, run with details (Jeff, 2026-12-29: it is the basis for all
+ * realized income). One row per closing: when it is expected to close,
+ * where it stands, and the commission to the business owner.
  *
- * The same report already comes in every night for the review texts
- * (reviews/parse-closings-report.ts reads who to text from it); this reads
- * the money. Columns are found as the booked report's are
- * (parse-booked-report.ts): by API name, else by heading. What the rows
- * are grouped by is read as further columns, since a grouped report no
- * longer has that field as a column of its own.
+ * The report asked for is "Commission Check Schedule - Owner V2"
+ * (salesforce-reports/relay.ts), which Jeff made that day with the
+ * Estimated Close Date as a column: each closing has its day. Its response
+ * had not been seen when this was written, so columns are found as the
+ * booked report's are (parse-booked-report.ts): by API name, else by
+ * heading, wherever they sit. What the rows are grouped by is read as
+ * further columns, since a grouped report no longer has that field as a
+ * column of its own.
  *
- * As the report stood on 2026-12-29 (reviews/parse-closings-report.test.ts
- * has its real shape): columns Opportunity Name, Account Name, Stage,
- * Closing Date, Commission to Business Owner, Account Owner and Lead
- * Source, grouped by Estimated Close Date by calendar month. So it says
- * which month a closing is expected in, which is what its income is
- * counted by, but not the day. The day is the official Closing Date when
- * that falls in the same month, else the booked report's Estimated Close
- * Date for the same contract (closing-schedule.ts fills that in), else
- * the month's last day. It has no pre-split revenue.
+ * The original schedule (reviews/parse-closings-report.test.ts has its
+ * real shape) has columns Opportunity Name, Account Name, Stage, Closing
+ * Date, Commission to Business Owner, Account Owner and Lead Source, and
+ * is grouped by Estimated Close Date by calendar month: it says which
+ * month a closing is expected in but not the day. A report like that is
+ * read too. The day is then the official Closing Date when that falls in
+ * the same month, else the booked report's Estimated Close Date for the
+ * same contract (closing-schedule.ts fills that in), else the month's
+ * last day. Neither has pre-split revenue.
  *
  * A changed report has to fail loudly: no opportunity, no commission to
  * the business owner or no date to go by, or a report cut short, and the

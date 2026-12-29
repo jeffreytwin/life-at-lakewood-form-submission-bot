@@ -101,29 +101,30 @@ export const allTimeCloseRateReport = (reportId: string): RelayReport => ({
 });
 
 /**
- * The War Room's closings, which its income is read from: "Commission
- * Check Schedule - Owner", run with details, to
- * webhooks/war-room/closings (Jeff, 2026-12-29: it is the basis for all
- * realized income). Its id is learned from the report itself each time
- * its nightly send for the review texts comes through
- * (war-room/closing-schedule.ts), as the booked report's is.
+ * The War Room's closings, which its income is read from (Jeff,
+ * 2026-12-29: the Commission Check Schedule is the basis for all realized
+ * income): "Commission Check Schedule - Owner V2", the copy of the
+ * schedule Jeff made that day with the Estimated Close Date as a column,
+ * so each closing has its day and not only its month. Run with details,
+ * to webhooks/war-room/closings, once a day (cron/salesforce-reports) and
+ * on the War Room's Refresh button. The original report still drives the
+ * review texts (webhooks/upcoming-closings) and is not read for money.
  */
-export const closingScheduleReport = (reportId: string): RelayReport => ({
-  label: "Commission Check Schedule - Owner",
-  reportId,
+export const CLOSING_SCHEDULE_REPORT: RelayReport = {
+  label: "Commission Check Schedule - Owner V2",
+  reportId: "00OUp000007t2zdMAA",
   details: true,
   path: "war-room/closings",
-});
+};
 
 /**
  * The reports asked for by an id kept in system_settings rather than
- * written above: whichever of the booked contracts, the closing schedule
- * and the overall close rates the hub has an id for.
+ * written above: whichever of the booked contracts and the overall close
+ * rates the hub has an id for.
  */
-export function savedReports(ids: { booked?: string | null; allTimeCloseRate?: string | null; closingSchedule?: string | null }): RelayReport[] {
+export function savedReports(ids: { booked?: string | null; allTimeCloseRate?: string | null }): RelayReport[] {
   return [
     ...(ids.booked ? [bookedReport(ids.booked)] : []),
-    ...(ids.closingSchedule ? [closingScheduleReport(ids.closingSchedule)] : []),
     ...(ids.allTimeCloseRate ? [allTimeCloseRateReport(ids.allTimeCloseRate)] : []),
   ];
 }

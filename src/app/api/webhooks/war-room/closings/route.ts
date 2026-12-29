@@ -6,14 +6,13 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/webhooks/war-room/closings
  *
- * The Salesforce report "Commission Check Schedule - Owner", exactly as
- * the Analytics API returns it, run with details (Jeff, 2026-12-29: it is
- * the basis for all realized income): { webhook_secret, report }. The
- * relay Zap sends it here when the War Room's Refresh button asks
- * (internal/war-room/refresh); the nightly send of the same report to
- * webhooks/upcoming-closings, for the review texts, keeps it too, so
- * nothing new has to be scheduled. The secret is the upcoming-closings
- * Zap's.
+ * The Salesforce report "Commission Check Schedule - Owner V2", exactly
+ * as the Analytics API returns it, run with details (Jeff, 2026-12-29: the
+ * Commission Check Schedule is the basis for all realized income):
+ * { webhook_secret, report }. The relay Zap sends it here when the hub
+ * asks, once a day (cron/salesforce-reports) and on the War Room's
+ * Refresh button (internal/war-room/refresh). The secret is the
+ * upcoming-closings Zap's, as for the booked report.
  *
  * Every send is the whole picture for the dates the report covers
  * (lib/war-room/closing-schedule.ts). A report that can't be read is

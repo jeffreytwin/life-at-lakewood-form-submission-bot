@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
   saveFails: false,
   successes: [] as { feed: string; rows: number }[],
   errors: [] as { feed: string; message: string }[],
-  reportIds: [] as string[],
 }));
 
 vi.mock("@/lib/war-room/store", () => ({
@@ -29,9 +28,6 @@ vi.mock("@/lib/war-room/store", () => ({
   }),
   recordSyncError: vi.fn(async (feed: string, message: string) => {
     state.errors.push({ feed, message });
-  }),
-  saveClosingScheduleReportId: vi.fn(async (id: string) => {
-    state.reportIds.push(id);
   }),
 }));
 
@@ -85,11 +81,11 @@ const DEC = new Date("2026-12-29T15:00:00Z");
 
 beforeEach(() => {
   process.env.ZAPIER_UPCOMING_CLOSINGS_WEBHOOK_SECRET = "closings-secret";
-  Object.assign(state, { held: 0, replaced: null, booked: new Map(), bookedFails: false, saveFails: false, successes: [], errors: [], reportIds: [] });
+  Object.assign(state, { held: 0, replaced: null, booked: new Map(), bookedFails: false, saveFails: false, successes: [], errors: [] });
 });
 
 describe("keeping the Commission Check Schedule's closings", () => {
-  it("keeps the report's closings for the dates it covers, and its id for the Refresh button", async () => {
+  it("keeps the report's closings for the dates it covers", async () => {
     const sync = await syncClosingSchedule(schedule({ "2026-01": [[A, "2026-01-14", 9000]], "2026-12": [[B, "2026-12-04", 6000]] }), DEC);
     expect(sync).toMatchObject({ ok: true, status: 200, error: null, closings: 2, removed: 2, window: { from: "2026-01-01", to: "2026-12-31" } });
     expect(state.replaced?.window).toEqual({ from: "2026-01-01", to: "2026-12-31" });
@@ -98,7 +94,6 @@ describe("keeping the Commission Check Schedule's closings", () => {
       [B, "2026-12-04", 6000],
     ]);
     expect(state.successes).toEqual([{ feed: "closing_schedule", rows: 2 }]);
-    expect(state.reportIds).toEqual(["00OHs000000SchdMAK"]);
     expect(state.errors).toEqual([]);
   });
 

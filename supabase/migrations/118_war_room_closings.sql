@@ -6,12 +6,12 @@
 -- missing, so the early months read below the schedule.
 --
 -- wr_closings holds the schedule's own rows, one per opportunity: the
--- Salesforce report "Commission Check Schedule - Owner", which the hub
--- already receives every night for the review texts
--- (webhooks/upcoming-closings) and now also keeps the money from
--- (src/lib/war-room/closing-schedule.ts). Each send is the whole picture
--- for the dates the report covers; a closing outside them is left as it
--- was, so last year's stay when the report moves on to the next.
+-- Salesforce report "Commission Check Schedule - Owner V2", a copy of the
+-- schedule Jeff made that day with the Estimated Close Date as a column,
+-- which the hub asks the relay Zap for once a day and on the War Room's
+-- Refresh button (src/lib/war-room/closing-schedule.ts). Each send is the
+-- whole picture for the dates the report covers; a closing outside them is
+-- left as it was, so last year's stay when the report moves on to the next.
 
 CREATE TABLE IF NOT EXISTS wr_closings (
   salesforce_opportunity_id TEXT PRIMARY KEY,
@@ -41,9 +41,3 @@ CREATE INDEX IF NOT EXISTS idx_wr_closings_estimated ON wr_closings (estimated_c
 CREATE INDEX IF NOT EXISTS idx_wr_closings_closing ON wr_closings (closing_date);
 
 ALTER TABLE wr_closings ENABLE ROW LEVEL SECURITY;
-
--- The schedule report's own Salesforce id, kept from the report each time
--- it comes through, so the War Room's Refresh button can ask for it too
--- (as wr_booked_report_id, migration 110). Null until the first send.
-ALTER TABLE system_settings
-  ADD COLUMN IF NOT EXISTS wr_closings_report_id TEXT;

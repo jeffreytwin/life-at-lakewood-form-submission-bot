@@ -3,6 +3,7 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import {
   allTimeCloseRateReport,
+  CLOSING_SCHEDULE_REPORT,
   requestReports,
   SITE_METRIC_DAY_REPORTS,
   SITE_METRIC_REPORTS,
@@ -26,6 +27,10 @@ export const dynamic = "force-dynamic";
  * the War Room (relay.ts, allTimeCloseRateReport): they move slowly, so
  * once a day is plenty.
  *
+ * And the Commission Check Schedule, which the War Room's income is read
+ * from (Jeff, 2026-12-29; relay.ts, CLOSING_SCHEDULE_REPORT), to
+ * /api/webhooks/war-room/closings.
+ *
  * And each site's Google Ads spend (Jeff, 2026-12-28), which the hub reads
  * from Google Ads itself, not through the Zap (lib/google-ads/pull.ts):
  * nothing is asked for until someone has connected Google Ads on the War
@@ -45,7 +50,7 @@ export async function GET(request: NextRequest) {
         return [];
       });
     const [outcome, googleAds] = await Promise.all([
-      requestReports([...SITE_METRIC_REPORTS, ...SITE_METRIC_DAY_REPORTS, ...closeRates]),
+      requestReports([...SITE_METRIC_REPORTS, ...SITE_METRIC_DAY_REPORTS, ...closeRates, CLOSING_SCHEDULE_REPORT]),
       pullGoogleAdsSpend(),
     ]);
     if (outcome.failed.length > 0) {

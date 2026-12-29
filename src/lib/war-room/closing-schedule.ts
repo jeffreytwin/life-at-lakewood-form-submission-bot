@@ -1,17 +1,16 @@
 /**
  * Keeping the Commission Check Schedule's closings for the War Room (Jeff,
- * 2026-12-29: it is the basis for all realized income). One piece of work
- * for the two ways the report arrives:
- * - every night, in the send that drives the review texts
- *   (webhooks/upcoming-closings), which already carries the whole report;
- * - on the War Room's Refresh button, through the relay Zap, to a webhook
- *   of its own (webhooks/war-room/closings).
+ * 2026-12-29: it is the basis for all realized income). The report comes
+ * through the relay Zap to webhooks/war-room/closings, once a day and on
+ * the War Room's Refresh button (salesforce-reports/relay.ts,
+ * CLOSING_SCHEDULE_REPORT).
  *
- * The schedule is grouped by the month a closing is expected in and
- * doesn't give the day (parse-closing-schedule.ts). Where the booked
- * report has the same contract, its Estimated Close Date gives the day,
- * when it falls in the schedule's month; a closing neither can date keeps
- * the month's last day, and counts as closed once the month is over.
+ * The report asked for has the Estimated Close Date as a column, so each
+ * closing has its day. Should a closing only have a month to go by (the
+ * original schedule is grouped by month; parse-closing-schedule.ts), the
+ * booked report's Estimated Close Date for the same contract gives the
+ * day, when it falls in that month; a closing neither can date keeps the
+ * month's last day, and counts as closed once the month is over.
  *
  * A report that can't be read is refused and the reason kept for the War
  * Room's freshness line, the stored closings untouched. So is one with no
@@ -30,7 +29,6 @@ import {
   recordSyncError,
   recordSyncSuccess,
   replaceScheduledClosings,
-  saveClosingScheduleReportId,
 } from "./store";
 
 export interface ClosingScheduleSync {
@@ -63,7 +61,7 @@ export async function syncClosingSchedule(report: unknown, now: Date = new Date(
   try {
     parsed = parseClosingSchedule(report);
   } catch (error) {
-    // Nothing a report holds should stop the send it arrived in (the review texts ride on the same one).
+    // Whatever a report holds, the answer is a refusal with its reason, not a crash.
     parsed = { rows: [], window: null, monthOnly: [], problems: [], error: `The report couldn't be read: ${describeError(error)}`, columns: [], reportId: null };
   }
   const outcome = (over: Partial<ClosingScheduleSync>): ClosingScheduleSync => ({
@@ -115,13 +113,6 @@ export async function syncClosingSchedule(report: unknown, now: Date = new Date(
 
     const { removed } = await replaceScheduledClosings(parsed.window, parsed.rows);
     await recordSyncSuccess(CLOSINGS_FEED, parsed.rows.length);
-    // The report's own id, for the War Room's Refresh button (relay.ts,
-    // closingScheduleReport). Not being able to keep it doesn't undo the sync.
-    if (parsed.reportId) {
-      await saveClosingScheduleReportId(parsed.reportId).catch((error) =>
-        logger.warn("War Room: keeping the closing schedule report's id failed", { error: describeError(error) }),
-      );
-    }
     logger.info("War Room: closing schedule synced", { closings: parsed.rows.length, removed, window: parsed.window, problems: parsed.problems });
     return outcome({ ok: true, status: 200, closings: parsed.rows.length, removed });
   } catch (error) {
