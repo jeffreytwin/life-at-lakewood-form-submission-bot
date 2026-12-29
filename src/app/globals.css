@@ -1789,11 +1789,14 @@ table tbody tr.fp-fold > td > div {
 
 .wr-sample + .wr-head-btn, .wr-sample + .wr-period { margin-left: auto; }
 
-.wr-period {
+/* The period list, with the two month boxes of a custom range before it. */
+.wr-period { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.wr-period .form-input {
   width: auto;
   padding: 5px 10px;
   font-size: 12px;
 }
+.wr-period-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
 
 .wr-empty {
   padding: 28px 8px;
@@ -2701,6 +2704,7 @@ table tbody tr.fp-fold > td > div {
 .wr-chart-table td.wr-bad { color: var(--danger); font-weight: 600; }
 /* A loss in a band's table (Location Performance): red, with its minus sign beside it. */
 .wr-card td.wr-bad { color: var(--danger); }
+.wr-card td.wr-good { color: var(--success); }
 
 @media (max-width: 1300px) {
   .wr-goals-wide .wr-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }

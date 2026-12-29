@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { amountOf, monthOf, parseBookedReport } from "@/lib/war-room/parse-booked-report";
+import { amountOf, monthOf, parseBookedReport, ticked } from "@/lib/war-room/parse-booked-report";
 
 // Built from the shape the Analytics API returns for a summary report run
 // with details (the commission schedule's real response, parse-closings-
@@ -40,8 +40,54 @@ describe("parseBookedReport", () => {
       "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
       "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
     ]);
-    // The contract with no executed date belongs to no month.
+    // The contract with no executed date belongs to no month; this report has no Personal Network box.
+    expect(problems).toEqual([
+      "1 row with no Contract Executed month left out",
+      "The report has no Personal Network column; every contract is counted under its lead source",
+    ]);
+  });
+
+  it("counts a contract with the Personal Network box ticked under Personal Network, whatever its lead source", () => {
+    // The checkbox Jeff added to the report 2026-12-29, as its last column: a cell's value is true or false.
+    const withBox = (cells: unknown[]) => {
+      const report = fresh();
+      report.reportMetadata.detailColumns.push("Opportunity.Some_Checkbox__c");
+      report.reportExtendedMetadata.detailColumnInfo["Opportunity.Some_Checkbox__c"] = { dataType: "boolean", label: "Personal Network" };
+      const rows = Object.keys(report.factMap)
+        .sort()
+        .flatMap((key) => (report.factMap[key].rows ?? []) as { dataCells: unknown[] }[]);
+      rows.forEach((row, i) => row.dataCells.push(cells[i] ?? { label: "false", value: false }));
+      return parseBookedReport(report);
+    };
+    const { rows, problems, error } = withBox([{ label: "true", value: true }, { label: "false", value: false }]);
+    expect(error).toBeNull();
+    // Ticked: Personal Network, not Life At Lakewood. Not ticked: its lead source as before.
+    expect(rows.map((r) => r.lead_source)).toEqual(["Personal Network", "Life in Wellen Park", "Personal Network"]);
+    // Nothing else about the contract changes.
+    expect(rows[0]).toMatchObject({ salesforce_opportunity_id: "006Hs00001AbCdEIAV", owner_name: "Sam Rivera", revenue: 11868, owner_commission: 5934 });
     expect(problems).toEqual(["1 row with no Contract Executed month left out"]);
+
+    // The box sent as words rather than true or false.
+    expect(withBox([{ label: "false", value: "false" }, { label: "True", value: "True" }]).rows.map((r) => r.lead_source)).toEqual([
+      "Life At Lakewood",
+      "Personal Network",
+      "Personal Network",
+    ]);
+    // A box that says neither: the contract stays under its lead source, and the pull says so.
+    const unread = withBox([{ label: "-", value: null }]);
+    expect(unread.rows[0].lead_source).toBe("Life At Lakewood");
+    expect(unread.problems).toContain("1 contract whose Personal Network box couldn't be read, counted under its lead source");
+    // The report without the column: every contract under its lead source, and the pull says so.
+    const without = parseBookedReport(fresh());
+    expect(without.rows.map((r) => r.lead_source)).toEqual(["Life At Lakewood", "Life in Wellen Park", "Personal Network"]);
+    expect(without.problems).toContain("The report has no Personal Network column; every contract is counted under its lead source");
+
+    expect(ticked({ label: "true", value: true })).toBe(true);
+    expect(ticked({ label: "false", value: false })).toBe(false);
+    expect(ticked({ label: "Yes", value: null })).toBe(true);
+    expect(ticked({ label: "-", value: null })).toBeNull();
+    expect(ticked({ label: "maybe", value: "maybe" })).toBeNull();
+    expect(ticked(undefined)).toBeNull();
   });
 
   it("keeps the report's Salesforce id, and nothing that isn't one", () => {

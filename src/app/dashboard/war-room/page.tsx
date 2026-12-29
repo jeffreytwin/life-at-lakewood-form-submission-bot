@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   monthElapsed,
+  monthsFromFirstFigure,
   previousPeriodMonths,
   type ExpenseMonth,
   type FeedFreshness,
@@ -16,11 +17,13 @@ import {
 import {
   PERIOD_LABELS,
   goalProgress,
+  monthRangeLabel,
   monthsInPeriod,
   periodOutlook,
   periodTotals,
   yearElapsed,
   type BreakdownRow,
+  type CustomRange,
   type GoalTarget,
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
@@ -97,6 +100,11 @@ export default function WarRoomPage() {
   const [summaryError, setSummaryError] = useState<string | null>(null);
   // The year so far is the leadership view; the shorter periods are a click away (Jeff, 2026-12-15).
   const [period, setPeriod] = useState<StatusPeriod>("ytd");
+  // The Custom period's months, once someone has picked them (Jeff, 2026-12-29); until then it is the year so far.
+  const [customPicked, setCustomPicked] = useState<CustomRange | null>(null);
+  // Last year's months and bands, put before this year's so a period can reach back into them: last month and
+  // last quarter in January, a custom range. Read once the year is known, and again after a Refresh.
+  const [lastYear, setLastYear] = useState<{ summary: Summary; bands: Bands | null } | null>(null);
   const [bannerHidden, setBannerHidden] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
@@ -126,6 +134,23 @@ export default function WarRoomPage() {
       setBandsFailed(true);
     }
   }, []);
+
+  const loadLastYear = useCallback(async (year: number) => {
+    try {
+      const read = (path: string) => fetch(path).then((r) => (r.ok ? r.json() : null));
+      const [lastSummary, lastBands] = await Promise.all([
+        read(`/api/internal/war-room?year=${year}`) as Promise<Summary | null>,
+        read(`/api/internal/war-room/bands?year=${year}`) as Promise<Bands | null>,
+      ]);
+      if (lastSummary && !lastSummary.sample && Array.isArray(lastSummary.months)) setLastYear({ summary: lastSummary, bands: lastBands });
+    } catch {
+      // Without it the periods stop at this year's first month, as they did.
+    }
+  }, []);
+  const thisYear = summary && !summary.sample ? summary.year : null;
+  useEffect(() => {
+    if (thisYear !== null) void loadLastYear(thisYear - 1);
+  }, [thisYear, loadLastYear]);
 
   // The Refresh button under the bands (Jeff, 2026-12-18): asks Salesforce
   // for the booked contracts now. The report comes back through the Zap
@@ -176,7 +201,7 @@ export default function WarRoomPage() {
           break;
         }
       }
-      await Promise.all([loadSummary(), loadBands()]);
+      await Promise.all([loadSummary(), loadBands(), ...(thisYear !== null ? [loadLastYear(thisYear - 1)] : [])]);
       setContractsPull(
         arrived
           ? adsError || expensesError
@@ -192,7 +217,7 @@ export default function WarRoomPage() {
     } catch {
       setContractsPull({ state: "failed" });
     }
-  }, [loadSummary, loadBands]);
+  }, [loadSummary, loadBands, loadLastYear, thisYear]);
 
   useEffect(() => {
     loadSummary();
@@ -257,25 +282,59 @@ export default function WarRoomPage() {
     [summary, now],
   );
 
-  // The year's months so far and the ones to come: next year, as a period, is made of the latter (Jeff, 2026-12-21).
-  const allMonths = useMemo(() => (summary ? [...summary.months, ...(summary.upcoming ?? [])] : []), [summary]);
+  // Last year's months, from the first the hub has anything for, then the year's so far and the ones to come:
+  // next year, as a period, is made of the last (Jeff, 2026-12-21).
+  const earlierMonths = useMemo(() => (summary && !summary.sample ? monthsFromFirstFigure(lastYear?.summary.months ?? []) : []), [summary, lastYear]);
+  const allMonths = useMemo(() => (summary ? [...earlierMonths, ...summary.months, ...(summary.upcoming ?? [])] : []), [summary, earlierMonths]);
+  // The last month with expenses entered, in either year.
+  const expensesThrough = useMemo(() => {
+    const through = [summary?.expensesThrough ?? null, earlierMonths.length > 0 ? (lastYear?.summary.expensesThrough ?? null) : null].filter((m): m is string => m !== null);
+    return through.length === 0 ? null : through.sort()[through.length - 1];
+  }, [summary, lastYear, earlierMonths]);
+  // The lower bands' rows for both years: each adds up whichever months the period has.
+  const rows = useMemo(() => {
+    if (!bands) return null;
+    const before = earlierMonths.length > 0 ? lastYear?.bands : null;
+    return {
+      siteMonths: [...(before?.siteMonths ?? []), ...bands.siteMonths],
+      locationDeals: [...(before?.locationDeals ?? []), ...(bands.locationDeals ?? [])],
+      peopleMonths: [...(before?.peopleMonths ?? []), ...bands.peopleMonths],
+      expenseMonths: [...(before?.expenseMonths ?? []), ...bands.expenseMonths],
+      setAsideMonths: [...(before?.setAsideMonths ?? []), ...bands.setAsideMonths],
+    };
+  }, [bands, lastYear, earlierMonths]);
+
+  // The month in progress, and the Custom period's months: the year so far until some are picked.
+  const currentMonth = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" }).slice(0, 7);
+  const custom = useMemo<CustomRange>(() => customPicked ?? { from: `${currentMonth.slice(0, 4)}-01`, to: currentMonth }, [customPicked, currentMonth]);
 
   const totals = useMemo(
-    () =>
-      summary ? periodTotals(monthsInPeriod(allMonths, period, now), summary.sample ? undefined : summary.expensesThrough) : null,
-    [summary, allMonths, period, now],
+    () => (summary ? periodTotals(monthsInPeriod(allMonths, period, now, custom), summary.sample ? undefined : expensesThrough) : null),
+    [summary, allMonths, period, now, custom, expensesThrough],
   );
 
   // What the period still expects from the closings on the calendar, and the window that lists them.
-  const outlook = useMemo(() => (summary && !summary.sample ? periodOutlook(allMonths, period, now) : null), [summary, allMonths, period, now]);
+  const outlook = useMemo(
+    () => (summary && !summary.sample ? periodOutlook(allMonths, period, now, custom) : null),
+    [summary, allMonths, period, now, custom],
+  );
   const [closingsOpen, setClosingsOpen] = useState(false);
   const closingMonths = useMemo(() => (outlook ? [...new Set([...outlook.unmarkedMonths, ...outlook.expectedMonths])].sort() : []), [outlook]);
 
   // The period's months: the chart draws them (Jeff, 2026-12-19: it follows the period picked, as the tiles
   // above it do), and the lower bands add them up, against the ones before.
-  const chartMonths = useMemo(() => (summary ? monthsInPeriod(allMonths, period, now) : []), [summary, allMonths, period, now]);
+  const chartMonths = useMemo(() => (summary ? monthsInPeriod(allMonths, period, now, custom) : []), [summary, allMonths, period, now, custom]);
   const periodMonths = useMemo(() => chartMonths.map((m) => m.month), [chartMonths]);
-  const previousMonths = useMemo(() => previousPeriodMonths(period, now), [period, now]);
+  // Held against the months before only where there are figures for every one of them.
+  const previousMonths = useMemo(() => {
+    const known = new Set(allMonths.filter((m) => !m.upcoming).map((m) => m.month));
+    const previous = previousPeriodMonths(period, now, custom);
+    return previous.every((m) => known.has(m)) ? previous : [];
+  }, [allMonths, period, now, custom]);
+  // What the bands call the period: its name, or a custom range's months.
+  const periodLabel = period === "custom" ? monthRangeLabel(periodMonths) || PERIOD_LABELS.custom : PERIOD_LABELS[period];
+  // A custom range with no month begun yet has nothing booked or spent in it, as Next Year hasn't.
+  const notBegun = period === "custom" && chartMonths.length > 0 && chartMonths.every((m) => m.upcoming) ? periodLabel : null;
 
   return (
     <div className="wr">
@@ -340,6 +399,12 @@ export default function WarRoomPage() {
           error={summary ? null : summaryError}
           period={period}
           onPeriod={setPeriod}
+          custom={
+            summary && !summary.sample && allMonths.length > 0
+              ? { range: custom, min: allMonths[0].month, max: allMonths[allMonths.length - 1].month, onChange: setCustomPicked }
+              : undefined
+          }
+          notBegun={notBegun}
           source={{
             sample: summary?.sample ?? true,
             syncedAt: summary?.syncedAt ?? null,
@@ -353,7 +418,7 @@ export default function WarRoomPage() {
             loadSummary();
             loadBands();
           }}
-          chart={summary && !summary.sample ? <MoneyChart months={chartMonths} expenses={bands?.expenseMonths ?? null} /> : null}
+          chart={summary && !summary.sample ? <MoneyChart months={chartMonths} expenses={rows?.expenseMonths ?? null} /> : null}
           outlook={outlook}
           onOpenClosings={() => setClosingsOpen(true)}
         />
@@ -363,38 +428,38 @@ export default function WarRoomPage() {
             {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, expenses and agents.</div>}
             {/* What each location booked and what its ads left (Jeff, 2026-12-29), above the leads they bought. */}
             <LocationPerformanceBand
-              deals={bands ? (bands.locationDeals ?? []) : null}
-              siteMonths={bands?.siteMonths ?? null}
+              deals={rows?.locationDeals ?? null}
+              siteMonths={rows?.siteMonths ?? null}
               months={periodMonths}
               order={bands?.sites ?? []}
-              periodLabel={PERIOD_LABELS[period]}
+              periodLabel={periodLabel}
               loading={!bands && !bandsFailed}
             />
             <SitesBand
-              rows={bands?.siteMonths ?? null}
+              rows={rows?.siteMonths ?? null}
               months={periodMonths}
               order={bands?.sites ?? []}
-              periodLabel={PERIOD_LABELS[period]}
+              periodLabel={periodLabel}
               loading={!bands && !bandsFailed}
             />
             <ExpensesBand
-              rows={bands?.expenseMonths ?? null}
-              setAside={bands?.setAsideMonths ?? null}
+              rows={rows?.expenseMonths ?? null}
+              setAside={rows?.setAsideMonths ?? null}
               months={periodMonths}
               previous={previousMonths}
-              periodLabel={PERIOD_LABELS[period]}
-              partMonth={period !== "last_month" && monthElapsed(now) < 1}
+              periodLabel={periodLabel}
+              partMonth={periodMonths.includes(currentMonth) && monthElapsed(now) < 1}
               loading={!bands && !bandsFailed}
             />
             {/* On a line of its own, under where the money goes (Jeff, 2026-12-18). */}
             <AgentPerformanceBand
-              rows={bands?.peopleMonths ?? null}
+              rows={rows?.peopleMonths ?? null}
               agents={bands?.agents ?? []}
               goals={bands?.agentGoals ?? []}
               months={periodMonths}
               year={summary.year}
               yearShare={yearElapsed(summary.year, now)}
-              periodLabel={PERIOD_LABELS[period]}
+              periodLabel={periodLabel}
               loading={!bands && !bandsFailed}
               onGoalsSaved={loadBands}
               nextYear={period === "next_year"}
@@ -409,7 +474,7 @@ export default function WarRoomPage() {
             />
           </>
         )}
-        {closingsOpen && <ExpectedClosings months={closingMonths} label={PERIOD_LABELS[period]} onClose={() => setClosingsOpen(false)} />}
+        {closingsOpen && <ExpectedClosings months={closingMonths} label={periodLabel} onClose={() => setClosingsOpen(false)} />}
       </div>
     </div>
   );

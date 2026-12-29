@@ -23,7 +23,12 @@ export interface BookedContract {
   account_name: string | null;
   /** The salesperson */
   owner_name: string | null;
-  /** The site ("Life At Lakewood") or another source ("Personal Network") */
+  /**
+   * Where the contract counts: the site ("Life At Lakewood") or another
+   * source ("Personal Network"). A contract with the report's Personal
+   * Network box ticked is Personal Network here whatever its lead source
+   * (Jeff, 2026-12-29), so it counts under no location anywhere.
+   */
   lead_source: string | null;
   stage: string | null;
   /** "2026-03": the month the contract was executed */
@@ -90,6 +95,9 @@ export const COLUMNS = {
     not: /commission/,
   },
   leadSource: { api: ["Account.Lead_Source__c", "LEAD_SOURCE"], labels: ["account lead source", "lead source"] },
+  // The checkbox Jeff added to the report 2026-12-29. Its API name isn't known here, so it is found by its heading
+  // unless it is one of these.
+  personalNetwork: { api: ["Opportunity.Personal_Network__c", "Account.Personal_Network__c"], labels: ["personal network"] },
   revenue: { api: ["Opportunity.Revenue__c"], labels: ["revenue"], not: /commission/ },
   offering: { api: ["Opportunity.Offering_Amount__c"], labels: ["offering amount"] },
   ownerCommission: {
@@ -107,6 +115,20 @@ export const COLUMNS = {
   // The official date, never the estimate.
   closing: { api: ["Opportunity.Closing_Date__c"], labels: ["closing date"], not: /\b(estimated|est|expected|projected)\b/ },
 } satisfies Record<string, Wanted>;
+
+/** The source a contract with the Personal Network box ticked counts under: the same name as the lead source. */
+export const PERSONAL_NETWORK = "Personal Network";
+
+/** A checkbox cell: true ticked, false not, null when the cell says neither. Salesforce sends true or false as the value. */
+export function ticked(cell: Cell | undefined): boolean | null {
+  if (!cell) return null;
+  if (typeof cell.value === "boolean") return cell.value;
+  const said = [cell.value, cell.label].find((v): v is string => typeof v === "string" && v.trim() !== "" && v.trim() !== "-");
+  if (said === undefined) return null;
+  if (/^(true|yes|y|1|checked|✓)$/i.test(said.trim())) return true;
+  if (/^(false|no|n|0|unchecked)$/i.test(said.trim())) return false;
+  return null;
+}
 
 /** Date groupings that still name a month of a year in their value. */
 const MONTHLY_GRANULARITIES = new Set(["month", "day", "none"]);
@@ -302,6 +324,7 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
   let noRevenue = 0;
   let noCommission = 0;
   let movedMonth = 0;
+  let unreadBox = 0;
 
   for (const [factKey, entry] of Object.entries(factMap)) {
     const path = factKey.match(/^(\d+(?:_\d+)*)!T$/)?.[1].split("_");
@@ -341,12 +364,15 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
         if (held.contract_month !== month) movedMonth++;
         continue;
       }
+      // The Personal Network box, ticked: the contract counts there, not under its lead source's location.
+      const personal = col.personalNetwork === -1 ? false : ticked(at(col.personalNetwork));
+      if (personal === null) unreadBox++;
       contracts.set(id, {
         salesforce_opportunity_id: id,
         opportunity_name: shown(at(col.opportunityName)),
         account_name: shown(at(col.account)),
         owner_name: shown(at(col.owner)),
-        lead_source: shown(at(col.leadSource)),
+        lead_source: personal ? PERSONAL_NETWORK : shown(at(col.leadSource)),
         stage: shown(at(col.stage)),
         contract_month: month,
         estimated_close_date: dateOf(at(col.estimatedClose)),
@@ -366,6 +392,8 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
   if (movedMonth > 0) problems.push(`${plural(movedMonth, "contract")} listed under two months; the first kept`);
   // Not a reason to refuse the report: the War Room's People table leaves the column blank.
   if (col.agentCommission === -1) problems.push("The report has no Commission to Agent column; it is left blank");
+  if (col.personalNetwork === -1) problems.push("The report has no Personal Network column; every contract is counted under its lead source");
+  if (unreadBox > 0) problems.push(`${plural(unreadBox, "contract")} whose Personal Network box couldn't be read, counted under ${unreadBox === 1 ? "its" : "their"} lead source`);
 
   // The window the report covers, when its date filter is on the same
   // field it groups by. A contract in the window and not in the report is

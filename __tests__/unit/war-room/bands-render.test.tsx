@@ -34,13 +34,15 @@ describe("the bands, rendered", () => {
     for (const heading of ["Location", "Contracts", "Median Deal Size", "Median Post-Split", "Pre-Split Booked", "Post-Split Booked", "Ad Spend", "Location Profit", "ROAS", "Profit Margin"]) {
       expect(html).toContain(`>${heading}<`);
     }
-    // Lakewood: 3 contracts; the median deal with the average a hover away; 43,000 post-split less 8,600 of ads is 34,400, 5.0x and 80%.
-    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*>\$86K<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
+    // Lakewood: 3 contracts; the median deal with the average a hover away; 43,000 post-split less 8,600 of ads is 34,400 (a profit, in green), 5.0x and 80%.
+    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*>\$86K<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*class="wr-good">\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
     // Advertised, nothing booked: the spend is a loss, said in red with its minus sign, and there is no margin to give.
     expect(html).toMatch(/Life At Sarasota<\/span><\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>\$500<\/td><td[^>]*class="wr-bad">−\$500<\/td><td[^>]*>0\.0x<\/td><td[^>]*>—<\/td>/);
     // Not advertised, and its one contract has no price: everything booked is left, with no ROAS or margin.
-    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
+    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*class="wr-good">\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
     expect(html).toContain("All locations");
+    // A profit is green (Jeff, 2026-12-29), the total's too; only the profit column is coloured.
+    expect(html.match(/class="wr-good"/g)).toHaveLength(3);
     // It is location profit, and the note says what it leaves in (Jeff, 2026-12-29).
     expect(html).toContain("Location profit is post-split booked less ad spend, before agents&#x27; and corporate overhead");
     // Waiting on the contracts.
@@ -363,7 +365,7 @@ describe("the bands, rendered", () => {
     // Booked less everything spent, what is still expected included: a loss, said in words and in red, and marked as an estimate.
     expect(html).toContain("<span>Booked loss · est.</span>");
     expect(html).toMatch(/<b class="wr-bad">−\$12K<\/b>/);
-    expect(html).toContain("<span>Income closed</span>");
+    expect(html).toContain("<span>Realized income</span>");
     // Income is Salesforce's closings, never QuickBooks' income (Jeff, 2026-12-29).
     expect(html).not.toContain("QuickBooks records");
     expect(html).toContain("Income ($31K closed) is the post-split on the closings dated in Nov 2026, by Estimated Close Date in Salesforce");
@@ -392,7 +394,7 @@ describe("the bands, rendered", () => {
       createElement(MonthDetail, { month: { ...month, realizedIncome: undefined, projectedExpenses: 0 } as never, expenses: [], onClose: () => {} }),
     );
     expect(none).toContain("No expenses entered for Nov 2026 yet.");
-    expect(none).not.toContain("Income closed");
+    expect(none).not.toContain("Realized income");
   });
 
   it("has a tab for next year on Agent Performance, and makes each agent's name something to open", () => {
@@ -624,8 +626,14 @@ describe("the bands, rendered", () => {
       );
     const html = card();
     // Income is one figure, 41,000 closed and 45,254 expected, and the line under it says how much is expected and opens the closings.
-    expect(html).toMatch(/Income · est.<\/div><div class="wr-tile-value wr-tile-green">\$86K<\/div><button type="button" class="wr-tile-more"[^>]*>includes \$45K still expected<\/button>/);
-    expect(html).not.toContain("Income Closed");
+    expect(html).toMatch(/Realized Income · est.<\/div><div class="wr-tile-value wr-tile-green">\$86K<\/div><button type="button" class="wr-tile-more"[^>]*>includes \$45K still expected<\/button>/);
+    expect(html).not.toContain(">Realized Income<");
+    // The booked figures are named as booked (Jeff, 2026-12-29).
+    for (const label of ["Booked Contracts", "Pre-Split (Booked)", "Post-Split (Booked)"]) expect(html).toContain(`<div class="wr-tile-label">${label}</div>`);
+    // The periods, in order; Custom only where there are months to pick from.
+    expect([...html.matchAll(/<option value="([a-z_]+)"/g)].map((m) => m[1])).toEqual(["month", "last_month", "quarter", "last_quarter", "ytd", "next_year"]);
+    expect(html).toContain('<option value="last_quarter">Last Quarter</option>');
+    expect(html).not.toContain('type="month"');
     // No income figure is QuickBooks' (Jeff, 2026-12-29).
     expect(html).not.toMatch(/income[^.]*QuickBooks|QuickBooks records/i);
     expect(html).toContain("What is expected is post-split from 8 closings to come by Dec 31.");
@@ -650,11 +658,52 @@ describe("the bands, rendered", () => {
     expect(june).toContain("By Dec 31, $120K post-split is expected from 20 closings to come; income counts only this month&#x27;s part.");
     // Nothing expected this month, but closings later in the period: income is what has closed, with the rest beside it.
     const later = card({ totals: periodTotals([received]) });
-    expect(later).toMatch(/Income Closed<\/div><div class="wr-tile-value wr-tile-green">\$41K<\/div><button type="button" class="wr-tile-more"[^>]*>\+ \$45K expected by Dec 31 · 8 closings<\/button>/);
+    expect(later).toMatch(/Realized Income<\/div><div class="wr-tile-value wr-tile-green">\$41K<\/div><button type="button" class="wr-tile-more"[^>]*>\+ \$45K expected by Dec 31 · 8 closings<\/button>/);
     expect(later).toContain("Still expected by Dec 31: $45K post-split from 8 closings to come. It is not in income.");
     expect(card({ totals: periodTotals([received]), outlook: null })).not.toContain("wr-tile-more");
     // One closing, in the singular.
     expect(card({ outlook: { ...outlook, expectedClosings: 1, unmarkedClosings: 1 } })).toContain("Income counts 1 closing ($37K) with a date already gone by that isn&#x27;t marked");
+  });
+
+  it("offers a custom range of months, with two month boxes while it is picked", () => {
+    const month = { month: "2026-11", contracts: 4, closings: 2, preSplit: 80000, postSplit: 40000, adSpend: 9000, otherExpenses: 6000, profit: 25000, realizedIncome: 41000 };
+    const card = (over: Record<string, unknown> = {}) =>
+      renderToStaticMarkup(
+        createElement(StatusCard, {
+          totals: periodTotals([month]),
+          error: null,
+          period: "custom",
+          onPeriod: () => {},
+          custom: { range: { from: "2026-10", to: "2026-11" }, min: "2026-01", max: "2027-12", onChange: () => {} },
+          source: { sample: false, syncedAt: null, syncError: null },
+          year: 2026,
+          now: new Date("2026-12-21T15:00:00Z"),
+          onExpensesSaved: () => {},
+          outlook: null,
+          ...over,
+        } as never),
+      );
+    const html = card();
+    expect(html).toContain('<option value="custom" selected="">Custom</option>');
+    // From and to, by the month, held to the months there are figures for.
+    expect(html).toMatch(/<input type="month" class="form-input" aria-label="From month" min="2026-01" max="2027-12" value="2026-10"\/>/);
+    expect(html).toMatch(/<input type="month" class="form-input" aria-label="To month" min="2026-01" max="2027-12" value="2026-11"\/>/);
+    expect(html).toContain("Whole months");
+    // Another period picked: Custom is still in the list, without its boxes.
+    const other = card({ period: "last_quarter" });
+    expect(other).toContain('<option value="custom">Custom</option>');
+    expect(other).toContain('<option value="last_quarter" selected="">Last Quarter</option>');
+    expect(other).not.toContain('type="month"');
+    // A range with no month begun yet reads as Next Year does: what is on its calendar, named for its months.
+    const ahead = card({
+      totals: periodTotals([]),
+      notBegun: "Jan–Mar 2027",
+      outlook: { expectedIncome: 161704, expectedClosings: 18, expectedMonths: ["2027-01", "2027-02", "2027-03"], through: "2027-03-31", unmarkedIncome: 0, unmarkedClosings: 0, unmarkedMonths: [] },
+    });
+    expect(ahead).toContain("Closings Scheduled");
+    expect(ahead).toContain("Jan–Mar 2027 hasn&#x27;t begun");
+    expect(ahead).toContain("18 closings with an Estimated Close Date in Jan–Mar 2027");
+    expect(ahead).not.toContain("Booked Contracts");
   });
 
   it("shows next year as what is already on its calendar, and nothing booked or spent", () => {
@@ -696,8 +745,9 @@ describe("the bands, rendered", () => {
     expect(plain).not.toContain(">Of which estimated</th>");
     expect(plain).not.toContain(">Of which not marked closed</th>");
     // The legend names the income for what it is: closings that have closed.
-    expect(plain).toContain("Income closed");
+    expect(plain).toContain("Realized income");
     expect(plain).not.toContain("Income received");
+    expect(plain).toContain(">Realized Income</th>");
 
     // Closings past their date that Salesforce doesn't have as Closed - Won are in the income, and the table says how much of it they are.
     const unmarked = renderToStaticMarkup(createElement(MoneyChart, { months: [month("2026-11", { unmarkedIncome: 12000, unmarkedClosings: 3 })] as never }));
@@ -739,7 +789,7 @@ describe("the bands, rendered", () => {
       }),
     );
     // Income is one figure: 80 closed and 45,254 expected.
-    expect(detail).toMatch(/<span>Income · est.<\/span><b>\$45K<\/b>/);
+    expect(detail).toMatch(/<span>Realized income · est.<\/span><b>\$45K<\/b>/);
     expect(detail).not.toContain("Income still expected</span>");
     expect(detail).toContain("Income includes $45K still expected from 8 closings to come in the month: not received yet.");
     expect(detail).toContain("Income counts 5 closings past their date and not marked Closed - Won in Salesforce ($37K): taken as closed.");
