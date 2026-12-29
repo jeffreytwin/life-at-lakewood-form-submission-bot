@@ -64,6 +64,16 @@ export function MegaphoneIcon({ size = 22 }: { size?: number }) {
   );
 }
 
+/** A map pin: how each location is doing (Jeff, 2026-12-29: Location Performance). */
+export function PinIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg {...base} width={size} height={size}>
+      <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+      <circle cx="12" cy="10" r="2.4" />
+    </svg>
+  );
+}
+
 /** A wallet: where the money goes (Jeff, 2026-12-19: its own icon). */
 export function WalletIcon({ size = 22 }: { size?: number }) {
   return (
