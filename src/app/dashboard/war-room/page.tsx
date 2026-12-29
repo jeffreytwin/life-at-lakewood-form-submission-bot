@@ -6,6 +6,7 @@ import {
   previousPeriodMonths,
   type ExpenseMonth,
   type FeedFreshness,
+  type LocationDeal,
   type AgentGoal,
   type AgentStanding,
   type PersonMonth,
@@ -25,14 +26,15 @@ import {
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { BannerFx } from "./banner-fx";
-import { AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, MoneyChart, SitesBand } from "./bands";
+import { AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, LocationPerformanceBand, MoneyChart, SitesBand } from "./bands";
 import { GoalsCard, StatusCard } from "./cards";
 
 /**
  * War Room (Jeff, 2026-11-07), laid out as a leadership dashboard since
  * 2026-12-15, top to bottom: the art; the year against its
  * goals; the period's money, booked and realized, with the months charted;
- * what each site spent and brought in; where the money went; how each
+ * how each location did (Location Performance, since 2026-12-29); what
+ * each site spent and brought in; where the money went; how each
  * agent is doing (Agent Performance, on a line of its own since
  * 2026-12-18); and how fresh each source is. The to-do list (Current
  * Objectives) came off the page that day: it is a to-do list, not a
@@ -48,6 +50,8 @@ import { GoalsCard, StatusCard } from "./cards";
 interface Bands {
   sites: string[];
   siteMonths: SiteMonth[];
+  /** The year's booked contracts one by one, for Location Performance; left out by a hub on a version before them */
+  locationDeals?: LocationDeal[];
   peopleMonths: PersonMonth[];
   /** These two are left out by a hub still on a version before them */
   agents?: AgentStanding[];
@@ -357,6 +361,15 @@ export default function WarRoomPage() {
         {summary && !summary.sample && (
           <>
             {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, expenses and agents.</div>}
+            {/* What each location booked and what its ads left (Jeff, 2026-12-29), above the leads they bought. */}
+            <LocationPerformanceBand
+              deals={bands ? (bands.locationDeals ?? []) : null}
+              siteMonths={bands?.siteMonths ?? null}
+              months={periodMonths}
+              order={bands?.sites ?? []}
+              periodLabel={PERIOD_LABELS[period]}
+              loading={!bands && !bandsFailed}
+            />
             <SitesBand
               rows={bands?.siteMonths ?? null}
               months={periodMonths}

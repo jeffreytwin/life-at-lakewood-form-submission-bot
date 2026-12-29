@@ -1,12 +1,52 @@
 import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentContracts, AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
+import { AgentContracts, AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, LocationPerformanceBand, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
 import { GoalsCard, StatusCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import { periodTotals, type GoalProgress, type PeriodOutlook } from "@/lib/war-room/metrics";
 
 describe("the bands, rendered", () => {
+  it("shows each location's booked money, typical deal, ad spend and what that left", () => {
+    const band = (over: Record<string, unknown> = {}) =>
+      renderToStaticMarkup(
+        createElement(LocationPerformanceBand, {
+          deals: [
+            { month: "2026-11", source: "Life At Lakewood", dealSize: 400000, preSplit: 12000, postSplit: 6000 },
+            { month: "2026-11", source: "Life At Lakewood", dealSize: 2000000, preSplit: 60000, postSplit: 30000 },
+            { month: "2026-11", source: "Life At Lakewood", dealSize: 500000, preSplit: 14000, postSplit: 7000 },
+            { month: "2026-11", source: "Personal Network", dealSize: null, preSplit: 9000, postSplit: 2000 },
+          ],
+          siteMonths: [
+            { month: "2026-11", site: "Life At Lakewood", adSpend: 8600, joins: 0, handRaises: 0, contracts: 3, preSplit: 86000, postSplit: 43000 },
+            { month: "2026-11", site: "Life At Sarasota", adSpend: 500, joins: 0, handRaises: 0, contracts: 0, preSplit: 0, postSplit: 0 },
+          ],
+          months: ["2026-11"],
+          order: ["Life At Lakewood", "Life At Sarasota"],
+          periodLabel: "Last Month",
+          loading: false,
+          ...over,
+        } as never),
+      );
+    const html = band();
+    expect(html).toContain("Location Performance");
+    expect(html).toContain("Last Month");
+    for (const heading of ["Location", "Contracts", "Median Deal Size", "Median Post-Split", "Pre-Split Booked", "Post-Split Booked", "Ad Spend", "Location Profit", "ROAS", "Profit Margin"]) {
+      expect(html).toContain(`>${heading}<`);
+    }
+    // Lakewood: 3 contracts; the median deal with the average a hover away; 43,000 post-split less 8,600 of ads is 34,400, 5.0x and 80%.
+    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*>\$86K<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
+    // Advertised, nothing booked: the spend is a loss, said in red with its minus sign, and there is no margin to give.
+    expect(html).toMatch(/Life At Sarasota<\/span><\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>\$500<\/td><td[^>]*class="wr-bad">−\$500<\/td><td[^>]*>0\.0x<\/td><td[^>]*>—<\/td>/);
+    // Not advertised, and its one contract has no price: everything booked is left, with no ROAS or margin.
+    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
+    expect(html).toContain("All locations");
+    // It is location profit, and the note says what it leaves in (Jeff, 2026-12-29).
+    expect(html).toContain("Location profit is post-split booked less ad spend, before agents&#x27; and corporate overhead");
+    // Waiting on the contracts.
+    expect(band({ deals: null })).toContain("Loading…");
+  });
+
   it("offers to connect Google Ads until it is, then reads its spend on Refresh", () => {
     const feeds = [
       { label: "Salesforce contracts", asOf: "2026-12-28T17:24:12Z" },

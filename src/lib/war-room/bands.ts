@@ -144,6 +144,147 @@ export function sumSites(rows: SiteMonth[], months: string[], order: readonly st
 }
 
 // ============================================================
+// LOCATION PERFORMANCE
+// ============================================================
+
+/**
+ * One booked contract, as Location Performance needs it (Jeff,
+ * 2026-12-29): a typical deal is a median, which can't be added up from
+ * monthly totals, so the contracts themselves are sent and the page works
+ * out whichever period is picked.
+ */
+export interface LocationDeal {
+  /** "2026-10": the month it was signed, which is the month it counts in */
+  month: string;
+  /** Where the client came from: a site, or a source that isn't one ("Personal Network"); null when Salesforce has none */
+  source: string | null;
+  /** The home's price (Offering Amount); null when Salesforce has none */
+  dealSize: number | null;
+  preSplit: number;
+  postSplit: number;
+}
+
+/** The year's booked contracts as deals, by the month each was signed. */
+export function buildLocationDeals(contracts: BookedFigures[], year: number): LocationDeal[] {
+  return contracts
+    .filter((c) => c.contractMonth.startsWith(`${year}-`))
+    .map((c) => ({
+      month: c.contractMonth,
+      source: c.leadSource?.trim() || null,
+      dealSize: c.offeringAmount ?? null,
+      preSplit: c.revenue,
+      postSplit: c.ownerCommission,
+    }));
+}
+
+/** A location's booked contracts and ad spend over a period (locationPerformance). */
+export interface LocationRow {
+  location: string;
+  contracts: number;
+  /** The middle deal size of the contracts that have one; null with none */
+  medianDealSize: number | null;
+  averageDealSize: number | null;
+  /** How many of the contracts have a deal size */
+  dealSizes: number;
+  /** The middle post-split per contract; null with no contracts */
+  medianPostSplit: number | null;
+  averagePostSplit: number | null;
+  preSplit: number;
+  postSplit: number;
+  /** Across every ad platform; 0 for a source that isn't advertised */
+  adSpend: number;
+  /**
+   * postSplit − adSpend: what the location brought the business after its
+   * ads. Not after agents' or corporate overhead, which isn't kept by
+   * location (Jeff, 2026-12-29: "Let's still call it location profit").
+   */
+  profit: number;
+  /** postSplit ÷ adSpend; null with no spend */
+  roas: number | null;
+  /** profit ÷ postSplit, 0–1 (below 0 when the ads cost more than came in); null with no spend or nothing booked */
+  margin: number | null;
+}
+
+const NOT_SET = "Not set";
+
+/** The middle of some numbers: the mean of the two middle ones for an even count; null for none. */
+export function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+const mean = (values: number[]): number | null => (values.length === 0 ? null : values.reduce((s, v) => s + v, 0) / values.length);
+
+const locationRow = (location: string, deals: LocationDeal[], adSpend: number): LocationRow => {
+  const sizes = deals.flatMap((d) => (d.dealSize === null ? [] : [d.dealSize]));
+  const postSplits = deals.map((d) => d.postSplit);
+  const postSplit = cents(postSplits.reduce((s, v) => s + v, 0));
+  const spend = cents(adSpend);
+  return {
+    location,
+    contracts: deals.length,
+    medianDealSize: median(sizes),
+    averageDealSize: mean(sizes),
+    dealSizes: sizes.length,
+    medianPostSplit: median(postSplits),
+    averagePostSplit: mean(postSplits),
+    preSplit: cents(deals.reduce((s, d) => s + d.preSplit, 0)),
+    postSplit,
+    adSpend: spend,
+    profit: cents(postSplit - spend),
+    roas: spend > 0 ? postSplit / spend : null,
+    margin: spend > 0 && postSplit > 0 ? (postSplit - spend) / postSplit : null,
+  };
+};
+
+/**
+ * Each location over `months` (Jeff, 2026-12-29): what it booked, the
+ * typical deal, what its ads cost and what that left. A location is where
+ * the client came from: a site, with its ad spend, or another source
+ * (Personal Network), which has none. The sites come first, in `order`
+ * and shown even with nothing for the period, then any other ad account,
+ * then the other sources, biggest post-split first; and all of them
+ * together. Booked numbers throughout: a contract counts in the month it
+ * was signed.
+ */
+export function locationPerformance(input: {
+  deals: LocationDeal[];
+  /** Each site's months, for its ad spend (buildSiteMonths) */
+  siteMonths: SiteMonth[];
+  months: string[];
+  order: readonly string[];
+}): { rows: LocationRow[]; total: LocationRow } {
+  const wanted = new Set(input.months);
+  const names = new Map(input.order.map((s) => [siteKey(s), s]));
+  const nameOf = (source: string | null) => (source === null ? NOT_SET : (names.get(siteKey(source)) ?? source));
+
+  const deals = input.deals.filter((d) => wanted.has(d.month));
+  const dealsBy = new Map<string, LocationDeal[]>();
+  for (const d of deals) dealsBy.set(nameOf(d.source), [...(dealsBy.get(nameOf(d.source)) ?? []), d]);
+
+  // Only what has ad spend is an ad account: buildSiteMonths also keeps a row for contracts from other sources.
+  const spendBy = new Map<string, number>();
+  for (const m of input.siteMonths) {
+    if (!wanted.has(m.month) || m.site === OTHER_SOURCES || m.adSpend === 0) continue;
+    spendBy.set(nameOf(m.site), (spendBy.get(nameOf(m.site)) ?? 0) + m.adSpend);
+  }
+
+  const sites = input.order.map((s) => s);
+  const adAccounts = [...spendBy.keys()].filter((l) => !sites.includes(l)).sort();
+  const others = [...dealsBy.keys()].filter((l) => !sites.includes(l) && !adAccounts.includes(l));
+  const row = (location: string) => locationRow(location, dealsBy.get(location) ?? [], spendBy.get(location) ?? 0);
+  const rows = [
+    ...sites.map(row),
+    ...adAccounts.map(row),
+    ...others.map(row).sort((a, b) => b.postSplit - a.postSplit || a.location.localeCompare(b.location)),
+  ];
+  const spent = [...spendBy.values()].reduce((s, v) => s + v, 0);
+  return { rows, total: locationRow("All locations", deals, spent) };
+}
+
+// ============================================================
 // PEOPLE
 // ============================================================
 

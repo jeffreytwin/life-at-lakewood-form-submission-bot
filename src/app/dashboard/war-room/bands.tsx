@@ -22,6 +22,7 @@ import {
   closeRateStanding,
   contractGoalsTotal,
   goalSettingNames,
+  locationPerformance,
   monthExpenses,
   sumPeople,
   type AgentGoal,
@@ -32,6 +33,8 @@ import {
   sumSites,
   type ExpenseMonth,
   type FeedFreshness,
+  type LocationDeal,
+  type LocationRow,
   type MonthContract,
   type PersonMonth,
   type PersonTotals,
@@ -44,7 +47,7 @@ import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
 import { againstLastGoal, money } from "./cards";
 import { YearTabs, goalYears, readGoals, useYearDrafts } from "./goal-years";
-import { BreakdownIcon, MegaphoneIcon, WalletIcon } from "./icons";
+import { BreakdownIcon, MegaphoneIcon, PinIcon, WalletIcon } from "./icons";
 import { MoneyInput, dollarsTyped, formatDollars } from "./money-input";
 
 const NUM: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
@@ -1024,6 +1027,167 @@ export function SitesBand({
             <p className="wr-status-foot">
               Ad spend is Google, Meta and Microsoft ads together, as each platform reports it. Site joins are new members
               only. ROAS is post-split revenue ÷ ad spend. A contract counts for the site its client came from.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// ============================================================
+// LOCATION PERFORMANCE
+// ============================================================
+
+/** "69%" from 0.69, "−12%" from −0.12: a share of post-split. */
+const share = (x: number | null) => (x === null ? "—" : `${x < 0 ? "−" : ""}${Math.round(Math.abs(x) * 100)}%`);
+
+/** A typical figure: the median shown, the average a hover away (Jeff, 2026-12-29). */
+function Typical({ median: mid, average, of, what, show }: { median: number | null; average: number | null; of: string; what: string; show: (n: number) => string }) {
+  if (mid === null || average === null) return <td style={NUM}>—</td>;
+  return (
+    <td style={NUM} title={`Median ${what} ${show(mid)}, average ${show(average)}, over ${of}`}>
+      {show(mid)}
+    </td>
+  );
+}
+
+/**
+ * Location Performance (Jeff, 2026-12-29): for each place a client came
+ * from, what was booked, the typical deal, what its ads cost and what
+ * that left, over the period picked. Some of it is also on the Ad Spend
+ * table below, which Jeff is fine with: this one is about the money, that
+ * one about the leads. The arithmetic is locationPerformance
+ * (lib/war-room/bands.ts).
+ */
+export function LocationPerformanceBand({
+  deals,
+  siteMonths,
+  months,
+  order,
+  periodLabel,
+  loading,
+}: {
+  /** The year's booked contracts, one by one; null while they are being read, or from a hub on a version before them */
+  deals: LocationDeal[] | null;
+  /** Each site's months, for its ad spend */
+  siteMonths: SiteMonth[] | null;
+  /** The period's months */
+  months: string[];
+  order: readonly string[];
+  periodLabel: string;
+  loading: boolean;
+}) {
+  const { rows, total } = useMemo(
+    () => locationPerformance({ deals: deals ?? [], siteMonths: siteMonths ?? [], months, order }),
+    [deals, siteMonths, months, order],
+  );
+  type LocationKey = "location" | "contracts" | "medianDealSize" | "medianPostSplit" | "preSplit" | "postSplit" | "adSpend" | "profit" | "roas" | "margin";
+  const [sort, onSort] = useSort<LocationKey>();
+  const listed = inOrder(rows, sort, (r, key) => r[key]);
+  const fold = useFold();
+  const line = (r: LocationRow, isTotal = false) => {
+    const color = isTotal ? null : siteColor(r.location);
+    const contracts = `${count(r.contracts)} ${r.contracts === 1 ? "contract" : "contracts"}`;
+    return (
+      <tr key={r.location} style={isTotal ? { fontWeight: 600, color: "var(--text-heading)" } : undefined}>
+        <td style={{ whiteSpace: "nowrap" }}>
+          {!isTotal && (
+            <span
+              aria-hidden="true"
+              style={{
+                display: "inline-block",
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: color ?? "var(--text-muted)",
+                marginRight: 8,
+                verticalAlign: "middle",
+              }}
+            />
+          )}
+          <span style={{ color: color ?? undefined, fontWeight: isTotal ? 600 : 500 }}>{r.location}</span>
+        </td>
+        <td style={NUM}>{dash(r.contracts, count(r.contracts))}</td>
+        <Typical
+          median={r.medianDealSize}
+          average={r.averageDealSize}
+          what="deal size"
+          of={r.dealSizes === r.contracts ? contracts : `the ${count(r.dealSizes)} of ${contracts} with an Offering Amount`}
+          show={money}
+        />
+        <Typical median={r.medianPostSplit} average={r.averagePostSplit} what="post-split" of={contracts} show={(n) => each(n)} />
+        <td style={NUM}>{dash(r.preSplit, money(r.preSplit))}</td>
+        <td style={NUM}>{dash(r.postSplit, money(r.postSplit))}</td>
+        <td style={NUM}>{dash(r.adSpend, money(r.adSpend))}</td>
+        {/* Nothing booked and nothing spent: nothing to say. A loss is said in red, with its sign. */}
+        <td style={NUM} className={r.profit < 0 ? "wr-bad" : undefined}>
+          {r.contracts === 0 && r.adSpend === 0 ? "—" : money(r.profit)}
+        </td>
+        <td style={NUM}>{r.roas === null ? "—" : `${r.roas.toFixed(1)}x`}</td>
+        <td style={NUM} className={r.margin !== null && r.margin < 0 ? "wr-bad" : undefined}>
+          {share(r.margin)}
+        </td>
+      </tr>
+    );
+  };
+  return (
+    <section className={`card wr-card${fold.open ? "" : " wr-folded"}`}>
+      <FoldHead fold={fold} icon={<PinIcon />} title="Location Performance">
+        <span className="wr-band-period">{periodLabel}</span>
+      </FoldHead>
+      <div id={fold.bodyId} hidden={!fold.open}>
+        {loading || deals === null ? (
+          <div className="wr-empty">Loading…</div>
+        ) : (
+          <>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <SortTh k="location" sort={sort} onSort={onSort} first="asc" text title="Where the client came from: a site, or another source">
+                      Location
+                    </SortTh>
+                    <SortTh k="contracts" sort={sort} onSort={onSort} title="Contracts booked from the location in the period">
+                      Contracts
+                    </SortTh>
+                    <SortTh k="medianDealSize" sort={sort} onSort={onSort} title="The middle home price (Offering Amount) of its contracts. Point at a figure for the average">
+                      Median Deal Size
+                    </SortTh>
+                    <SortTh k="medianPostSplit" sort={sort} onSort={onSort} title="The middle post-split commission per contract. Point at a figure for the average">
+                      Median Post-Split
+                    </SortTh>
+                    <SortTh k="preSplit" sort={sort} onSort={onSort} title="Booked: gross commission on its contracts, before the agents' splits">
+                      Pre-Split Booked
+                    </SortTh>
+                    <SortTh k="postSplit" sort={sort} onSort={onSort} title="Booked: the business's share on its contracts">
+                      Post-Split Booked
+                    </SortTh>
+                    <SortTh k="adSpend" sort={sort} onSort={onSort} title="Google, Meta and Microsoft ads together">
+                      Ad Spend
+                    </SortTh>
+                    <SortTh k="profit" sort={sort} onSort={onSort} title="Post-split booked less ad spend. Agents' and corporate overhead isn't kept by location, so none is taken off">
+                      Location Profit
+                    </SortTh>
+                    <SortTh k="roas" sort={sort} onSort={onSort} title="Post-split booked ÷ ad spend">
+                      ROAS
+                    </SortTh>
+                    <SortTh k="margin" sort={sort} onSort={onSort} title="Location profit ÷ post-split booked: the share of the business's money left after the ads">
+                      Profit Margin
+                    </SortTh>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.map((r) => line(r))}
+                  {line(total, true)}
+                </tbody>
+              </table>
+            </div>
+            <p className="wr-status-foot">
+              Booked numbers: a contract counts for the location its client came from, in the month it was signed. Deal size and post-split are
+              medians; point at one for the average. Location profit is post-split booked less ad spend, before agents&apos; and corporate overhead;
+              profit margin is that as a share of post-split booked. Ads paid for in one month book contracts in later ones, so a short period reads
+              rougher than This Year. Ad spend is only as recent as each platform&apos;s last update (below).
             </p>
           </>
         )}

@@ -6,6 +6,7 @@ import { getSyncs, listDays } from "@/lib/site-metrics/store";
 import {
   agentStandings,
   buildExpenseMonths,
+  buildLocationDeals,
   buildPeopleMonths,
   buildSiteMonths,
   type AgentGoal,
@@ -49,6 +50,10 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  * period picked (Jeff, 2026-12-15):
  * - `siteMonths`: each site's ad spend (every platform), site joins, hand
  *   raises and booked contracts;
+ * - `locationDeals`: the year's booked contracts one by one, with where
+ *   each client came from, the home's price and what it is worth, for
+ *   Location Performance (a typical deal is a median, which the page has
+ *   to work out for whichever period is picked);
  * - `peopleMonths`: each salesperson's booked contracts, with their
  *   offering amounts and commission to the agent;
  * - `agents`: the Agents page's salespeople, with their picture, their
@@ -126,6 +131,7 @@ export async function GET(request: NextRequest) {
       year,
       sites: SITES,
       siteMonths: buildSiteMonths({ year, sites: SITES, contracts, days, adSpend: adRows }),
+      locationDeals: buildLocationDeals(contracts, year),
       peopleMonths: buildPeopleMonths(contracts, year),
       agents: agentStandings(roster, easternDate(now), !!allTime?.syncedAt),
       agentGoals,
