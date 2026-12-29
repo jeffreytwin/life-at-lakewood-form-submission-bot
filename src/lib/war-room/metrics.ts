@@ -418,6 +418,22 @@ export const expectedCloseDate = (c: { estimatedCloseDate?: string | null; closi
   c.estimatedCloseDate ?? c.closingDate;
 
 /**
+ * The closings income is read from (Jeff, 2026-12-29): Salesforce's
+ * Commission Check Schedule is the basis for all realized income, so for
+ * any year that report has closings in, its closings are the only ones
+ * counted. The report covers one fiscal year at a time, though, and the
+ * booked contracts ("Booked Commission This Year - Owner") also say when
+ * each is expected to close: for a year the schedule has nothing in yet
+ * (next year, until the report moves on to it), the closings on the
+ * calendar come from those, as they did before.
+ */
+export function incomeClosings<T extends { estimatedCloseDate?: string | null; closingDate: string | null }>(scheduled: T[], booked: T[]): T[] {
+  const year = (c: T) => expectedCloseDate(c)?.slice(0, 4) ?? null;
+  const covered = new Set(scheduled.map(year));
+  return [...scheduled, ...booked.filter((c) => year(c) !== null && !covered.has(year(c)))];
+}
+
+/**
  * Whether a closing has closed: Salesforce has it down as Closed - Won, or
  * its expected date (expectedCloseDate) has gone by. Stages aren't always
  * kept up, so a closing past its date is taken as closed whatever its

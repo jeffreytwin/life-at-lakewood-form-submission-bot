@@ -52,16 +52,21 @@ describe("POST /api/internal/war-room/refresh", () => {
     state.reportId = "00OUp000001AbCdMAK";
     const res = await POST();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ requested: 1, failed: [], googleAds: NOT_CONNECTED });
-    expect(state.asked).toEqual([{ reportId: "00OUp000001AbCdMAK", details: true, path: "war-room/booked-revenue" }]);
+    expect(await res.json()).toEqual({ requested: 2, failed: [], googleAds: NOT_CONNECTED });
+    // The booked report, and the Commission Check Schedule the income is read from (Jeff, 2026-12-29).
+    expect(state.asked).toEqual([
+      { reportId: "00OUp000001AbCdMAK", details: true, path: "war-room/booked-revenue" },
+      { reportId: "00OUp000007t2zdMAA", details: true, path: "war-room/closings" },
+    ]);
   });
 
   it("asks for the overall close rates as well, once that report exists", async () => {
     state.reportId = "00OUp000001AbCdMAK";
     state.closeRateId = "00OUp000002EfGhMAK";
     const res = await POST();
-    expect(await res.json()).toEqual({ requested: 2, failed: [], googleAds: NOT_CONNECTED });
+    expect(await res.json()).toEqual({ requested: 3, failed: [], googleAds: NOT_CONNECTED });
     expect(state.asked[1]).toEqual({ reportId: "00OUp000002EfGhMAK", details: false, path: "war-room/close-rates" });
+    expect(state.asked[2].path).toBe("war-room/closings");
   });
 
   it("asks for nothing until the report's id has been learned, and says when it will be", async () => {
@@ -83,7 +88,7 @@ describe("POST /api/internal/war-room/refresh", () => {
     state.adsConnected = true;
     const res = await POST();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ requested: 1, failed: [], googleAds: PULLED });
+    expect(await res.json()).toEqual({ requested: 2, failed: [], googleAds: PULLED });
     expect(state.adsPulls).toBe(1);
   });
 

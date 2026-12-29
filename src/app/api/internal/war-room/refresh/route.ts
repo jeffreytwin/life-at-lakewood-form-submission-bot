@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { requestReports, savedReports } from "@/lib/salesforce-reports/relay";
+import { CLOSING_SCHEDULE_REPORT, requestReports, savedReports } from "@/lib/salesforce-reports/relay";
 import { getSavedReportIds } from "@/lib/war-room/store";
 import { pullGoogleAdsSpend } from "@/lib/google-ads/pull";
 
@@ -11,9 +11,11 @@ export const dynamic = "force-dynamic";
  * POST /api/internal/war-room/refresh
  * The War Room's Refresh button (Jeff, 2026-12-18): asks the relay Zap for
  * the Salesforce report "Booked Commission This Year - Owner" now, rather
- * than waiting for its nightly send, and with it the agents' overall close
- * rates once that report exists. Each arrives a few seconds later at its
- * webhook (webhooks/war-room/booked-revenue, webhooks/war-room/close-rates),
+ * than waiting for its nightly send, and with it the Commission Check
+ * Schedule its income is read from (Jeff, 2026-12-29) and the agents'
+ * overall close rates once that report exists. Each arrives a few
+ * seconds later at its webhook (webhooks/war-room/booked-revenue,
+ * webhooks/war-room/closings, webhooks/war-room/close-rates),
  * so the page reads its numbers again shortly after. Signed-in browsers
  * only (middleware.ts): each press is a Zap run per report.
  *
@@ -40,7 +42,7 @@ export async function POST() {
         { status: 409 },
       );
     }
-    const outcome = await requestReports(savedReports(ids));
+    const outcome = await requestReports([...savedReports(ids), CLOSING_SCHEDULE_REPORT]);
     if (outcome.failed.length > 0) {
       logger.error("War Room refresh: some reports could not be requested", { failed: outcome.failed });
     }

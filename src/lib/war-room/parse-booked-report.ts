@@ -68,7 +68,7 @@ export interface ParsedBookedReport {
 /** The field the report groups by: the month the contract was executed. */
 export const MONTH_GROUPING = "Opportunity.Contract_Executed_Date__c";
 
-interface Wanted {
+export interface Wanted {
   /** API names, matched without regard to case */
   api: string[];
   /** Headings, normalized; exact matches first, then ones containing these */
@@ -77,7 +77,7 @@ interface Wanted {
   not?: RegExp;
 }
 
-const COLUMNS = {
+export const COLUMNS = {
   opportunityId: { api: ["OPPORTUNITY_ID", "Opportunity.Id"], labels: ["opportunity id"] },
   // The cell's value behind the name is the Opportunity's id.
   opportunityName: { api: ["OPPORTUNITY_NAME", "Opportunity.Name"], labels: ["opportunity name"] },
@@ -135,7 +135,7 @@ export function monthOf(value: unknown, label: unknown): string | null {
 }
 
 /** "2026-12-18" from the cell's value, or from a label like "12/18/2026". */
-function dateOf(cell: Cell | undefined): string | null {
+export function dateOf(cell: Cell | undefined): string | null {
   if (!cell) return null;
   if (typeof cell.value === "string" && /^\d{4}-\d{2}-\d{2}/.test(cell.value)) return cell.value.slice(0, 10);
   const m = shown(cell)?.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -183,6 +183,32 @@ function monthsBetween(start: string, end: string): string[] {
   return out;
 }
 
+/**
+ * Finds a column among a report's, given their API names and headings in
+ * the same order: by API name, else by heading, an exact one first and
+ * then one containing it. -1 when the report has no such column.
+ */
+export function columnFinder(names: string[], headings: string[]): (w: Wanted) => number {
+  const normalized = headings.map(norm);
+  const apiNames = names.map((n) => n.toLowerCase());
+  return (w) => {
+    for (const name of w.api) {
+      const i = apiNames.indexOf(name.toLowerCase());
+      if (i !== -1) return i;
+    }
+    const ok = (i: number) => !w.not || !w.not.test(normalized[i]);
+    for (const l of w.labels) {
+      const i = normalized.findIndex((h, j) => h === l && ok(j));
+      if (i !== -1) return i;
+    }
+    for (const l of w.labels) {
+      const i = normalized.findIndex((h, j) => h.includes(l) && ok(j));
+      if (i !== -1) return i;
+    }
+    return -1;
+  };
+}
+
 const failed = (error: string, columns: string[] = [], problems: string[] = []): ParsedBookedReport => ({
   rows: [],
   months: [],
@@ -224,25 +250,7 @@ export function parseBookedReport(input: unknown): ParsedBookedReport {
     return failed("The report has no detail rows: run it with details (includeDetails=true)", labels);
   }
 
-  const normalized = labels.map(norm);
-  const apiNames = detailNames.map((n) => n.toLowerCase());
-  /** The column by API name, else by heading: exact first, then one containing it. */
-  const find = (w: Wanted): number => {
-    for (const name of w.api) {
-      const i = apiNames.indexOf(name.toLowerCase());
-      if (i !== -1) return i;
-    }
-    const ok = (i: number) => !w.not || !w.not.test(normalized[i]);
-    for (const l of w.labels) {
-      const i = normalized.findIndex((h, j) => h === l && ok(j));
-      if (i !== -1) return i;
-    }
-    for (const l of w.labels) {
-      const i = normalized.findIndex((h, j) => h.includes(l) && ok(j));
-      if (i !== -1) return i;
-    }
-    return -1;
-  };
+  const find = columnFinder(detailNames, labels);
   const col = Object.fromEntries(Object.entries(COLUMNS).map(([k, w]) => [k, find(w)])) as Record<
     keyof typeof COLUMNS,
     number

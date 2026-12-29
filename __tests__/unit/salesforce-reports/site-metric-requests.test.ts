@@ -22,6 +22,7 @@ vi.mock("@/lib/salesforce-reports/relay", () => {
     SITE_METRIC_REPORTS: [report("Site Joins - Life At Lakewood"), report("Hand Raises - Life At Lakewood")],
     SITE_METRIC_DAY_REPORTS: [report("Site Joins by Day - Life At Lakewood")],
     allTimeCloseRateReport: (id: string) => ({ ...report("Close Rate (All Time)"), reportId: id, path: "war-room/close-rates" }),
+    CLOSING_SCHEDULE_REPORT: { ...report("Commission Check Schedule - Owner V2"), details: true, path: "war-room/closings" },
     requestReports: vi.fn(async (reports: { label: string }[]) => {
       asked.labels.push(reports.map((r) => r.label));
       return { requested: reports.length, failed: [] };
@@ -50,12 +51,12 @@ describe("asking for the site metric reports", () => {
     expect(asked.labels).toEqual([BOTH]);
   });
 
-  it("the daily cron asks for the monthly and the daily reports", async () => {
+  it("the daily cron asks for the monthly and the daily reports, and the Commission Check Schedule the War Room's income is read from", async () => {
     const res = await cron(
       new NextRequest("http://localhost/api/cron/salesforce-reports", { headers: { authorization: "Bearer cron-secret" } }),
     );
     expect(res.status).toBe(200);
-    expect(asked.labels).toEqual([BOTH]);
+    expect(asked.labels).toEqual([[...BOTH, "Commission Check Schedule - Owner V2"]]);
   });
 
   it("the daily cron reads Google Ads spend as well, and says how it went", async () => {
@@ -63,7 +64,7 @@ describe("asking for the site metric reports", () => {
       new NextRequest("http://localhost/api/cron/salesforce-reports", { headers: { authorization: "Bearer cron-secret" } }),
     );
     expect(await res.json()).toEqual({
-      requested: 3,
+      requested: 4,
       failed: [],
       googleAds: { connected: false, synced: [], unmatched: [], failed: [], error: null },
     });
@@ -75,7 +76,7 @@ describe("asking for the site metric reports", () => {
     await cron(
       new NextRequest("http://localhost/api/cron/salesforce-reports", { headers: { authorization: "Bearer cron-secret" } }),
     );
-    expect(asked.labels).toEqual([[...BOTH, "Close Rate (All Time)"]]);
+    expect(asked.labels).toEqual([[...BOTH, "Close Rate (All Time)", "Commission Check Schedule - Owner V2"]]);
   });
 
   it("the half-hourly cron asks for the daily reports only", async () => {

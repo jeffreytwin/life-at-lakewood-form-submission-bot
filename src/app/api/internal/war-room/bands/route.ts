@@ -17,6 +17,7 @@ import {
   AD_SOURCE_LABELS,
   ALL_TIME_CLOSE_RATE_FEED,
   BOOKED_FEED,
+  CLOSINGS_FEED,
   EXPENSES_FEED,
   GOOGLE_ADS_FEED,
   adSourceSyncs,
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
       }
     };
     const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
-    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, agentGoals, allTime, adsConnected, adsPull] = await Promise.all([
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, agentGoals, allTime, adsConnected, adsPull, schedule] = await Promise.all([
       quiet("contracts", listContracts(year), []),
       quiet("expenses", listExpenses(year), []),
       quiet("last year's expenses", listExpenses(year - 1), []),
@@ -94,6 +95,7 @@ export async function GET(request: NextRequest) {
       quiet("the overall close rates' sync", getSync(ALL_TIME_CLOSE_RATE_FEED), null),
       quiet("the Google Ads sign-in", getGoogleAdsRefreshToken().then(Boolean), false),
       quiet("the Google Ads pull's sync", getSync(GOOGLE_ADS_FEED), null),
+      quiet("the closing schedule's sync", getSync(CLOSINGS_FEED), null),
     ]);
 
     // The same estimates the page's main numbers use, so the bands add up to them.
@@ -103,6 +105,8 @@ export async function GET(request: NextRequest) {
 
     const feeds: FeedFreshness[] = [
       { label: "Salesforce contracts", asOf: booked?.syncedAt ?? null, error: booked?.error ?? null },
+      // What income is read from (Jeff, 2026-12-29). Until its first send, income goes by the contracts above.
+      { label: "Salesforce closings", asOf: schedule?.syncedAt ?? null, error: schedule?.error ?? null },
       { label: "QuickBooks", asOf: quickbooks?.syncedAt ?? null, error: quickbooks?.error ?? null },
       {
         label: "Site joins and hand raises",
