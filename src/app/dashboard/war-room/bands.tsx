@@ -39,7 +39,7 @@ import {
   type SiteTotals,
 } from "@/lib/war-room/bands";
 import type { ExpenseItem } from "@/lib/war-room/expense-items";
-import { EXPENSE_LABELS, expectedCloseDate, monthLabel } from "@/lib/war-room/metrics";
+import { EXPENSE_LABELS, expectedCloseDate, hasClosed, isClosedWon, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
 import { againstLastGoal, money } from "./cards";
@@ -137,7 +137,7 @@ const siteColor = (name: string) => siteColors(`${name.toLowerCase().replace(/[^
 // separation, contrast on #1a1d27). Each series keeps its color wherever it shows.
 const SERIES = [
   { key: "booked", label: "Booked (post-split)", color: "#338ced" },
-  { key: "received", label: "Income received", color: "#00b894" },
+  { key: "received", label: "Income closed", color: "#00b894" },
   { key: "spent", label: "Spent", color: "#e76624" },
 ] as const;
 
@@ -200,11 +200,15 @@ export function MoneyChart({
     return {
       month: m.month,
       booked: m.postSplit,
+      // Post-split on the month's closings that have closed, as Salesforce has them: never QuickBooks' income (Jeff, 2026-12-29).
       received: m.realizedIncome ?? 0,
+      // The part of it from closings past their date that Salesforce doesn't have as Closed - Won: counted as closed all the same.
+      unmarked: Math.max(0, m.unmarkedIncome ?? 0),
+      unmarkedClosings: m.unmarkedClosings ?? 0,
       spent,
       // The part of spent that is still expected: what QuickBooks is behind on, and the rest of the month in progress.
       estimated: Math.min(spent, Math.max(0, m.projectedExpenses ?? 0)),
-      // On top of what has been received: the closings still to come (Jeff, 2026-12-21).
+      // On top of what has closed: the closings still to come (Jeff, 2026-12-21).
       expected: Math.max(0, m.expectedIncome ?? 0),
       expectedClosings: m.expectedClosings ?? 0,
       upcoming: m.upcoming === true,
@@ -216,10 +220,11 @@ export function MoneyChart({
   const top = axisTop(Math.max(...data.flatMap((d) => [d.booked, d.received + d.expected, d.spent])));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * top);
   const anyEstimate = data.some((d) => d.estimated > 0);
+  const anyUnmarked = !ahead && data.some((d) => d.unmarked > 0);
   const height = 170;
 
   return (
-    <div className="wr-chart" aria-label={ahead ? "Income expected from the closings to come, month by month" : "Booked, received and spent, month by month"}>
+    <div className="wr-chart" aria-label={ahead ? "Income expected from the closings to come, month by month" : "Booked, income from closings and spent, month by month"}>
       <div className="wr-chart-top">
         <div className="wr-chart-legend">
           {!ahead &&
@@ -330,9 +335,11 @@ export function MoneyChart({
                         <Result label="Booked" amount={d.booked - d.spent} est={d.estimated > 0} />
                         {hasReceived && <Result label="Realized" amount={d.received + d.expected - d.spent} est={d.estimated > 0 || d.expected > 0} />}
                       </div>
-                      {(d.expected > 0 || d.estimated > 0) && (
+                      {(d.expected > 0 || d.unmarked > 0 || d.estimated > 0) && (
                         <p className="wr-chart-tip-note">
                           {d.expected > 0 && `Income includes ${money(d.expected)} still expected. `}
+                          {d.unmarked > 0 &&
+                            `Income counts ${money(d.unmarked)} from ${count(d.unmarkedClosings)} ${d.unmarkedClosings === 1 ? "closing" : "closings"} past ${d.unmarkedClosings === 1 ? "its" : "their"} date, not marked Closed - Won. `}
                           {d.estimated > 0 && `Expenses include ${money(d.estimated)} estimated.`}
                         </p>
                       )}
@@ -353,7 +360,7 @@ export function MoneyChart({
                 <th>Month</th>
                 {!ahead && <th style={NUM}>Booked (post-split)</th>}
                 {!ahead && hasReceived && (
-                  <th style={NUM} title="What QuickBooks has received, and what the closings to come are still expected to bring in">
+                  <th style={NUM} title="Post-split on the month's closings, by Estimated Close Date in Salesforce: those that have closed, and those still to come">
                     Income
                   </th>
                 )}
@@ -361,6 +368,11 @@ export function MoneyChart({
                 {anyExpected && (
                   <th style={NUM} title="Post-split on the closings still to come: not received yet">
                     {ahead ? "Income expected" : "Of which expected"}
+                  </th>
+                )}
+                {anyUnmarked && (
+                  <th style={NUM} title="Post-split on closings whose date has gone by without being marked Closed - Won in Salesforce: counted as closed">
+                    Of which not marked closed
                   </th>
                 )}
                 {!ahead && (
@@ -402,6 +414,7 @@ export function MoneyChart({
                   {!ahead && hasReceived && <td style={NUM}>{money(d.received + d.expected)}</td>}
                   {ahead && <td style={NUM}>{dash(d.expectedClosings, count(d.expectedClosings))}</td>}
                   {anyExpected && <td style={NUM}>{dash(d.expected, money(d.expected))}</td>}
+                  {anyUnmarked && <td style={NUM}>{dash(d.unmarked, money(d.unmarked))}</td>}
                   {!ahead && <td style={NUM}>{money(d.spent)}</td>}
                   {anyEstimate && <td style={NUM}>{dash(d.estimated, money(d.estimated))}</td>}
                   {!ahead && <ResultCell amount={d.booked - d.spent} />}
@@ -489,10 +502,11 @@ function ClosingsTable({ closings }: { closings: MonthContract[] }) {
  * The closings behind the income a period still expects (Jeff,
  * 2026-12-21): every contract expected to close in `months` (by its
  * Estimated Close Date) that Salesforce doesn't have down as Closed - Won. The ones dated today or
- * later are what is expected. The ones whose date has gone by are listed
- * apart and not counted: they have closed and been paid without the stage
- * being moved, or they slipped (metrics.ts, closingsOutlook). Read when
- * the window opens.
+ * later are what is expected. The ones whose date has gone by without
+ * being marked Closed - Won are listed apart: they count as closed, and
+ * as income (Jeff, 2026-12-29; metrics.ts, hasClosed). The ones Salesforce
+ * has as Closed - Won are folded away under them. Read when the window
+ * opens.
  */
 export function ExpectedClosings({ months, label, onClose }: { months: string[]; label: string; onClose: () => void }) {
   const wanted = months.join(",");
@@ -522,15 +536,18 @@ export function ExpectedClosings({ months, label, onClose }: { months: string[];
 
   const shown = wanted === "" ? { today: "", contracts: [] } : read?.wanted === wanted ? read : null;
   const dated = (shown?.contracts ?? []).filter((c) => expectedCloseDate(c) !== null);
-  const toCome = dated.filter((c) => expectedCloseDate(c)! >= (shown?.today ?? ""));
-  const lapsed = dated.filter((c) => expectedCloseDate(c)! < (shown?.today ?? ""));
+  const today = shown?.today ?? "";
+  const toCome = dated.filter((c) => !hasClosed(c, today));
+  // Closed without Salesforce saying so, and closed as Salesforce has it.
+  const unmarked = dated.filter((c) => hasClosed(c, today) && !isClosedWon(c.stage));
+  const marked = dated.filter((c) => isClosedWon(c.stage));
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal wr-month" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Closings to come, ${label}`}>
+      <div className="modal wr-month" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Closings, ${label}`}>
         <div className="wr-entries-head">
           <h3>
-            Closings To Come
+            Closings
             <span>{label}</span>
           </h3>
           <button type="button" className="btn btn-sm" onClick={onClose}>
@@ -543,6 +560,12 @@ export function ExpectedClosings({ months, label, onClose }: { months: string[];
           <div className="wr-empty">Loading…</div>
         ) : (
           <>
+            <h4 className="wr-month-part">
+              Still to come
+              <span>
+                {count(toCome.length)} {toCome.length === 1 ? "closing" : "closings"}, the income still expected
+              </span>
+            </h4>
             {toCome.length === 0 ? (
               <div className="wr-empty">No closings on the calendar from today on.</div>
             ) : (
@@ -553,21 +576,30 @@ export function ExpectedClosings({ months, label, onClose }: { months: string[];
               doesn&apos;t have as Closed - Won, as its Commission Check Schedule report counts them. It moves when an estimated date does, and a
               contract that falls through comes off it.
             </p>
-            {lapsed.length > 0 && (
+            {unmarked.length > 0 && (
               <>
                 <h4 className="wr-month-part">
                   Date gone by, not marked closed
                   <span>
-                    {count(lapsed.length)} {lapsed.length === 1 ? "closing" : "closings"}, not counted as still to come
+                    {count(unmarked.length)} {unmarked.length === 1 ? "closing" : "closings"}, counted as closed
                   </span>
                 </h4>
-                <ClosingsTable closings={lapsed} />
+                <ClosingsTable closings={unmarked} />
                 <p className="wr-status-foot">
-                  Each of these has an Estimated Close Date before today and a stage other than Closed - Won. Either it closed and the stage was never moved
-                  in Salesforce, in which case its money is already in Income Received, or it slipped and the date is out of date. They can&apos;t
-                  be told apart from here, so none is counted as income still to come.
+                  Each of these has an Estimated Close Date before today and a stage other than Closed - Won. A closing past its date is taken
+                  as closed, since stages aren&apos;t always kept up in Salesforce, so its post-split counts as income. One that slipped needs its
+                  date moved in Salesforce to come off.
                 </p>
               </>
+            )}
+            {marked.length > 0 && (
+              <details className="wr-chart-table">
+                <summary>
+                  Marked Closed - Won: {count(marked.length)} {marked.length === 1 ? "closing" : "closings"},{" "}
+                  {money(marked.reduce((s, c) => s + c.postSplit, 0))}
+                </summary>
+                <ClosingsTable closings={marked} />
+              </details>
             )}
           </>
         )}
@@ -587,10 +619,10 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
   const [contracts, setContracts] = useState<MonthContract[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [line, setLine] = useState<OpenLine | null>(null);
-  // The month's closings still to come, and the ones whose date has gone by (Jeff, 2026-12-21).
+  // The month's closings: closed, still to come, and the ones counted as closed without being marked so (Jeff, 2026-12-21, 2026-12-29).
   const [closingsOpen, setClosingsOpen] = useState(false);
   const expectedClosings = m.expectedClosings ?? 0;
-  const lapsedClosings = m.lapsedClosings ?? 0;
+  const unmarkedClosings = m.unmarkedClosings ?? 0;
   type ContractKey = "client" | "agent" | "site" | "stage" | "dealSize" | "preSplit" | "postSplit";
   const [sort, onSort] = useSort<ContractKey>();
   const label = monthLabel(m.month);
@@ -645,7 +677,7 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
           {/* Income and expenses each as one figure, what is expected or estimated counted in; the line under the tiles says how much that is. */}
           {(m.realizedIncome !== undefined || expectedClosings > 0) && (
             <div>
-              <span>{expectedClosings > 0 ? "Income · est." : "Income received"}</span>
+              <span>{expectedClosings > 0 ? "Income · est." : "Income closed"}</span>
               <b>{money((m.realizedIncome ?? 0) + (m.expectedIncome ?? 0))}</b>
             </div>
           )}
@@ -677,14 +709,14 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
           )}
         </div>
 
-        {(expectedClosings > 0 || lapsedClosings > 0 || stillExpected > 0) && (
+        {(m.realizedIncome !== undefined || stillExpected > 0) && (
           <p className="wr-status-foot">
             {expectedClosings > 0 &&
               `Income includes ${money(m.expectedIncome ?? 0)} still expected from ${count(expectedClosings)} ${expectedClosings === 1 ? "closing" : "closings"} to come in the month: not received yet. `}
             {stillExpected > 0 && `Expenses include ${money(stillExpected)} estimated. `}
-            {lapsedClosings > 0 &&
-              `${count(lapsedClosings)} ${lapsedClosings === 1 ? "closing has" : "closings have"} a date that has gone by without being marked Closed - Won in Salesforce (${money(m.lapsedIncome ?? 0)}): not counted as still to come. `}
-            {(expectedClosings > 0 || lapsedClosings > 0) && (
+            {unmarkedClosings > 0 &&
+              `Income counts ${count(unmarkedClosings)} ${unmarkedClosings === 1 ? "closing" : "closings"} past ${unmarkedClosings === 1 ? "its" : "their"} date and not marked Closed - Won in Salesforce (${money(m.unmarkedIncome ?? 0)}): taken as closed. `}
+            {m.realizedIncome !== undefined && (
               <button type="button" className="wr-link" onClick={() => setClosingsOpen(true)}>
                 See the closings
               </button>
@@ -765,7 +797,7 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
         <p className="wr-status-foot">
           A contract counts in the month it was signed, closed or not.
           {m.realizedIncome !== undefined &&
-            ` Income received (${money(m.realizedIncome)}) is what QuickBooks records coming in during ${label}, from whichever contracts closed: it isn't split by contract.`}
+            ` Income (${money(m.realizedIncome)} closed) is the post-split on the closings dated in ${label}, by Estimated Close Date in Salesforce, whenever they were signed.`}
         </p>
 
         <h4 className="wr-month-part">
@@ -2149,18 +2181,33 @@ export function ExpensesBand({
 // HOW FRESH EACH SOURCE IS
 // ============================================================
 
+/** Where the Connect Google Ads button sends the browser (lib/google-ads/connect.ts). */
+const GOOGLE_ADS_CONNECT = "/api/internal/war-room/google-ads/connect";
+
 export function FreshnessLine({
   feeds,
   contractsPull,
   onPullContracts,
+  googleAds,
+  googleAdsNote,
 }: {
   feeds: FeedFreshness[] | null;
   /** Where a press of Refresh stands; `note` says why one didn't go through */
   contractsPull?: { state: "idle" | "asking" | "failed"; note?: string | null };
   /** Asks Salesforce for the booked contracts now; without it there is no button */
   onPullContracts?: () => void;
+  /**
+   * Whether the hub is signed in to Google Ads, whose spend it reads itself
+   * (Jeff, 2026-12-28), and why its latest pull failed. Not signed in, or
+   * failing: a button to sign in. Signed in: Refresh reads the spend too.
+   * Null or left out: nothing about Google Ads is offered.
+   */
+  googleAds?: { connected: boolean; error: string | null } | null;
+  /** How a sign-in just finished went, said once */
+  googleAdsNote?: { ok: boolean; text: string } | null;
 }) {
   if (!feeds || feeds.length === 0) return null;
+  const adsToo = !!googleAds?.connected;
   return (
     <div className="wr-freshness">
       <p>
@@ -2172,20 +2219,51 @@ export function FreshnessLine({
           </span>
         ))}
       </p>
-      {onPullContracts && (
+      {(onPullContracts || googleAds) && (
         <p className="wr-freshness-pull">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onPullContracts}
-            disabled={contractsPull?.state === "asking"}
-            title="Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
-          >
-            {contractsPull?.state === "asking" ? "Refreshing..." : "Refresh Salesforce contracts"}
-          </button>
+          {onPullContracts && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onPullContracts}
+              disabled={contractsPull?.state === "asking"}
+              title={
+                adsToo
+                  ? "Ask Salesforce for the booked contracts and Google Ads for each site's spend now, rather than waiting for the daily update"
+                  : "Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
+              }
+            >
+              {contractsPull?.state === "asking"
+                ? "Refreshing..."
+                : adsToo
+                  ? "Refresh Salesforce contracts and Google Ads spend"
+                  : "Refresh Salesforce contracts"}
+            </button>
+          )}
+          {googleAds && (!googleAds.connected || googleAds.error) && (
+            <>
+              {" "}
+              <a
+                className="btn btn-secondary btn-sm"
+                href={GOOGLE_ADS_CONNECT}
+                title={
+                  googleAds.connected
+                    ? `The latest read of Google Ads failed: ${googleAds.error}`
+                    : "Sign the hub in to Google Ads, so it reads each site's spend in the daily update and on Refresh"
+                }
+              >
+                {googleAds.connected ? "Reconnect Google Ads" : "Connect Google Ads"}
+              </a>
+            </>
+          )}
           {contractsPull?.state === "failed" && (
             <span className="wr-freshness-bad"> {contractsPull.note ?? "Refresh failed, try again"}</span>
           )}
+        </p>
+      )}
+      {googleAdsNote && (
+        <p className={googleAdsNote.ok ? undefined : "wr-freshness-bad"} role="status">
+          {googleAdsNote.text}
         </p>
       )}
     </div>

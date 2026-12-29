@@ -48,7 +48,8 @@ async function noteFailure(message: string): Promise<void> {
  * Each expense account is sorted into a War Room category
  * (parse-quickbooks-pnl.ts) and the months with spending are replaced
  * (store.ts, replaceQuickbooksExpenses). The report's total income by
- * month is kept too (replaceIncome), for realized profit. Months still to come are left
+ * month is kept too (replaceIncome), though the War Room no longer shows
+ * it: its revenue is Salesforce's alone (Jeff, 2026-12-29). Months still to come are left
  * out: profit counts through the last month with expenses, and a bill
  * dated ahead shouldn't stretch that.
  *
@@ -130,13 +131,13 @@ export async function POST(request: NextRequest) {
     }
 
     const { removed } = await replaceQuickbooksExpenses(months, rows);
-    // The same report's income, for realized profit. Its failure doesn't undo the expenses.
+    // The same report's income, kept and not shown (Jeff, 2026-12-29). Its failure doesn't undo the expenses.
     const income = parsed.income.filter((i) => i.month <= thisMonth);
     try {
       await replaceIncome(months, income);
     } catch (error) {
       logger.error("War Room: saving QuickBooks income failed", { error: describeError(error) });
-      problems.push(`The income couldn't be saved (${describeError(error)}); realized profit keeps its last figures`);
+      problems.push(`The income couldn't be saved (${describeError(error)})`);
     }
     try {
       await replaceSetAside(months, setAside);

@@ -2,7 +2,15 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
 // The relay with a stand-in daily list, so it shows both lists are asked for.
-const asked = vi.hoisted(() => ({ labels: [] as string[][], closeRateId: null as string | null }));
+const asked = vi.hoisted(() => ({ labels: [] as string[][], closeRateId: null as string | null, adsPulls: 0 }));
+
+// The hub's own read of Google Ads spend, which the daily cron does beside the Salesforce asks.
+vi.mock("@/lib/google-ads/pull", () => ({
+  pullGoogleAdsSpend: vi.fn(async () => {
+    asked.adsPulls++;
+    return { connected: false, synced: [], unmatched: [], failed: [], error: null };
+  }),
+}));
 
 vi.mock("@/lib/war-room/store", () => ({
   getSavedReportIds: vi.fn(async () => ({ booked: null, allTimeCloseRate: asked.closeRateId })),
@@ -30,6 +38,7 @@ const BOTH = ["Site Joins - Life At Lakewood", "Hand Raises - Life At Lakewood",
 beforeEach(() => {
   asked.labels = [];
   asked.closeRateId = null;
+  asked.adsPulls = 0;
   process.env.CRON_SECRET = "cron-secret";
 });
 
@@ -47,6 +56,18 @@ describe("asking for the site metric reports", () => {
     );
     expect(res.status).toBe(200);
     expect(asked.labels).toEqual([BOTH]);
+  });
+
+  it("the daily cron reads Google Ads spend as well, and says how it went", async () => {
+    const res = await cron(
+      new NextRequest("http://localhost/api/cron/salesforce-reports", { headers: { authorization: "Bearer cron-secret" } }),
+    );
+    expect(await res.json()).toEqual({
+      requested: 3,
+      failed: [],
+      googleAds: { connected: false, synced: [], unmatched: [], failed: [], error: null },
+    });
+    expect(asked.adsPulls).toBe(1);
   });
 
   it("the daily cron also asks for the overall close rates, once that report exists", async () => {
@@ -70,11 +91,13 @@ describe("asking for the site metric reports", () => {
     const res = await halfHourly(new NextRequest("http://localhost/api/cron/site-metrics"));
     expect(res.status).toBe(401);
     expect(asked.labels).toEqual([]);
+    expect(asked.adsPulls).toBe(0);
   });
 
   it("the cron asks for nothing without its secret", async () => {
     const res = await cron(new NextRequest("http://localhost/api/cron/salesforce-reports"));
     expect(res.status).toBe(401);
     expect(asked.labels).toEqual([]);
+    expect(asked.adsPulls).toBe(0);
   });
 });

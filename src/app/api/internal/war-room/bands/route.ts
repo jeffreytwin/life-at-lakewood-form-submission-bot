@@ -18,8 +18,10 @@ import {
   ALL_TIME_CLOSE_RATE_FEED,
   BOOKED_FEED,
   EXPENSES_FEED,
+  GOOGLE_ADS_FEED,
   adSourceSyncs,
   adSpendForRows,
+  getGoogleAdsRefreshToken,
   getSync,
   listAdSpendRows,
   listAgentGoals,
@@ -57,7 +59,9 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  *   in while QuickBooks is behind marked;
  * - `setAsideMonths`: giving, taxes and distributions, which are not
  *   expenses;
- * - `feeds`: when each source last came through.
+ * - `feeds`: when each source last came through;
+ * - `googleAds`: whether the hub is signed in to Google Ads, which it reads
+ *   itself (lib/google-ads/pull.ts), and why its latest pull failed if it did.
  * Heavier than the page's main read (a year of daily site numbers), so the
  * page asks for it less often. A source that can't be read leaves its part
  * empty rather than failing the rest.
@@ -75,7 +79,7 @@ export async function GET(request: NextRequest) {
       }
     };
     const dayFeeds = METRICS.flatMap((metric) => SITES.map((site) => dayFeedKey(metric, site)));
-    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, agentGoals, allTime] = await Promise.all([
+    const [contracts, stored, history, adRows, days, booked, quickbooks, daySyncs, setAside, roster, agentGoals, allTime, adsConnected, adsPull] = await Promise.all([
       quiet("contracts", listContracts(year), []),
       quiet("expenses", listExpenses(year), []),
       quiet("last year's expenses", listExpenses(year - 1), []),
@@ -88,6 +92,8 @@ export async function GET(request: NextRequest) {
       quiet("the agents", listAgentRoster(), [] as RosterAgent[]),
       quiet("the agents' goals", listAgentGoals(year), [] as AgentGoal[]),
       quiet("the overall close rates' sync", getSync(ALL_TIME_CLOSE_RATE_FEED), null),
+      quiet("the Google Ads sign-in", getGoogleAdsRefreshToken().then(Boolean), false),
+      quiet("the Google Ads pull's sync", getSync(GOOGLE_ADS_FEED), null),
     ]);
 
     // The same estimates the page's main numbers use, so the bands add up to them.
@@ -102,7 +108,11 @@ export async function GET(request: NextRequest) {
         label: "Site joins and hand raises",
         asOf: earliest(dayFeeds.map((f) => daySyncs.get(f)?.syncedAt)),
       },
-      ...adSourceSyncs(adRows).map((s) => ({ label: AD_SOURCE_LABELS[s.source], asOf: s.syncedAt })),
+      ...adSourceSyncs(adRows).map((s) => ({
+        label: AD_SOURCE_LABELS[s.source],
+        asOf: s.syncedAt,
+        ...(s.source === "google_ads" && adsConnected ? { error: adsPull?.error ?? null } : {}),
+      })),
     ];
 
     return NextResponse.json({
@@ -115,6 +125,7 @@ export async function GET(request: NextRequest) {
       expenseMonths: buildExpenseMonths(expenses, projections),
       setAsideMonths: setAside,
       feeds,
+      googleAds: { connected: adsConnected, error: adsConnected ? (adsPull?.error ?? null) : null },
     });
   } catch (error) {
     logger.error("War Room bands: loading failed", { year, error: describeError(error) });

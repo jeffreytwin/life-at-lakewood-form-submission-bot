@@ -773,7 +773,8 @@ export function StatusCard({
   const realizedExpected = totals?.realizedExpected ?? 0;
   // What the closings still to come are expected to bring in (Jeff, 2026-12-21): beside what has been received, never added into it.
   const expected = outlook && outlook.expectedClosings > 0 ? outlook : null;
-  const lapsed = outlook && outlook.lapsedClosings > 0 ? outlook : null;
+  // Counted as closed because their date has gone by, though Salesforce doesn't have them as Closed - Won (Jeff, 2026-12-29).
+  const unmarked = outlook && outlook.unmarkedClosings > 0 ? outlook : null;
   const closingsWord = (n: number) => `${n.toLocaleString()} ${n === 1 ? "closing" : "closings"}`;
   const by = outlook?.through ? shortDate(outlook.through) : "";
   const expectedSub = expected ? (
@@ -812,14 +813,15 @@ export function StatusCard({
           { label: "Post-Split", value: money(totals.postSplit), tone: "green", title: "Booked: your share on contracts signed in the period, closed or not" },
           ...(totals.realizedIncome !== null
             ? [
-                // One figure for income, as for expenses (Jeff, 2026-12-21): what QuickBooks has, and what this month's
-                // closings to come are still expected to bring in. The line under it says how much of it that is.
+                // One figure for income, as for expenses (Jeff, 2026-12-21): what the closings that have closed brought
+                // in, as Salesforce has them, and what this month's closings to come are still expected to. The line
+                // under it says how much of it that is. Never QuickBooks' income (Jeff, 2026-12-29).
                 realizedExpected > 0
                   ? {
                       label: "Income · est.",
                       value: money(totals.realizedIncome + realizedExpected),
                       tone: "green",
-                      title: `The ${money(totals.realizedIncome)} of income QuickBooks records for the period, and the ${money(realizedExpected)} still expected this month from closings to come`,
+                      title: `The ${money(totals.realizedIncome)} post-split on the period's closings that have closed, from Salesforce, and the ${money(realizedExpected)} still expected this month from closings to come`,
                       sub: (
                         <button type="button" className="wr-tile-more" onClick={onOpenClosings} title="See the closings behind this">
                           includes {money(realizedExpected)} still expected
@@ -827,10 +829,12 @@ export function StatusCard({
                       ),
                     }
                   : {
-                      label: "Income Received",
+                      label: "Income Closed",
                       value: money(totals.realizedIncome),
                       tone: "green",
-                      title: "The income QuickBooks records for the period" + (expected ? ". What is expected later is not in this figure" : ""),
+                      title:
+                        "Post-split on the period's closings that have closed, from Salesforce: marked Closed - Won, or with an Estimated Close Date gone by" +
+                        (expected ? ". What is expected later is not in this figure" : ""),
                       sub: expectedSub,
                     },
               ]
@@ -852,7 +856,7 @@ export function StatusCard({
             tone: "violet",
             title: "Ad spend and every other expense for the period" + (projected ? ". Part of it is still expected" : ""),
           },
-          // Profit two ways (Jeff, 2026-12-15): on what is booked, and on the money that has come in.
+          // Profit two ways (Jeff, 2026-12-15): on what is booked, and on what has closed.
           ...(totals.profit !== null
             ? [
                 {
@@ -872,7 +876,7 @@ export function StatusCard({
                   value: money(totals.realizedProfit),
                   tone: "green",
                   title:
-                    `Income QuickBooks records for the period (${money(totals.realizedIncome)})` +
+                    `Post-split on the period's closings that have closed (${money(totals.realizedIncome)})` +
                     (realizedExpected > 0 ? `, and the ${money(realizedExpected)} still expected this month` : "") +
                     ", less the same expenses" +
                     (projected ? ". The expenses still expected are counted" : ""),
@@ -933,21 +937,21 @@ export function StatusCard({
               {totals.realizedProfit !== null &&
                 totals.realizedIncome !== null &&
                 (realizedExpected > 0
-                  ? ` Realized profit ${money(totals.realizedProfit)}: income of ${money(totals.realizedIncome + realizedExpected)}, less the same expenses. Income is the ${money(totals.realizedIncome)} in QuickBooks and ${money(realizedExpected)} still expected this month.`
-                  : ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} of income in QuickBooks, less the same expenses.`)}
+                  ? ` Realized profit ${money(totals.realizedProfit)}: income of ${money(totals.realizedIncome + realizedExpected)}, less the same expenses. Income is the ${money(totals.realizedIncome)} post-split on closings that have closed, from Salesforce, and ${money(realizedExpected)} still expected this month.`
+                  : ` Realized profit ${money(totals.realizedProfit)}: the ${money(totals.realizedIncome)} post-split on closings that have closed, from Salesforce, less the same expenses.`)}
               {expected &&
                 (realizedExpected <= 0
                   ? ` Still expected by ${by}: ${money(expected.expectedIncome)} post-split from ${closingsWord(expected.expectedClosings)} to come. It is not in income.`
                   : realizedExpected < expected.expectedIncome - 1
                     ? ` By ${by}, ${money(expected.expectedIncome)} post-split is expected from ${closingsWord(expected.expectedClosings)} to come; income counts only this month's part.`
                     : ` What is expected is post-split from ${closingsWord(expected.expectedClosings)} to come by ${by}.`)}
-              {lapsed &&
-                ` ${closingsWord(lapsed.lapsedClosings)} in the period with a date already gone by (${money(lapsed.lapsedIncome)}) ${lapsed.lapsedClosings === 1 ? "isn't" : "aren't"} marked Closed - Won in Salesforce: closed and already paid, or slipped, so not counted as still to come.`}
+              {unmarked &&
+                ` Income counts ${closingsWord(unmarked.unmarkedClosings)} (${money(unmarked.unmarkedIncome)}) with a date already gone by that ${unmarked.unmarkedClosings === 1 ? "isn't" : "aren't"} marked Closed - Won in Salesforce: taken as closed.`}
               {projected && ` Expenses include ${money(projected.projectedExpenses)} estimated for ${projectedMonths}: ${projectedWhy}.`}
               {!sample && totals.profitThrough && ` Expenses entered through ${monthLabel(totals.profitThrough)}: profit and ROAS count to then.`}
               {sample
                 ? " Real numbers arrive with the Salesforce Zap."
-                : syncedAt && ` Booked numbers from Salesforce as of ${asOf(syncedAt)}.`}
+                : syncedAt && ` Booked numbers and income from Salesforce as of ${asOf(syncedAt)}.`}
               {!sample && expensesSyncedAt && ` Expenses from QuickBooks as of ${asOf(expensesSyncedAt)}.`}{" "}
               <button className="wr-link" onClick={() => setEditingExpenses(true)}>
                 {expensesSyncedAt ? "View expenses" : "Enter expenses"}

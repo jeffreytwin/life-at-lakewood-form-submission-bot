@@ -320,24 +320,26 @@ describe("realized profit beside booked profit", () => {
   ];
   const FEB = new Date("2026-02-20T15:00:00Z");
 
-  it("counts the money QuickBooks has in, less the same expenses", () => {
-    const { months, expensesThrough } = buildMonthMetrics({
-      year: 2026,
-      now: FEB,
-      contracts,
-      expenses,
-      income: [{ month: "2026-01", amount: 8000 }],
-    });
+  // Closings dated in January: one Salesforce has as closed, and one past its date that it doesn't.
+  const closings = [
+    { contractMonth: "2025-11", closingDate: "2026-01-14", stage: "Closed - Won", leadSource: null, ownerName: null, revenue: 10000, ownerCommission: 5000 },
+    { contractMonth: "2025-12", closingDate: "2026-01-28", stage: "Fully Executed Contract", leadSource: null, ownerName: null, revenue: 6000, ownerCommission: 3000 },
+  ];
+
+  it("counts the post-split on the closings that have closed, from Salesforce, less the same expenses", () => {
+    const { months, expensesThrough } = buildMonthMetrics({ year: 2026, now: FEB, contracts, expenses, closings });
+    // A closing past its date counts as closed whatever its stage says (Jeff, 2026-12-29).
     expect(months.map((m) => m.realizedIncome)).toEqual([8000, 0]);
+    expect(months[0]).toMatchObject({ unmarkedIncome: 3000, unmarkedClosings: 1 });
     const t = periodTotals(months, expensesThrough);
-    // Booked: 21,000 post-split less 6,000 spent. Realized: 8,000 in less the same 6,000.
+    // Booked: 21,000 post-split less 6,000 spent. Realized: 8,000 closed less the same 6,000.
     expect(t.profit).toBe(15000);
     expect(t.realizedIncome).toBe(8000);
     expect(t.realizedProfit).toBe(2000);
   });
 
-  it("has no realized figure until QuickBooks' income has come through", () => {
-    const { months, expensesThrough } = buildMonthMetrics({ year: 2026, now: FEB, contracts, expenses, income: [] });
+  it("has no realized figure without the closings", () => {
+    const { months, expensesThrough } = buildMonthMetrics({ year: 2026, now: FEB, contracts, expenses });
     expect(months[0].realizedIncome).toBeUndefined();
     expect(periodTotals(months, expensesThrough)).toMatchObject({ realizedIncome: null, realizedProfit: null });
   });
