@@ -57,6 +57,8 @@ interface Bands {
   feeds: FeedFreshness[];
   /** Whether the hub is signed in to Google Ads, and why its latest pull failed; left out by a hub on a version before it */
   googleAds?: { connected: boolean; error: string | null };
+  /** Whether Refresh can ask for QuickBooks' expenses too; left out by a hub on a version before it */
+  quickbooksRefresh?: boolean;
 }
 
 interface Summary {
@@ -126,7 +128,9 @@ export default function WarRoomPage() {
   // over the next several seconds, so the numbers are read again a few
   // times before the button frees up; if the report never arrives, it says so.
   // The same press reads Google Ads spend (Jeff, 2026-12-28), which is
-  // already written when the request answers.
+  // already written when the request answers, and asks for QuickBooks'
+  // expenses (Jeff, 2026-12-29), which take their Zap a while longer than
+  // the Salesforce reports: the page reads again after them.
   const [contractsPull, setContractsPull] = useState<{ state: "idle" | "asking" | "failed"; note?: string | null }>({
     state: "idle",
   });
@@ -144,6 +148,14 @@ export default function WarRoomPage() {
         data?.googleAds?.connected && typeof data.googleAds.error === "string"
           ? `Google Ads spend wasn't read: ${data.googleAds.error}`
           : null;
+      const expensesError =
+        data?.quickbooks?.configured && !data.quickbooks.requested
+          ? `QuickBooks wasn't asked: ${typeof data.quickbooks.error === "string" ? data.quickbooks.error : "its Zap didn't answer"}`
+          : null;
+      // QuickBooks' Zap runs several steps: its expenses land after the Salesforce reports have.
+      if (data?.quickbooks?.requested) {
+        for (const wait of [45_000, 90_000]) setTimeout(() => void Promise.all([loadSummary(), loadBands()]), wait);
+      }
       if (!r.ok) {
         // The ad spend may have come through all the same.
         void loadBands();
@@ -163,8 +175,8 @@ export default function WarRoomPage() {
       await Promise.all([loadSummary(), loadBands()]);
       setContractsPull(
         arrived
-          ? adsError
-            ? { state: "failed", note: adsError }
+          ? adsError || expensesError
+            ? { state: "failed", note: [adsError, expensesError].filter(Boolean).join(" ") }
             : { state: "idle" }
           : {
               state: "failed",
@@ -379,6 +391,7 @@ export default function WarRoomPage() {
               contractsPull={contractsPull}
               onPullContracts={pullContracts}
               googleAds={bands?.googleAds ?? null}
+              quickbooksToo={bands?.quickbooksRefresh === true}
               googleAdsNote={adsConnect}
             />
           </>

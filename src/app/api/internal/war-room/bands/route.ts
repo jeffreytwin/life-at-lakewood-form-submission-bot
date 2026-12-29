@@ -13,6 +13,7 @@ import {
 } from "@/lib/war-room/bands";
 import { easternDate, projectExpenses } from "@/lib/war-room/metrics";
 import { easternParts } from "@/lib/war-room/sample-metrics";
+import { quickbooksRefreshConfigured } from "@/lib/war-room/quickbooks-refresh";
 import {
   AD_SOURCE_LABELS,
   ALL_TIME_CLOSE_RATE_FEED,
@@ -62,7 +63,9 @@ const earliest = (times: (string | null | undefined)[]): string | null => {
  *   expenses;
  * - `feeds`: when each source last came through;
  * - `googleAds`: whether the hub is signed in to Google Ads, which it reads
- *   itself (lib/google-ads/pull.ts), and why its latest pull failed if it did.
+ *   itself (lib/google-ads/pull.ts), and why its latest pull failed if it did;
+ * - `quickbooksRefresh`: whether the Refresh button can ask for QuickBooks'
+ *   expenses too (lib/war-room/quickbooks-refresh.ts).
  * Heavier than the page's main read (a year of daily site numbers), so the
  * page asks for it less often. A source that can't be read leaves its part
  * empty rather than failing the rest.
@@ -130,6 +133,7 @@ export async function GET(request: NextRequest) {
       setAsideMonths: setAside,
       feeds,
       googleAds: { connected: adsConnected, error: adsConnected ? (adsPull?.error ?? null) : null },
+      quickbooksRefresh: quickbooksRefreshConfigured(),
     });
   } catch (error) {
     logger.error("War Room bands: loading failed", { year, error: describeError(error) });
