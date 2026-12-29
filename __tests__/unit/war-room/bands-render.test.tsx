@@ -12,8 +12,8 @@ describe("the bands, rendered", () => {
       renderToStaticMarkup(
         createElement(LocationPerformanceBand, {
           deals: [
-            { month: "2026-11", source: "Life At Lakewood", dealSize: 400000, preSplit: 12000, postSplit: 6000 },
-            { month: "2026-11", source: "Life At Lakewood", dealSize: 2000000, preSplit: 60000, postSplit: 30000 },
+            { month: "2026-11", source: "Life At Lakewood", dealSize: 400000, preSplit: 12000, postSplit: 6000, agentCommission: 6000 },
+            { month: "2026-11", source: "Life At Lakewood", dealSize: 2000000, preSplit: 60000, postSplit: 30000, agentCommission: 30000 },
             { month: "2026-11", source: "Life At Lakewood", dealSize: 500000, preSplit: 14000, postSplit: 7000 },
             { month: "2026-11", source: "Personal Network", dealSize: null, preSplit: 9000, postSplit: 2000 },
           ],
@@ -31,15 +31,17 @@ describe("the bands, rendered", () => {
     const html = band();
     expect(html).toContain("Location Performance");
     expect(html).toContain("Last Month");
-    for (const heading of ["Location", "Contracts", "Median Deal Size", "Median Post-Split", "Pre-Split Booked", "Post-Split Booked", "Ad Spend", "Location Profit", "ROAS", "Profit Margin"]) {
+    for (const heading of ["Location", "Contracts", "Median Deal Size", "Median Post-Split", "Median Agent Commission", "Post-Split Booked", "Ad Spend", "Location Profit", "ROAS", "Profit Margin"]) {
       expect(html).toContain(`>${heading}<`);
     }
     // Lakewood: 3 contracts; the median deal with the average a hover away; 43,000 post-split less 8,600 of ads is 34,400 (a profit, in green), 5.0x and 80%.
-    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*>\$86K<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*class="wr-good">\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
+    expect(html).toMatch(/Life At Lakewood<\/span><\/td><td[^>]*>3<\/td><td[^>]*title="Median deal size \$500K, average \$967K, over 3 contracts">\$500K<\/td><td[^>]*title="Median post-split \$7,000, average \$14,333, over 3 contracts">\$7,000<\/td><td[^>]*title="Median commission to the agent \$18,000, average \$18,000, over the 2 of 3 contracts with a Commission to Agent">\$18,000<\/td><td[^>]*>\$43K<\/td><td[^>]*>\$9K<\/td><td[^>]*class="wr-good">\$34K<\/td><td[^>]*>5\.0x<\/td><td[^>]*>80%<\/td>/);
+    // Pre-split booked came off the table for the agents' typical commission (Jeff, 2026-12-29).
+    expect(html).not.toContain("Pre-Split Booked");
     // Advertised, nothing booked: the spend is a loss, said in red with its minus sign, and there is no margin to give.
     expect(html).toMatch(/Life At Sarasota<\/span><\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>\$500<\/td><td[^>]*class="wr-bad">−\$500<\/td><td[^>]*>0\.0x<\/td><td[^>]*>—<\/td>/);
     // Not advertised, and its one contract has no price: everything booked is left, with no ROAS or margin.
-    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>\$9K<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*class="wr-good">\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
+    expect(html).toMatch(/Personal Network<\/span><\/td><td[^>]*>1<\/td><td[^>]*>—<\/td><td[^>]*>\$2,000<\/td><td[^>]*>—<\/td><td[^>]*>\$2K<\/td><td[^>]*>—<\/td><td[^>]*class="wr-good">\$2K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td>/);
     expect(html).toContain("All locations");
     // A profit is green (Jeff, 2026-12-29), the total's too; only the profit column is coloured.
     expect(html.match(/class="wr-good"/g)).toHaveLength(3);
@@ -139,7 +141,7 @@ describe("the bands, rendered", () => {
       closeRateAllTime: null,
       ...over,
     });
-    const band = (rows: ReturnType<typeof person>[], agents = [agent("ada  park", { rookie: true }), agent("Ben Ortiz", { inactive: true }), agent("Di Moss")]) =>
+    const band = (rows: ReturnType<typeof person>[], agents = [agent("ada  park", { rookie: true }), agent("Ben Ortiz"), agent("Di Moss"), agent("Eve Stone", { inactive: true })]) =>
       renderToStaticMarkup(
         createElement(AgentPerformanceBand, {
           rows,
@@ -157,7 +159,7 @@ describe("the bands, rendered", () => {
           onGoalsSaved: () => {},
         }),
       );
-    const html = band([person("Ada Park", 1200000, 18000, 2), person("Ben Ortiz", 900000, 15000, 2), person("Cy Lane", 800000, 9000, 1)]);
+    const html = band([person("Ada Park", 1200000, 18000, 2), person("Ben Ortiz", 900000, 15000, 2), person("Cy Lane", 800000, 9000, 1), person("Eve Stone", 500000, 7000, 1)]);
     expect(html).toContain("Agent Performance");
     // The columns, left to right.
     const headings = [...html.matchAll(/<th[^>]*><button[^>]*>([^<]+)</g)].map((m) => m[1]);
@@ -172,8 +174,22 @@ describe("the bands, rendered", () => {
     expect(row("Ada Park")).toContain("On pace");
     expect(row("Ada Park")).toContain("$600K");
     expect(row("Ada Park")).toContain("Rookie");
-    expect(row("Ben Ortiz")).toContain("Inactive");
     expect(row("Ben Ortiz")).not.toContain("Rookie");
+    // Eve has left: off the table until asked for (Jeff, 2026-12-29), with a button to show her, and still in the totals.
+    const table = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
+    expect(table).not.toContain("Eve Stone");
+    expect(table).not.toContain("Inactive");
+    expect(html).toMatch(/<button type="button" class="btn btn-secondary btn-sm" aria-pressed="false">Show 1 inactive agent<\/button>/);
+    expect(html).toContain("The totals include 2 contracts booked by an agent who has left, hidden above.");
+    const foot = html.slice(html.indexOf("<tfoot>"), html.indexOf("</tfoot>"));
+    expect([...foot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1]).slice(0, 2)).toEqual(["Totals", "8"]);
+    // Under the table: the three medians, of the active agents' 12-month close rates, and the two buttons' first.
+    for (const label of ["Median 12-Month Close Rate", "Median Rookie Close Rate", "Median Veteran Close Rate"]) expect(html).toContain(`<div class="wr-tile-label">${label}</div>`);
+    expect(html).toMatch(/Median Rookie Close Rate<\/div><div class="wr-tile-value">4\.1%<\/div><div class="wr-tile-note">1 rookie<\/div>/);
+    expect(html).toMatch(/Median Veteran Close Rate<\/div><div class="wr-tile-value">4\.1%<\/div><div class="wr-tile-note">2 veterans<\/div>/);
+    expect(html).toContain(">Generate insights</button>");
+    // Nothing from Claude yet, so nothing to clear.
+    expect(html).not.toContain("Clear insights");
     // Ben's goal is commission to the agent: $15,000 of $40,000 with half the year gone.
     expect(row("Ben Ortiz")).toContain("$15K / $40K");
     expect(row("Ben Ortiz")).toContain("Behind");
@@ -503,9 +519,12 @@ describe("the bands, rendered", () => {
     const foot = html.slice(html.indexOf("<tfoot>"), html.indexOf("</tfoot>"));
     const cells = [...foot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1]);
     // Twelve contracts on the table; the two contracts goals come to 54.
-    expect(cells).toEqual(["Total contracts", "12", "", "54", ""]);
+    // And the money (Jeff, 2026-12-29): $72,000 post-split; no commission to the agents has come through here.
+    expect(cells).toEqual(["Totals", "12", "", "$72K", "—", "54", ""]);
+    // Nobody on the table has left: nothing to show or hide.
+    expect(html).not.toContain("inactive agent");
     expect(foot).toContain("The 2026 contracts goals of 2 agents, added up. One goal is in commission and not counted");
-    expect(html).toContain("The total leaves out 3 contracts booked in the period by people who aren&#x27;t on this table.");
+    expect(html).toContain("The totals leave out 3 contracts booked in the period by people who aren&#x27;t on this table.");
 
     const standing = (name: string) => ({ name, inactive: false, rookie: false, photo: null, closeRate12m: null, closeRateAllTime: null });
     const totals = (name: string, contracts: number) => ({ name, contracts, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null });

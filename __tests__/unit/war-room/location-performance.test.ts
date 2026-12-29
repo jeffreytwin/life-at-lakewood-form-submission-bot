@@ -4,7 +4,14 @@ import type { BookedFigures } from "@/lib/war-room/metrics";
 
 const SITES = ["Life At Lakewood", "Life in Wellen Park", "Life At Sarasota"];
 
-const contract = (month: string, leadSource: string | null, offeringAmount: number | null, revenue: number, ownerCommission: number): BookedFigures => ({
+const contract = (
+  month: string,
+  leadSource: string | null,
+  offeringAmount: number | null,
+  revenue: number,
+  ownerCommission: number,
+  agentCommission: number | null = null,
+): BookedFigures => ({
   contractMonth: month,
   closingDate: null,
   stage: "Escrow",
@@ -13,13 +20,15 @@ const contract = (month: string, leadSource: string | null, offeringAmount: numb
   revenue,
   ownerCommission,
   offeringAmount,
+  agentCommission,
 });
 
 // Made-up contracts. Lakewood: three, one of them a big home that pulls the average up, and one with no price.
 const contracts = [
-  contract("2026-01", "Life At Lakewood", 400000, 12000, 6000),
-  contract("2026-02", "life at lakewood", 2000000, 60000, 30000),
-  contract("2026-02", "Life At Lakewood", 500000, 14000, 7000),
+  // The agent's share, where Salesforce has one: three of Lakewood's four do.
+  contract("2026-01", "Life At Lakewood", 400000, 12000, 6000, 6000),
+  contract("2026-02", "life at lakewood", 2000000, 60000, 30000, 30000),
+  contract("2026-02", "Life At Lakewood", 500000, 14000, 7000, 7500),
   contract("2026-03", "Life At Lakewood", null, 10000, 5000),
   contract("2026-02", "Life in Wellen Park", 600000, 18000, 9000),
   contract("2026-02", "Personal Network", 300000, 9000, 2000),
@@ -56,7 +65,9 @@ describe("the middle of some numbers", () => {
 describe("the year's booked contracts as deals", () => {
   it("keeps each contract of the year, with where its client came from and what it is worth", () => {
     expect(deals).toHaveLength(8);
-    expect(deals[0]).toEqual<LocationDeal>({ month: "2026-01", source: "Life At Lakewood", dealSize: 400000, preSplit: 12000, postSplit: 6000 });
+    expect(deals[0]).toEqual<LocationDeal>({ month: "2026-01", source: "Life At Lakewood", dealSize: 400000, preSplit: 12000, postSplit: 6000, agentCommission: 6000 });
+    // None entered in Salesforce: not known, which is not $0.
+    expect(deals[3].agentCommission).toBeNull();
     expect(deals.find((d) => d.month === "2026-03" && d.postSplit === 5000 && d.dealSize === null)?.source).toBe("Life At Lakewood");
     expect(deals.filter((d) => d.source === null)).toHaveLength(1);
   });
@@ -76,6 +87,10 @@ describe("location performance", () => {
       // 5,000, 6,000, 7,000 and 30,000.
       medianPostSplit: 6500,
       averagePostSplit: 12000,
+      // Of the three with a commission to the agent: 6,000, 7,500 and 30,000.
+      medianAgentCommission: 7500,
+      averageAgentCommission: 14500,
+      agentCommissions: 3,
       preSplit: 96000,
       postSplit: 48000,
       adSpend: 12000,
@@ -105,7 +120,9 @@ describe("location performance", () => {
     expect(by("Life in Wellen Park")).toMatchObject({ postSplit: 9000, adSpend: 12000, profit: -3000, roas: 0.75 });
     expect(by("Life in Wellen Park").margin).toBeCloseTo(-1 / 3);
     // Advertised and nothing booked: all of the spend is a loss, and there is no post-split to take a share of.
-    expect(by("Life At Sarasota")).toMatchObject({ contracts: 0, medianDealSize: null, medianPostSplit: null, adSpend: 500, profit: -500, roas: 0, margin: null });
+    expect(by("Life At Sarasota")).toMatchObject({ contracts: 0, medianDealSize: null, medianPostSplit: null, medianAgentCommission: null, adSpend: 500, profit: -500, roas: 0, margin: null });
+    // Booked, with no commission to the agent entered on any of it: none to give a median of.
+    expect(by("Life in Wellen Park")).toMatchObject({ contracts: 1, medianAgentCommission: null, averageAgentCommission: null, agentCommissions: 0 });
     expect(by("Life in Longboat Key")).toMatchObject({ contracts: 0, adSpend: 300, profit: -300 });
     // Not advertised: everything booked is left, and there is no spend to measure it against.
     expect(by("Personal Network")).toMatchObject({ contracts: 1, adSpend: 0, profit: 2000, roas: null, margin: null });

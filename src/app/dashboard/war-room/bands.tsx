@@ -42,6 +42,7 @@ import {
   type SiteTotals,
 } from "@/lib/war-room/bands";
 import type { ExpenseItem } from "@/lib/war-room/expense-items";
+import { agentObservations, closeRateMedians, insightFacts, type GeneratedInsight, type MedianRate } from "@/lib/war-room/insights";
 import { EXPENSE_LABELS, expectedCloseDate, hasClosed, isClosedWon, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
@@ -1083,7 +1084,7 @@ export function LocationPerformanceBand({
     () => locationPerformance({ deals: deals ?? [], siteMonths: siteMonths ?? [], months, order }),
     [deals, siteMonths, months, order],
   );
-  type LocationKey = "location" | "contracts" | "medianDealSize" | "medianPostSplit" | "preSplit" | "postSplit" | "adSpend" | "profit" | "roas" | "margin";
+  type LocationKey = "location" | "contracts" | "medianDealSize" | "medianPostSplit" | "medianAgentCommission" | "postSplit" | "adSpend" | "profit" | "roas" | "margin";
   const [sort, onSort] = useSort<LocationKey>();
   const listed = inOrder(rows, sort, (r, key) => r[key]);
   const fold = useFold();
@@ -1118,7 +1119,14 @@ export function LocationPerformanceBand({
           show={money}
         />
         <Typical median={r.medianPostSplit} average={r.averagePostSplit} what="post-split" of={contracts} show={(n) => each(n)} />
-        <td style={NUM}>{dash(r.preSplit, money(r.preSplit))}</td>
+        {/* In place of pre-split booked (Jeff, 2026-12-29): what a contract here typically pays its agent. */}
+        <Typical
+          median={r.medianAgentCommission}
+          average={r.averageAgentCommission}
+          what="commission to the agent"
+          of={r.agentCommissions === r.contracts ? contracts : `the ${count(r.agentCommissions)} of ${contracts} with a Commission to Agent`}
+          show={(n) => each(n)}
+        />
         <td style={NUM}>{dash(r.postSplit, money(r.postSplit))}</td>
         <td style={NUM}>{dash(r.adSpend, money(r.adSpend))}</td>
         {/* Nothing booked and nothing spent: nothing to say. A profit is green (Jeff, 2026-12-29); a loss is red, with its sign. */}
@@ -1158,8 +1166,8 @@ export function LocationPerformanceBand({
                     <SortTh k="medianPostSplit" sort={sort} onSort={onSort} title="The middle post-split commission per contract. Point at a figure for the average">
                       Median Post-Split
                     </SortTh>
-                    <SortTh k="preSplit" sort={sort} onSort={onSort} title="Booked: gross commission on its contracts, before the agents' splits">
-                      Pre-Split Booked
+                    <SortTh k="medianAgentCommission" sort={sort} onSort={onSort} title="The middle commission to the agent per contract. Point at a figure for the average">
+                      Median Agent Commission
                     </SortTh>
                     <SortTh k="postSplit" sort={sort} onSort={onSort} title="Booked: the business's share on its contracts">
                       Post-Split Booked
@@ -1185,8 +1193,8 @@ export function LocationPerformanceBand({
               </table>
             </div>
             <p className="wr-status-foot">
-              Booked numbers: a contract counts for the location its client came from, in the month it was signed. Deal size and post-split are
-              medians; point at one for the average. Location profit is post-split booked less ad spend, before agents&apos; and corporate overhead;
+              Booked numbers: a contract counts for the location its client came from, in the month it was signed. Deal size, post-split and agent
+              commission are medians; point at one for the average. Location profit is post-split booked less ad spend, before agents&apos; and corporate overhead;
               profit margin is that as a share of post-split booked. Ads paid for in one month book contracts in later ones, so a short period reads
               rougher than This Year. Ad spend is only as recent as each platform&apos;s last update (below).
             </p>
@@ -1224,6 +1232,135 @@ function CloseRate({ rate }: { rate: number | null }) {
     >
       {pct(rate)}
     </td>
+  );
+}
+
+/** Where the browser keeps the insights Claude wrote, until they are cleared. */
+const INSIGHTS_KEY = "wr-agent-insights";
+
+interface KeptInsights {
+  insights: GeneratedInsight[];
+  /** When they were written, and for which period */
+  at: string;
+  period: string;
+}
+
+function readKeptInsights(): KeptInsights | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(INSIGHTS_KEY) ?? "null") as KeptInsights | null;
+    return kept && Array.isArray(kept.insights) && kept.insights.every((i) => typeof i?.headline === "string" && typeof i?.detail === "string") ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Insights under the Agent Performance table (Jeff, 2026-12-29): the
+ * median close rates, what the table's own numbers say, and whatever
+ * Claude wrote the last time Generate insights was pressed. Those are
+ * kept in this browser until Clear insights, and say which period they
+ * were written for: they don't follow the period picker.
+ */
+export function AgentInsights({ rows, agents, periodLabel, year }: { rows: AgentRow[]; agents: AgentStanding[]; periodLabel: string; year: number }) {
+  const medians = useMemo(() => closeRateMedians(agents), [agents]);
+  const observations = useMemo(() => agentObservations(rows, agents), [rows, agents]);
+  const [kept, setKept] = useState<KeptInsights | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setKept(readKeptInsights()), []);
+
+  const keep = (next: KeptInsights | null) => {
+    setKept(next);
+    try {
+      if (next) localStorage.setItem(INSIGHTS_KEY, JSON.stringify(next));
+      else localStorage.removeItem(INSIGHTS_KEY);
+    } catch {
+      /* a private window: shown, not kept */
+    }
+  };
+
+  async function generate() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/internal/war-room/insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ facts: insightFacts({ rows, agents, period: periodLabel, year }), previous: kept?.insights.map((i) => i.headline) ?? [] }),
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !Array.isArray(data?.insights)) throw new Error(data?.error ?? `HTTP ${r.status}`);
+      keep({ insights: data.insights, at: data.generatedAt ?? new Date().toISOString(), period: periodLabel });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tile = (label: string, m: MedianRate, who: string) => (
+    <div
+      className="wr-tile"
+      title={
+        m.agents === 0
+          ? undefined
+          : `The middle 12-month close rate of ${who}` + (m.rateAllTime === null ? "" : `. Their median overall close rate is ${pct(m.rateAllTime)}`)
+      }
+    >
+      <div className="wr-tile-label">{label}</div>
+      <div className="wr-tile-value">{pct(m.rate12m)}</div>
+      <div className="wr-tile-note">{m.agents === 0 ? "None right now" : who}</div>
+    </div>
+  );
+  const people = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
+
+  return (
+    <div className="wr-insights">
+      <h4>Insights</h4>
+      <div className="wr-tiles wr-insight-tiles">
+        {tile("Median 12-Month Close Rate", medians.all, people(medians.all.agents, "active agent"))}
+        {tile("Median Rookie Close Rate", medians.rookies, people(medians.rookies.agents, "rookie"))}
+        {tile("Median Veteran Close Rate", medians.veterans, people(medians.veterans.agents, "veteran"))}
+      </div>
+      {observations.length > 0 && (
+        <ul className="wr-insight-list">
+          {observations.map((o) => (
+            <li key={o}>{o}</li>
+          ))}
+        </ul>
+      )}
+      <div className="wr-insight-actions">
+        <button type="button" className="btn btn-primary btn-sm" onClick={generate} disabled={busy || rows.length === 0}>
+          {busy ? "Thinking…" : "Generate insights"}
+        </button>
+        {kept && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => keep(null)} disabled={busy}>
+            Clear insights
+          </button>
+        )}
+        {kept && (
+          <span className="wr-insight-when">
+            Written by Claude for {kept.period},{" "}
+            {new Date(kept.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+          </span>
+        )}
+      </div>
+      {error && <div className="wr-error">Couldn&apos;t generate insights: {error}</div>}
+      {kept && (
+        <ul className="wr-insight-list wr-insight-generated">
+          {kept.insights.map((i) => (
+            <li key={i.headline}>
+              <b>{i.headline}</b> {i.detail}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="wr-status-foot">
+        Medians are of the active agents&apos; 12-month close rates; a veteran is any active agent past their first 12 months. The points above them are
+        worked out from this table and follow the period. Generate insights sends this table to Claude for a fresh read; what comes back is kept in this
+        browser until cleared, and is a starting point to check, not a finding.
+      </p>
+    </div>
   );
 }
 
@@ -1309,6 +1446,10 @@ export function AgentPerformanceBand({
   );
   const [editing, setEditing] = useState(false);
   const fold = useFold();
+  // People who have left are off the table until asked for (Jeff, 2026-12-29); the totals count them either way.
+  const [showInactive, setShowInactive] = useState(false);
+  const inactive = people.filter((p) => p.standing?.inactive);
+  const visible = showInactive ? listed : listed.filter((p) => !p.standing?.inactive);
   // The agent whose contracts are open, for the period shown (Jeff, 2026-12-19).
   const [openAgent, setOpenAgent] = useState<string | null>(null);
 
@@ -1341,6 +1482,10 @@ export function AgentPerformanceBand({
   const booked = people.filter((p) => p.contracts > 0);
   // The totals under the table (Jeff, 2026-12-19: to judge the volume by): the period's contracts, and the year's contracts goals.
   const totalContracts = people.reduce((sum, p) => sum + p.contracts, 0);
+  // And the money (Jeff, 2026-12-29): what the business kept, and what went to the agents, on those contracts.
+  const totalPostSplit = people.reduce((sum, p) => sum + p.postSplit, 0);
+  const totalAgentCommission = people.some((p) => p.agentCommission !== null) ? people.reduce((sum, p) => sum + (p.agentCommission ?? 0), 0) : null;
+  const hiddenContracts = showInactive ? 0 : inactive.reduce((sum, p) => sum + p.contracts, 0);
   const goalsTotal = contractGoalsTotal(people.map((p) => p.goal));
   // Contracts booked in the period by people who are left off this table, and so off its total.
   const offTable = sumPeople(rows ?? [], months).reduce((sum, p) => sum + p.contracts, 0) - totalContracts;
@@ -1429,7 +1574,7 @@ export function AgentPerformanceBand({
                   </tr>
                 </thead>
                 <tbody>
-                  {listed.map((p) => (
+                  {visible.map((p) => (
                     <tr key={p.name}>
                       <td>
                         <span className="wr-person">
@@ -1489,11 +1634,17 @@ export function AgentPerformanceBand({
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td>Total contracts</td>
+                    <td>Totals</td>
                     <td style={NUM} title="Contracts booked in the period by everyone on this table">
                       {count(totalContracts)}
                     </td>
-                    <td colSpan={4} />
+                    <td colSpan={2} />
+                    <td style={NUM} title="Post-split on those contracts: the business's share">
+                      {dash(totalPostSplit, money(totalPostSplit))}
+                    </td>
+                    <td style={NUM} title="Commission to the agents on those contracts">
+                      {totalAgentCommission === null ? "—" : money(totalAgentCommission)}
+                    </td>
                     <td
                       style={NUM}
                       title={
@@ -1512,9 +1663,18 @@ export function AgentPerformanceBand({
                 </tfoot>
               </table>
             </div>
+            {inactive.length > 0 && (
+              <div className="wr-table-actions">
+                <button type="button" className="btn btn-secondary btn-sm" aria-pressed={showInactive} onClick={() => setShowInactive((on) => !on)}>
+                  {showInactive ? "Hide" : "Show"} {count(inactive.length)} inactive {inactive.length === 1 ? "agent" : "agents"}
+                </button>
+              </div>
+            )}
             <p className="wr-status-foot">
+              {hiddenContracts > 0 &&
+                `The totals include ${count(hiddenContracts)} ${hiddenContracts === 1 ? "contract" : "contracts"} booked by ${inactive.length === 1 ? "an agent who has" : "agents who have"} left, hidden above. `}
               {offTable > 0 &&
-                `The total leaves out ${count(offTable)} ${offTable === 1 ? "contract" : "contracts"} booked in the period by people who aren't on this table. `}
+                `The totals leave out ${count(offTable)} ${offTable === 1 ? "contract" : "contracts"} booked in the period by people who aren't on this table. `}
               Open an agent for their contracts in the period. Contracts, post-split, commission and deal size follow the period above. Close rates are
               Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
               {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
@@ -1522,6 +1682,7 @@ export function AgentPerformanceBand({
               {noOverallRate && " Overall close rate arrives with its Salesforce report."}
               {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
             </p>
+            <AgentInsights rows={people} agents={agents} periodLabel={periodLabel} year={year} />
           </>
         )}
       </div>
