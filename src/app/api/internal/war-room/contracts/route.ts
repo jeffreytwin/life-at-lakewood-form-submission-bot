@@ -3,7 +3,7 @@ import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
 import { contractsOf } from "@/lib/war-room/bands";
 import { easternDate } from "@/lib/war-room/metrics";
-import { listMonthContracts, listOpenClosings } from "@/lib/war-room/store";
+import { listMonthClosings, listMonthContracts } from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
@@ -24,11 +24,10 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
  * GET /api/internal/war-room/contracts?closing=2026-12,2027-01
  *
  * The contracts expected to close in those months (by Estimated Close
- * Date, and Closing Date without one) that Salesforce doesn't have down
- * as Closed - Won, soonest first (Jeff, 2026-12-21): what is behind the
- * income a period still expects. `today` is the date in Eastern time: a
- * closing expected before it has lapsed, and isn't counted as still to
- * come.
+ * Date, and Closing Date without one), soonest first (Jeff, 2026-12-21):
+ * what is behind a period's income, closed and still to come. `today` is
+ * the date in Eastern time: a closing expected before it counts as
+ * closed, whatever its stage (metrics.ts, hasClosed).
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -39,7 +38,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Which month?" }, { status: 400 });
     }
     try {
-      return NextResponse.json({ closing: closingMonths, today: easternDate(new Date()), contracts: await listOpenClosings(closingMonths) });
+      return NextResponse.json({ closing: closingMonths, today: easternDate(new Date()), contracts: await listMonthClosings(closingMonths) });
     } catch (error) {
       logger.error("War Room: listing closings failed", { months: closingMonths, error: describeError(error) });
       return NextResponse.json({ error: describeError(error) }, { status: 500 });

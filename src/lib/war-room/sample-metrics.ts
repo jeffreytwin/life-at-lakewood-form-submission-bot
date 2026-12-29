@@ -27,9 +27,10 @@ export interface MonthMetrics {
   /** postSplit − adSpend − otherExpenses */
   profit: number;
   /**
-   * The income QuickBooks records for the month: money in, as against
-   * postSplit, which is booked when the contract is signed. Absent until
-   * QuickBooks' income has come through.
+   * Post-split on the month's closings that have closed, as Salesforce has
+   * them (metrics.ts, closingsOutlook): money in, as against postSplit,
+   * which is booked when the contract is signed. Never QuickBooks' income.
+   * Absent until the closings are known.
    */
   realizedIncome?: number;
   /**
@@ -48,13 +49,13 @@ export interface MonthMetrics {
   /** How many closings that is. Absent when none. */
   expectedClosings?: number;
   /**
-   * Post-split on the month's closings whose date has gone by without
-   * Salesforce marking them Closed - Won: closed and paid, or slipped.
-   * Counted neither as received nor as still to come. Absent when none.
+   * The part of realizedIncome from closings whose date has gone by
+   * without Salesforce marking them Closed - Won: counted as closed all
+   * the same (Jeff, 2026-12-29). Absent when none.
    */
-  lapsedIncome?: number;
+  unmarkedIncome?: number;
   /** How many closings that is. Absent when none. */
-  lapsedClosings?: number;
+  unmarkedClosings?: number;
   /** A month that hasn't begun: nothing is booked or spent in it, only expected. Absent otherwise. */
   upcoming?: true;
 }

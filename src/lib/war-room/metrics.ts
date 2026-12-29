@@ -192,8 +192,10 @@ export interface PeriodTotals {
   /** The counted months with any projected expense, in order */
   projectedMonths: string[];
   /**
-   * The income QuickBooks records over the counted months: money in. Null
-   * until QuickBooks' income has come through (and for the sample figures).
+   * Post-split on the counted months' closings that have closed, as
+   * Salesforce has them (closingsOutlook): money in. Never QuickBooks'
+   * income (Jeff, 2026-12-29: revenue is only ever Salesforce's). Null
+   * until the closings are known (and for the sample figures).
    */
   realizedIncome: number | null;
   /**
@@ -205,8 +207,8 @@ export interface PeriodTotals {
   /**
    * realizedIncome and realizedExpected less the same expenses that profit
    * takes off. Profit is booked: it counts a contract when it is signed.
-   * This counts the money when QuickBooks has it, and for the month in
-   * progress what is still expected by its end. Null when realizedIncome is.
+   * This counts it when it closes, and for the month in progress what is
+   * still expected by its end. Null when realizedIncome is.
    */
   realizedProfit: number | null;
 }
@@ -236,7 +238,7 @@ export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now
   }
 }
 
-/** What a period still expects from the closings on the calendar, and what it leaves uncounted. */
+/** What a period still expects from the closings on the calendar, and what it counts as closed without Salesforce saying so. */
 export interface PeriodOutlook {
   /** Post-split on the closings still to come, from today to the end of the period's span */
   expectedIncome: number;
@@ -245,10 +247,10 @@ export interface PeriodOutlook {
   expectedMonths: string[];
   /** "2026-12-31": the last day counted to; null for a period that is over */
   through: string | null;
-  /** Post-split on the period's closings whose date has gone by without being marked Closed - Won */
-  lapsedIncome: number;
-  lapsedClosings: number;
-  lapsedMonths: string[];
+  /** Post-split on the period's closings whose date has gone by without being marked Closed - Won: counted as closed */
+  unmarkedIncome: number;
+  unmarkedClosings: number;
+  unmarkedMonths: string[];
 }
 
 /**
@@ -275,15 +277,15 @@ export function periodOutlook(months: MonthMetrics[], period: StatusPeriod, now:
             ? [key(year + 1, 1), key(year + 1, 12), lastDay(year + 1, 12)]
             : [null, null, null];
   const ahead = from === null ? [] : months.filter((m) => m.month >= from && m.month <= to && (m.expectedClosings ?? 0) > 0);
-  const behind = monthsInPeriod(months, period, now).filter((m) => (m.lapsedClosings ?? 0) > 0);
+  const behind = monthsInPeriod(months, period, now).filter((m) => (m.unmarkedClosings ?? 0) > 0);
   return {
     expectedIncome: ahead.reduce((s, m) => s + (m.expectedIncome ?? 0), 0),
     expectedClosings: ahead.reduce((s, m) => s + (m.expectedClosings ?? 0), 0),
     expectedMonths: ahead.map((m) => m.month),
     through,
-    lapsedIncome: behind.reduce((s, m) => s + (m.lapsedIncome ?? 0), 0),
-    lapsedClosings: behind.reduce((s, m) => s + (m.lapsedClosings ?? 0), 0),
-    lapsedMonths: behind.map((m) => m.month),
+    unmarkedIncome: behind.reduce((s, m) => s + (m.unmarkedIncome ?? 0), 0),
+    unmarkedClosings: behind.reduce((s, m) => s + (m.unmarkedClosings ?? 0), 0),
+    unmarkedMonths: behind.map((m) => m.month),
   };
 }
 
@@ -319,8 +321,8 @@ export function periodTotals(months: MonthMetrics[], expensesThrough?: string | 
 }
 
 /**
- * Money in and what is left of it after expenses, over months that all
- * have income on record. The month in progress counts whole on both sides
+ * Money in and what is left of it after expenses, over months whose
+ * closings are known. The month in progress counts whole on both sides
  * (Jeff, 2026-12-21): its income still expected with what has come in, as
  * its expenses still expected are already with what has been spent.
  */
@@ -416,28 +418,43 @@ export const expectedCloseDate = (c: { estimatedCloseDate?: string | null; closi
   c.estimatedCloseDate ?? c.closingDate;
 
 /**
- * A month's closings that Salesforce doesn't have down as Closed - Won
- * (Jeff, 2026-12-21: the income to expect before it is received), by
- * where their expected date (expectedCloseDate) stands against today:
- * - still to come, today's included: the post-split to expect;
- * - gone by: lapsed. Either the closing happened and the stage was never
- *   moved, in which case the money is already in QuickBooks' income, or
- *   it slipped and the date is stale. They can't be told apart from here,
- *   so a lapsed closing is counted neither as received nor as expected.
+ * Whether a closing has closed: Salesforce has it down as Closed - Won, or
+ * its expected date (expectedCloseDate) has gone by. Stages aren't always
+ * kept up, so a closing past its date is taken as closed whatever its
+ * stage says (Jeff, 2026-12-29: "assume that everything on here is closed
+ * if it's past the date of closing"). Today's is still to come.
+ */
+export const hasClosed = (c: { stage?: string | null; estimatedCloseDate?: string | null; closingDate: string | null }, today: string): boolean => {
+  const date = expectedCloseDate(c);
+  return isClosedWon(c.stage) || (date !== null && date < today);
+};
+
+/**
+ * A month's closings, by where each stands (Jeff, 2026-12-21: the income
+ * to expect before it is received; 2026-12-29: the income itself, which
+ * is Salesforce's and never QuickBooks'). The month is the one of the
+ * expected date, as Salesforce's Commission Check Schedule report has it,
+ * so the three add up to that report's figure for the month:
+ * - closed (hasClosed): `realizedIncome`, the post-split that has come in;
+ * - of those, the ones past their date that Salesforce doesn't have as
+ *   Closed - Won: `unmarkedIncome`, counted as closed all the same;
+ * - still to come, today's included: `expectedIncome`.
  * A contract with neither date is in no month.
  */
 export function closingsOutlook(
   closings: BookedFigures[],
   month: string,
   today: string,
-): Pick<MonthMetrics, "expectedIncome" | "expectedClosings" | "lapsedIncome" | "lapsedClosings"> {
-  const open = closings.filter((c) => expectedCloseDate(c)?.startsWith(`${month}-`) && !isClosedWon(c.stage));
-  const toCome = open.filter((c) => expectedCloseDate(c)! >= today);
-  const lapsed = open.filter((c) => expectedCloseDate(c)! < today);
+): { realizedIncome: number } & Pick<MonthMetrics, "expectedIncome" | "expectedClosings" | "unmarkedIncome" | "unmarkedClosings"> {
+  const dated = closings.filter((c) => expectedCloseDate(c)?.startsWith(`${month}-`));
+  const closed = dated.filter((c) => hasClosed(c, today));
+  const unmarked = closed.filter((c) => !isClosedWon(c.stage));
+  const toCome = dated.filter((c) => !hasClosed(c, today));
   const postSplit = (of: BookedFigures[]) => cents(of.reduce((s, c) => s + c.ownerCommission, 0));
   return {
+    realizedIncome: postSplit(closed),
     ...(toCome.length > 0 ? { expectedIncome: postSplit(toCome), expectedClosings: toCome.length } : {}),
-    ...(lapsed.length > 0 ? { lapsedIncome: postSplit(lapsed), lapsedClosings: lapsed.length } : {}),
+    ...(unmarked.length > 0 ? { unmarkedIncome: postSplit(unmarked), unmarkedClosings: unmarked.length } : {}),
   };
 }
 
@@ -454,6 +471,8 @@ export function buildUpcomingMonths(input: { now: Date; closings: BookedFigures[
   for (let y = today.year; y <= today.year + 1; y++) {
     for (let m = y === today.year ? today.month + 1 : 1; m <= 12; m++) {
       const key = monthKey(y, m);
+      // Only what is still to come: one already Closed - Won counts when its month begins.
+      const { expectedIncome, expectedClosings } = closingsOutlook(input.closings, key, date);
       months.push({
         month: key,
         contracts: 0,
@@ -464,7 +483,7 @@ export function buildUpcomingMonths(input: { now: Date; closings: BookedFigures[
         otherExpenses: 0,
         profit: 0,
         upcoming: true,
-        ...closingsOutlook(input.closings, key, date),
+        ...(expectedClosings ? { expectedIncome, expectedClosings } : {}),
       });
     }
   }
@@ -703,8 +722,9 @@ export function monthRangeLabel(months: string[]): string {
  * Given projectExpenses' adjusted expenses and its projections, each month
  * also says how much of its spending is an estimate. Given `closings`
  * (every contract expected to close in the year, whenever it was
- * booked), each month also says what its closings still to come are worth
- * and which have lapsed (closingsOutlook).
+ * booked), each month also says what its closings have brought in, what
+ * the ones still to come are worth, and which are counted as closed
+ * without being marked so (closingsOutlook).
  */
 export function buildMonthMetrics(input: {
   year: number;
@@ -714,9 +734,7 @@ export function buildMonthMetrics(input: {
   expenses: ExpenseEntry[];
   /** What projectExpenses estimated, when `expenses` are its adjusted ones */
   projections?: ExpenseProjection[];
-  /** QuickBooks' income by month, once it has come through: with it, each month carries realizedIncome */
-  income?: { month: string; amount: number }[];
-  /** The contracts expected to close in the year: with them, each month carries what is expected and what has lapsed */
+  /** The contracts expected to close in the year: with them, each month carries its income (realizedIncome) and what is still expected */
   closings?: BookedFigures[];
 }): { months: MonthMetrics[]; expensesThrough: string | null } {
   const { year, now } = input;
@@ -743,10 +761,6 @@ export function buildMonthMetrics(input: {
       adSpend,
       otherExpenses,
       profit: postSplit - adSpend - otherExpenses,
-      // A month QuickBooks has no income for, once income is coming through, had none.
-      ...(input.income && input.income.length > 0
-        ? { realizedIncome: input.income.filter((i) => i.month === key).reduce((s, i) => s + i.amount, 0) }
-        : {}),
       ...(estimated.length > 0
         ? {
             projectedAdSpend: added(estimated.filter((p) => p.category === "marketing")),

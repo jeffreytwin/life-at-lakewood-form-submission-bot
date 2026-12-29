@@ -38,9 +38,10 @@ import { GoalsCard, StatusCard } from "./cards";
  * Objectives) came off the page that day: it is a to-do list, not a
  * dashboard. Its tasks are still stored.
  *
- * Booked numbers come from the Salesforce report, expenses and income from
- * QuickBooks, ad spend from the ad platforms; sample figures until the
- * Salesforce report first comes through.
+ * Booked numbers and income come from the Salesforce report, expenses from
+ * QuickBooks and never the other way round (Jeff, 2026-12-29), ad spend
+ * from the ad platforms; sample figures until the Salesforce report first
+ * comes through.
  */
 
 /** The lower bands' figures, month by month (/api/internal/war-room/bands). */
@@ -252,7 +253,7 @@ export default function WarRoomPage() {
   // What the period still expects from the closings on the calendar, and the window that lists them.
   const outlook = useMemo(() => (summary && !summary.sample ? periodOutlook(allMonths, period, now) : null), [summary, allMonths, period, now]);
   const [closingsOpen, setClosingsOpen] = useState(false);
-  const closingMonths = useMemo(() => (outlook ? [...new Set([...outlook.lapsedMonths, ...outlook.expectedMonths])].sort() : []), [outlook]);
+  const closingMonths = useMemo(() => (outlook ? [...new Set([...outlook.unmarkedMonths, ...outlook.expectedMonths])].sort() : []), [outlook]);
 
   // The period's months: the chart draws them (Jeff, 2026-12-19: it follows the period picked, as the tiles
   // above it do), and the lower bands add them up, against the ones before.

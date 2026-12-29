@@ -19,7 +19,7 @@ const contract = (id: string, month: string, agent: string | null, postSplit: nu
 const state = vi.hoisted(() => ({ asked: [] as string[][], closingsAsked: [] as string[][], fail: false }));
 
 vi.mock("@/lib/war-room/store", () => ({
-  listOpenClosings: vi.fn(async (months: string[]) => {
+  listMonthClosings: vi.fn(async (months: string[]) => {
     state.closingsAsked.push(months);
     if (state.fail) throw new Error("relation wr_contracts does not exist");
     return [{ ...contract("006X", "2026-10", "Ada Park", 4200), closingDate: "2026-12-23" }];
@@ -99,7 +99,7 @@ describe("GET /api/internal/war-room/contracts", () => {
     expect(state.asked).toEqual([]);
   });
 
-  it("gives the unclosed closings of the months asked for, with today's date to tell the lapsed ones by", async () => {
+  it("gives the closings of the months asked for, with today's date to tell the closed ones by", async () => {
     const res = await get("?closing=2026-12,2027-01");
     expect(res.status).toBe(200);
     const body = await res.json();

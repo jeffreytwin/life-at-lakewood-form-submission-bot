@@ -13,7 +13,6 @@ import {
   listClosings,
   listContracts,
   listExpenses,
-  listIncome,
   type FeedSync,
 } from "@/lib/war-room/store";
 
@@ -40,10 +39,12 @@ export const dynamic = "force-dynamic";
  *   (webhooks/war-room/expenses; null: never), `expensesSyncError` why the
  *   latest send was refused;
  * - `bySite` and `bySalesperson` break the year's booked contracts down;
- * - a month's `expectedIncome` and `expectedClosings` are its closings
- *   still to come, and `lapsedIncome` and `lapsedClosings` the ones whose
- *   date has gone by without being marked Closed - Won (metrics.ts,
- *   closingsOutlook);
+ * - a month's `realizedIncome` is the post-split on its closings that
+ *   have closed, `expectedIncome` and `expectedClosings` its closings
+ *   still to come, and `unmarkedIncome` and `unmarkedClosings` the part of
+ *   the income from closings past their date that aren't marked Closed -
+ *   Won (metrics.ts, closingsOutlook). Income is Salesforce's alone:
+ *   QuickBooks is read for expenses, never for revenue (Jeff, 2026-12-29);
  * - `upcoming` are the months that haven't begun, through next December,
  *   each with the closings already on its calendar. Empty for a year
  *   other than this one.
@@ -84,9 +85,9 @@ export async function GET(request: NextRequest) {
     let bySite: BreakdownRow[] = [];
     let bySalesperson: BreakdownRow[] = [];
     if (live) {
-      const [contracts, closings, stored, history, ads, income] = await Promise.all([
+      const [contracts, closings, stored, history, ads] = await Promise.all([
         listContracts(year),
-        // What is still expected is a nice-to-have: a failure here leaves the months without it.
+        // Income, closed and still to come: a failure here leaves the months without it.
         listClosings(`${year}-01-01`, `${year + 1}-12-31`).catch((error): BookedFigures[] | null => {
           logger.error("War Room: reading the closings on the calendar failed", { year, error: describeError(error) });
           return null;
@@ -96,14 +97,12 @@ export async function GET(request: NextRequest) {
         expensesSync?.syncedAt ? listExpenses(year - 1) : Promise.resolve([]),
         // The ad accounts' own spend, a better guide for Marketing than its past.
         adSpendForEstimates(year, now),
-        // QuickBooks' money in, for realized profit beside booked profit.
-        listIncome(year),
       ]);
       // Estimates only stand in for QuickBooks: figures typed in are taken as they are.
       const { expenses, projections } = expensesSync?.syncedAt
         ? projectExpenses({ year, now, expenses: stored, history, ...ads })
         : { expenses: stored, projections: [] };
-      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, income, closings: closings ?? undefined }));
+      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, closings: closings ?? undefined }));
       if (closings && year === thisYear) upcoming = buildUpcomingMonths({ now, closings });
       bySite = breakdown(contracts, year, "leadSource");
       bySalesperson = breakdown(contracts, year, "ownerName");

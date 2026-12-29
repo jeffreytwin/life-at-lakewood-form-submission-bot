@@ -17,7 +17,6 @@ import {
   type ExpenseEntry,
   type GoalMetric,
   type GoalTarget,
-  isClosedWon,
 } from "./metrics";
 import type { BookedContract } from "./parse-booked-report";
 
@@ -365,12 +364,11 @@ const expectedBetween = (from: string, through: string) =>
   `and(estimated_close_date.is.null,closing_date.gte.${from},closing_date.lte.${through})`;
 
 /**
- * The contracts expected to close in `months` that Salesforce doesn't
- * have down as Closed - Won, soonest first: the closings behind the
- * income a month still expects, and the ones whose date has gone by
- * (metrics.ts, closingsOutlook).
+ * The contracts expected to close in `months`, soonest first: the
+ * closings behind a month's income, closed and still to come (metrics.ts,
+ * closingsOutlook).
  */
-export async function listOpenClosings(months: string[]): Promise<MonthContract[]> {
+export async function listMonthClosings(months: string[]): Promise<MonthContract[]> {
   if (months.length === 0) return [];
   const sorted = [...months].sort();
   const [y, m] = sorted[sorted.length - 1].split("-").map(Number);
@@ -385,7 +383,7 @@ export async function listOpenClosings(months: string[]): Promise<MonthContract[
   if (error) throw error;
   const due = (r: { estimated_close_date: string | null; closing_date: string | null }) => r.estimated_close_date ?? r.closing_date ?? "";
   return (data ?? [])
-    .filter((r) => months.includes(due(r).slice(0, 7)) && !isClosedWon(r.stage))
+    .filter((r) => months.includes(due(r).slice(0, 7)))
     .sort((a, b) => due(a).localeCompare(due(b)) || (Number(b.owner_commission) || 0) - (Number(a.owner_commission) || 0))
     .map((r) => ({
       id: r.salesforce_opportunity_id,
@@ -789,20 +787,8 @@ export async function replaceIncome(months: string[], rows: IncomeMonth[]): Prom
   }
 }
 
-/** The year's income by month; empty (and no error) when it can't be read, so the page still loads. */
-export async function listIncome(year: number): Promise<IncomeMonth[]> {
-  try {
-    const { data, error } = await supabase
-      .from("wr_income")
-      .select("month, amount")
-      .gte("month", `${year}-01`)
-      .lte("month", `${year}-12`);
-    if (error) throw error;
-    return (data ?? []).map((r) => ({ month: r.month, amount: Number(r.amount) }));
-  } catch {
-    return [];
-  }
-}
+// QuickBooks' income is still kept as each pull sends it, and is not read:
+// the War Room's revenue is Salesforce's alone (Jeff, 2026-12-29).
 
 // ============================================================
 // SET ASIDE: GIVING, TAXES, DISTRIBUTIONS (migration 106)
