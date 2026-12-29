@@ -150,16 +150,42 @@ export function goalProgress(
 }
 
 // Next year (Jeff, 2026-12-21) has nothing booked or spent in it yet: it shows the closings already on its calendar.
-export type StatusPeriod = "month" | "last_month" | "quarter" | "ytd" | "next_year";
+// Last quarter, and a range of months of one's own choosing, since 2026-12-29.
+export type StatusPeriod = "month" | "last_month" | "quarter" | "last_quarter" | "ytd" | "next_year" | "custom";
 
+/** In the order the list offers them. */
 export const PERIOD_LABELS: Record<StatusPeriod, string> = {
   month: "This Month",
   last_month: "Last Month",
   quarter: "This Quarter",
+  last_quarter: "Last Quarter",
   // It was Year to Date (Jeff, 2026-12-29): the year so far, as before.
   ytd: "This Year",
   next_year: "Next Year",
+  custom: "Custom",
 };
+
+/**
+ * A range of months of one's own choosing, first and last ("2026-10" to
+ * "2027-02"). Months, not days: booked contracts and QuickBooks' expenses
+ * are kept by the month, so a part of a month can't be told apart.
+ */
+export interface CustomRange {
+  from: string;
+  to: string;
+}
+
+/** "2026-12" some months before or after "2026-10". */
+export function shiftMonth(month: string, by: number): string {
+  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+/** The first month of the quarter a month is in. */
+const quarterStart = (month: string) => `${month.slice(0, 4)}-${String(Math.floor((Number(month.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}`;
+
+/** A range the right way round. */
+const ordered = (range: CustomRange): CustomRange => (range.from <= range.to ? range : { from: range.to, to: range.from });
 
 export interface PeriodTotals {
   contracts: number;
@@ -215,27 +241,32 @@ export interface PeriodTotals {
 }
 
 /**
- * The months a period covers, for a year in progress up to `now`. Next
- * year's are the months to come (buildUpcomingMonths), when `months` has
- * them.
+ * The months a period covers, of the ones given, for a year in progress
+ * up to `now`. Next year's are the months to come (buildUpcomingMonths),
+ * when `months` has them. Last month and last quarter reach into last
+ * year in its first months, and a custom range may too: they cover what
+ * `months` holds of it, which is nothing unless last year's are given.
  */
-export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now: Date): MonthMetrics[] {
+export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now: Date, custom?: CustomRange | null): MonthMetrics[] {
   const { year, month } = easternParts(now);
   const key = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+  const current = key(year, month);
+  const between = (from: string, to: string) => months.filter((m) => m.month >= from && m.month <= to);
   switch (period) {
     case "month":
-      return months.filter((m) => m.month === key(year, month));
+      return between(current, current);
     case "last_month":
-      // January's last month is last December, which is another year's numbers.
-      return month === 1 ? [] : months.filter((m) => m.month === key(year, month - 1));
-    case "quarter": {
-      const first = Math.floor((month - 1) / 3) * 3 + 1;
-      return months.filter((m) => m.month >= key(year, first) && m.month <= key(year, month));
-    }
+      return between(shiftMonth(current, -1), shiftMonth(current, -1));
+    case "quarter":
+      return between(quarterStart(current), current);
+    case "last_quarter":
+      return between(shiftMonth(quarterStart(current), -3), shiftMonth(quarterStart(current), -1));
     case "ytd":
-      return months.filter((m) => m.month.startsWith(`${year}-`) && m.month <= key(year, month));
+      return between(key(year, 1), current);
     case "next_year":
-      return months.filter((m) => m.month.startsWith(`${year + 1}-`));
+      return between(key(year + 1, 1), key(year + 1, 12));
+    case "custom":
+      return custom ? between(ordered(custom).from, ordered(custom).to) : [];
   }
 }
 
@@ -257,28 +288,34 @@ export interface PeriodOutlook {
 /**
  * The income a period still expects (Jeff, 2026-12-21): the closings
  * dated from today to the end of this month, this quarter, this year or
- * next year, whichever the period is. Last month is over, so it expects
+ * next year, whichever the period is, or to the end of a custom range
+ * that hasn't ended. Last month and last quarter are over, so they expect
  * nothing. `months` are the year's so far and the ones to come
  * (buildMonthMetrics, buildUpcomingMonths).
  */
-export function periodOutlook(months: MonthMetrics[], period: StatusPeriod, now: Date): PeriodOutlook {
+export function periodOutlook(months: MonthMetrics[], period: StatusPeriod, now: Date, custom?: CustomRange | null): PeriodOutlook {
   const { year, month } = easternParts(now);
   const key = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
   const lastDay = (y: number, m: number) => `${key(y, m)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const lastDayOf = (m: string) => lastDay(Number(m.slice(0, 4)), Number(m.slice(5, 7)));
   const quarterEnd = Math.floor((month - 1) / 3) * 3 + 3;
+  const current = key(year, month);
+  const range = custom ? ordered(custom) : null;
   // The months a closing still to come can fall in, and the last day of them.
   const [from, to, through] =
     period === "month"
-      ? [key(year, month), key(year, month), lastDay(year, month)]
+      ? [current, current, lastDay(year, month)]
       : period === "quarter"
-        ? [key(year, month), key(year, quarterEnd), lastDay(year, quarterEnd)]
+        ? [current, key(year, quarterEnd), lastDay(year, quarterEnd)]
         : period === "ytd"
-          ? [key(year, month), key(year, 12), lastDay(year, 12)]
+          ? [current, key(year, 12), lastDay(year, 12)]
           : period === "next_year"
             ? [key(year + 1, 1), key(year + 1, 12), lastDay(year + 1, 12)]
-            : [null, null, null];
+            : period === "custom" && range && range.to >= current
+              ? [range.from > current ? range.from : current, range.to, lastDayOf(range.to)]
+              : [null, null, null];
   const ahead = from === null ? [] : months.filter((m) => m.month >= from && m.month <= to && (m.expectedClosings ?? 0) > 0);
-  const behind = monthsInPeriod(months, period, now).filter((m) => (m.unmarkedClosings ?? 0) > 0);
+  const behind = monthsInPeriod(months, period, now, custom).filter((m) => (m.unmarkedClosings ?? 0) > 0);
   return {
     expectedIncome: ahead.reduce((s, m) => s + (m.expectedIncome ?? 0), 0),
     expectedClosings: ahead.reduce((s, m) => s + (m.expectedClosings ?? 0), 0),

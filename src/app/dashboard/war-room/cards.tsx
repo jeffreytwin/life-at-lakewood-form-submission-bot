@@ -22,6 +22,7 @@ import {
   type GoalTarget,
   type PeriodOutlook,
   type PeriodTotals,
+  type CustomRange,
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { TaskPriority, WarRoomTask } from "@/lib/war-room/store";
@@ -725,6 +726,8 @@ export function StatusCard({
   error,
   period,
   onPeriod,
+  custom,
+  notBegun = null,
   source,
   year,
   now,
@@ -737,6 +740,17 @@ export function StatusCard({
   error: string | null;
   period: StatusPeriod;
   onPeriod: (p: StatusPeriod) => void;
+  /**
+   * The Custom period's months (Jeff, 2026-12-29), first and last, with the
+   * earliest and latest there are figures for: two month boxes show beside
+   * the list while Custom is picked. Without it, Custom isn't offered.
+   */
+  custom?: { range: CustomRange; min: string; max: string; onChange: (range: CustomRange) => void };
+  /**
+   * A period with no month begun yet, in words ("Jan–Mar 2027"): nothing is
+   * booked or spent in it, as with Next Year. Null or left out otherwise.
+   */
+  notBegun?: string | null;
   /** What the period still expects from the closings on the calendar; null with the sample figures */
   outlook?: PeriodOutlook | null;
   /** Opens the closings behind what is expected */
@@ -782,8 +796,9 @@ export function StatusCard({
       + {money(expected.expectedIncome)} expected by {by} · {closingsWord(expected.expectedClosings)}
     </button>
   ) : null;
-  const upcoming = period === "next_year";
-  const nextYear = year + 1;
+  const upcoming = period === "next_year" || notBegun !== null;
+  // What hasn't begun, in words: next year, or a custom range of months to come.
+  const nextYear = period === "next_year" ? String(year + 1) : (notBegun ?? String(year + 1));
   const tiles: { label: string; value: string; tone?: string; title?: string; sub?: React.ReactNode }[] = !totals
     ? []
     : upcoming
@@ -808,9 +823,10 @@ export function StatusCard({
           },
         ]
       : [
-          { label: "Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
-          { label: "Pre-Split", value: money(totals.preSplit), tone: "green", title: "Gross commission on contracts signed in the period" },
-          { label: "Post-Split", value: money(totals.postSplit), tone: "green", title: "Booked: your share on contracts signed in the period, closed or not" },
+          // Named for what they count (Jeff, 2026-12-29): booked, from the booked report, as against what has closed.
+          { label: "Booked Contracts", value: totals.contracts.toLocaleString(), title: "Contracts booked (executed) in the period" },
+          { label: "Pre-Split (Booked)", value: money(totals.preSplit), tone: "green", title: "Gross commission on contracts signed in the period" },
+          { label: "Post-Split (Booked)", value: money(totals.postSplit), tone: "green", title: "Booked: your share on contracts signed in the period, closed or not" },
           ...(totals.realizedIncome !== null
             ? [
                 // One figure for income, as for expenses (Jeff, 2026-12-21): what the closings that have closed brought
@@ -818,7 +834,8 @@ export function StatusCard({
                 // under it says how much of it that is. Never QuickBooks' income (Jeff, 2026-12-29).
                 realizedExpected > 0
                   ? {
-                      label: "Income · est.",
+                      // Realized income (Jeff, 2026-12-29: it was Income), "est." while part of it is still to come.
+                      label: "Realized Income · est.",
                       value: money(totals.realizedIncome + realizedExpected),
                       tone: "green",
                       title: `The ${money(totals.realizedIncome)} post-split on the period's closings that have closed, from Salesforce, and the ${money(realizedExpected)} still expected this month from closings to come`,
@@ -829,7 +846,7 @@ export function StatusCard({
                       ),
                     }
                   : {
-                      label: "Income Closed",
+                      label: "Realized Income",
                       value: money(totals.realizedIncome),
                       tone: "green",
                       title:
@@ -892,18 +909,40 @@ export function StatusCard({
         </span>
         <h3>Mission Status</h3>
         <SampleChip show={sample} />
-        <select
-          className="form-input wr-period"
-          value={period}
-          onChange={(e) => onPeriod(e.target.value as StatusPeriod)}
-          aria-label="Period"
-        >
-          {(Object.keys(PERIOD_LABELS) as StatusPeriod[]).map((p) => (
-            <option key={p} value={p}>
-              {PERIOD_LABELS[p]}
-            </option>
-          ))}
-        </select>
+        <div className="wr-period">
+          {period === "custom" && custom && (
+            <span className="wr-period-range" title="Whole months: booked contracts and QuickBooks' expenses are kept by the month">
+              <input
+                type="month"
+                className="form-input"
+                aria-label="From month"
+                value={custom.range.from}
+                min={custom.min}
+                max={custom.max}
+                onChange={(e) => e.target.value && custom.onChange({ ...custom.range, from: e.target.value })}
+              />
+              <span aria-hidden="true">to</span>
+              <input
+                type="month"
+                className="form-input"
+                aria-label="To month"
+                value={custom.range.to}
+                min={custom.min}
+                max={custom.max}
+                onChange={(e) => e.target.value && custom.onChange({ ...custom.range, to: e.target.value })}
+              />
+            </span>
+          )}
+          <select className="form-input" value={period} onChange={(e) => onPeriod(e.target.value as StatusPeriod)} aria-label="Period">
+            {(Object.keys(PERIOD_LABELS) as StatusPeriod[])
+              .filter((p) => p !== "custom" || custom)
+              .map((p) => (
+                <option key={p} value={p}>
+                  {PERIOD_LABELS[p]}
+                </option>
+              ))}
+          </select>
+        </div>
       </div>
       {error ? (
         <div className="wr-error">{error}</div>

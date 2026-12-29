@@ -6,7 +6,17 @@
  */
 
 import { daysInMonth, easternParts } from "./sample-metrics";
-import { paceStatus, type BookedFigures, type ExpenseCategory, type ExpenseEntry, type ExpenseProjection, type PaceStatus, type StatusPeriod } from "./metrics";
+import {
+  paceStatus,
+  shiftMonth,
+  type BookedFigures,
+  type CustomRange,
+  type ExpenseCategory,
+  type ExpenseEntry,
+  type ExpenseProjection,
+  type PaceStatus,
+  type StatusPeriod,
+} from "./metrics";
 
 /** Contracts whose lead source isn't one of the sites ("Personal Network"). */
 export const OTHER_SOURCES = "Other sources";
@@ -788,25 +798,48 @@ const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 
 /**
  * The months a period is held against: last month for this month, the
- * month before for last month, the quarter before for this quarter.
- * Nothing for the year to date, or when it would reach into last year.
+ * month before for last month, the quarter before for this quarter or
+ * last, and for a custom range the same number of months just before it.
+ * Nothing for the year so far or next year. They may reach into last
+ * year: whether there are figures for them is for the caller to see.
  */
-export function previousPeriodMonths(period: StatusPeriod, now: Date): string[] {
+export function previousPeriodMonths(period: StatusPeriod, now: Date, custom?: CustomRange | null): string[] {
   const { year, month } = easternParts(now);
-  const back = (n: number) => (month - n >= 1 ? [monthKey(year, month - n)] : []);
+  const current = monthKey(year, month);
+  const quarter = monthKey(year, Math.floor((month - 1) / 3) * 3 + 1);
+  /** `count` months in a row ending just before `before`. */
+  const run = (before: string, count: number) => Array.from({ length: count }, (_, i) => shiftMonth(before, i - count));
   switch (period) {
     case "month":
-      return back(1);
+      return run(current, 1);
     case "last_month":
-      return back(2);
-    case "quarter": {
-      const first = Math.floor((month - 1) / 3) * 3 + 1;
-      return first > 3 ? [monthKey(year, first - 3), monthKey(year, first - 2), monthKey(year, first - 1)] : [];
+      return run(shiftMonth(current, -1), 1);
+    case "quarter":
+      return run(quarter, 3);
+    case "last_quarter":
+      return run(shiftMonth(quarter, -3), 3);
+    case "custom": {
+      if (!custom) return [];
+      const [from, to] = custom.from <= custom.to ? [custom.from, custom.to] : [custom.to, custom.from];
+      const length = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
+      return run(from, length);
     }
     case "ytd":
     case "next_year":
       return [];
   }
+}
+
+/**
+ * A year's months from the first with anything in it: booked, spent or
+ * closed. Last year's months are put before this year's so a period can
+ * reach back (last quarter in January, a custom range), but only as far
+ * back as there are figures: months from before the hub kept any would
+ * read as nothing booked and nothing spent, which isn't so.
+ */
+export function monthsFromFirstFigure<M extends { contracts: number; adSpend: number; otherExpenses: number; realizedIncome?: number }>(months: M[]): M[] {
+  const first = months.findIndex((m) => m.contracts > 0 || m.adSpend !== 0 || m.otherExpenses !== 0 || (m.realizedIncome ?? 0) !== 0);
+  return first === -1 ? [] : months.slice(first);
 }
 
 /** How much of the month in progress has gone by, 0–1: a part month held against a whole one needs saying. */

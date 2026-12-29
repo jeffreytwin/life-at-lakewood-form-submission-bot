@@ -140,7 +140,8 @@ const siteColor = (name: string) => siteColors(`${name.toLowerCase().replace(/[^
 // separation, contrast on #1a1d27). Each series keeps its color wherever it shows.
 const SERIES = [
   { key: "booked", label: "Booked (post-split)", color: "#338ced" },
-  { key: "received", label: "Income closed", color: "#00b894" },
+  // Realized income (Jeff, 2026-12-29): what the closings that have closed brought in.
+  { key: "received", label: "Realized income", color: "#00b894" },
   { key: "spent", label: "Spent", color: "#e76624" },
 ] as const;
 
@@ -328,7 +329,7 @@ export function MoneyChart({
                         <div key={s.key} className="wr-chart-tip-row">
                           <span>
                             <i style={{ background: s.color }} aria-hidden="true" />
-                            {s.key === "received" ? "Income" : s.key === "spent" ? "Expenses" : s.label}
+                            {s.key === "received" ? "Realized income" : s.key === "spent" ? "Expenses" : s.label}
                           </span>
                           <b>{money(d[s.key] + (s.key === "received" ? d.expected : 0))}</b>
                         </div>
@@ -364,7 +365,7 @@ export function MoneyChart({
                 {!ahead && <th style={NUM}>Booked (post-split)</th>}
                 {!ahead && hasReceived && (
                   <th style={NUM} title="Post-split on the month's closings, by Estimated Close Date in Salesforce: those that have closed, and those still to come">
-                    Income
+                    Realized Income
                   </th>
                 )}
                 {ahead && <th style={NUM}>Closings to come</th>}
@@ -680,7 +681,7 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
           {/* Income and expenses each as one figure, what is expected or estimated counted in; the line under the tiles says how much that is. */}
           {(m.realizedIncome !== undefined || expectedClosings > 0) && (
             <div>
-              <span>{expectedClosings > 0 ? "Income · est." : "Income closed"}</span>
+              <span>{expectedClosings > 0 ? "Realized income · est." : "Realized income"}</span>
               <b>{money((m.realizedIncome ?? 0) + (m.expectedIncome ?? 0))}</b>
             </div>
           )}

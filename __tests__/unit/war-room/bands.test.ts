@@ -8,6 +8,7 @@ import {
   contractsOf,
   goalSettingNames,
   monthExpenses,
+  monthsFromFirstFigure,
   agentStandings,
   buildExpenseMonths,
   buildPeopleMonths,
@@ -407,7 +408,31 @@ describe("where the money goes", () => {
     expect(previousPeriodMonths("last_month", now)).toEqual(["2026-10"]);
     expect(previousPeriodMonths("quarter", now)).toEqual(["2026-07", "2026-08", "2026-09"]);
     expect(previousPeriodMonths("ytd", now)).toEqual([]);
-    expect(previousPeriodMonths("month", new Date("2026-01-10T15:00:00Z"))).toEqual([]);
+    expect(previousPeriodMonths("next_year", now)).toEqual([]);
+    // Last quarter against the quarter before it.
+    expect(previousPeriodMonths("last_quarter", now)).toEqual(["2026-04", "2026-05", "2026-06"]);
+    // A custom range against the same number of months just before it, whichever way round it was given.
+    expect(previousPeriodMonths("custom", now, { from: "2026-10", to: "2026-11" })).toEqual(["2026-08", "2026-09"]);
+    expect(previousPeriodMonths("custom", now, { from: "2026-11", to: "2026-10" })).toEqual(["2026-08", "2026-09"]);
+    expect(previousPeriodMonths("custom", now, { from: "2026-02", to: "2026-02" })).toEqual(["2026-01"]);
+    expect(previousPeriodMonths("custom", now)).toEqual([]);
+    // In January they reach into last year; whether there are figures for them is the page's to see.
+    const jan = new Date("2027-01-10T15:00:00Z");
+    expect(previousPeriodMonths("month", jan)).toEqual(["2026-12"]);
+    expect(previousPeriodMonths("last_month", jan)).toEqual(["2026-11"]);
+    expect(previousPeriodMonths("quarter", jan)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(previousPeriodMonths("last_quarter", jan)).toEqual(["2026-07", "2026-08", "2026-09"]);
+    expect(previousPeriodMonths("custom", jan, { from: "2026-12", to: "2027-01" })).toEqual(["2026-10", "2026-11"]);
+  });
+
+  it("puts last year's months before this year's only from the first with anything in it", () => {
+    const month = (m: string, over: Record<string, number> = {}) => ({ month: m, contracts: 0, adSpend: 0, otherExpenses: 0, ...over });
+    const year = [month("2026-01"), month("2026-02"), month("2026-03", { otherExpenses: 900 }), month("2026-04"), month("2026-05", { contracts: 2 })];
+    // The months before the hub kept anything would read as nothing booked and nothing spent, which isn't so.
+    expect(monthsFromFirstFigure(year).map((m) => m.month)).toEqual(["2026-03", "2026-04", "2026-05"]);
+    expect(monthsFromFirstFigure([month("2025-01"), month("2025-02")])).toEqual([]);
+    expect(monthsFromFirstFigure([month("2026-01", { realizedIncome: 500 })])).toHaveLength(1);
+    expect(monthsFromFirstFigure([])).toEqual([]);
   });
 });
 

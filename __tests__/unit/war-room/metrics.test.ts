@@ -13,6 +13,7 @@ import {
   paceStatus,
   periodOutlook,
   periodTotals,
+  shiftMonth,
   yearElapsed,
   yearElapsedThrough,
   type BookedFigures,
@@ -216,11 +217,30 @@ describe("periods", () => {
     expect(monthsInPeriod(months, "last_month", NOW).map((m) => m.month)).toEqual(["2026-10"]);
     expect(monthsInPeriod(months, "quarter", NOW).map((m) => m.month)).toEqual(["2026-10", "2026-11"]);
     expect(monthsInPeriod(months, "ytd", NOW)).toHaveLength(11);
+    // Last quarter: the three months before this quarter's first.
+    expect(monthsInPeriod(months, "last_quarter", NOW).map((m) => m.month)).toEqual(["2026-07", "2026-08", "2026-09"]);
+    // A custom range: its months, whichever way round it is given, and only the ones there are.
+    expect(monthsInPeriod(months, "custom", NOW, { from: "2026-03", to: "2026-05" }).map((m) => m.month)).toEqual(["2026-03", "2026-04", "2026-05"]);
+    expect(monthsInPeriod(months, "custom", NOW, { from: "2026-05", to: "2026-03" }).map((m) => m.month)).toEqual(["2026-03", "2026-04", "2026-05"]);
+    expect(monthsInPeriod(months, "custom", NOW, { from: "2025-11", to: "2026-02" }).map((m) => m.month)).toEqual(["2026-01", "2026-02"]);
+    expect(monthsInPeriod(months, "custom", NOW, { from: "2026-06", to: "2026-06" }).map((m) => m.month)).toEqual(["2026-06"]);
+    expect(monthsInPeriod(months, "custom", NOW)).toEqual([]);
+    expect(shiftMonth("2026-10", -3)).toBe("2026-07");
+    expect(shiftMonth("2027-01", -1)).toBe("2026-12");
+    expect(shiftMonth("2026-12", 2)).toBe("2027-02");
   });
 
   it("has no last month in January: that's last year's numbers", () => {
     const jan = new Date("2026-01-15T15:00:00Z");
     expect(monthsInPeriod(monthlyMetrics(2026, jan), "last_month", jan)).toEqual([]);
+    // With last year's months given too, last month and last quarter reach back into them.
+    const jan27 = new Date("2027-01-10T15:00:00Z");
+    const both = [...monthlyMetrics(2026, jan27), ...monthlyMetrics(2027, jan27)];
+    expect(both).toHaveLength(13);
+    expect(monthsInPeriod(both, "last_month", jan27).map((m) => m.month)).toEqual(["2026-12"]);
+    expect(monthsInPeriod(both, "last_quarter", jan27).map((m) => m.month)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(monthsInPeriod(both, "quarter", jan27).map((m) => m.month)).toEqual(["2027-01"]);
+    expect(monthsInPeriod(both, "ytd", jan27).map((m) => m.month)).toEqual(["2027-01"]);
   });
 
   it("works out ROAS, and none with no spend", () => {
@@ -375,6 +395,20 @@ describe("income still expected from the closings on the calendar", () => {
       unmarkedClosings: 1,
       unmarkedMonths: ["2026-11"],
     });
+    // Last quarter is over too.
+    expect(periodOutlook(all, "last_quarter", DEC)).toMatchObject({ expectedIncome: 0, expectedClosings: 0, through: null });
+    // A custom range that hasn't ended expects what is still to come to its last day: from today when it has begun...
+    expect(periodOutlook(all, "custom", DEC, { from: "2026-11", to: "2027-01" })).toMatchObject({
+      expectedIncome: 18000.25,
+      expectedClosings: 3,
+      expectedMonths: ["2026-12", "2027-01"],
+      through: "2027-01-31",
+      unmarkedClosings: 3,
+    });
+    // ...and from its first month when it hasn't.
+    expect(periodOutlook(all, "custom", DEC, { from: "2027-04", to: "2027-06" })).toMatchObject({ expectedIncome: 3500, expectedClosings: 2, expectedMonths: ["2027-04"], through: "2027-06-30", unmarkedClosings: 0 });
+    // One that is over expects nothing, and still says what closed unmarked in it.
+    expect(periodOutlook(all, "custom", DEC, { from: "2026-10", to: "2026-11" })).toMatchObject({ expectedIncome: 0, through: null, unmarkedIncome: 3000, unmarkedMonths: ["2026-11"] });
     // Next year: its closings, and never the year after's.
     expect(periodOutlook(all, "next_year", DEC)).toEqual({
       expectedIncome: 11500,
