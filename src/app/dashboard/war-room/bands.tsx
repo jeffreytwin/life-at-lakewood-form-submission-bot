@@ -1675,7 +1675,8 @@ export function AgentPerformanceBand({
                 `The totals include ${count(hiddenContracts)} ${hiddenContracts === 1 ? "contract" : "contracts"} booked by ${inactive.length === 1 ? "an agent who has" : "agents who have"} left, hidden above. `}
               {offTable > 0 &&
                 `The totals leave out ${count(offTable)} ${offTable === 1 ? "contract" : "contracts"} booked in the period by people who aren't on this table. `}
-              Open an agent for their contracts in the period. Contracts, post-split, commission and deal size follow the period above. Close rates are
+              Only people on Salesforce&apos;s Close Rate (Trailing 12 Months) report are listed. Open an agent for their contracts in the period.
+              Contracts, post-split, commission and deal size follow the period above. Close rates are
               Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
               {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
               so far against the goal.

@@ -242,6 +242,53 @@ export async function saveAllTimeCloseRates(rates: { salesforceUserId: string; r
   return updated;
 }
 
+/**
+ * Which agents to mark as on the close rate report and which as off it,
+ * given the Salesforce user ids the report named: every agent with one of
+ * those ids is on, every other agent with a Salesforce user id is off, and
+ * an agent with none (the frontlines bot) is left alone. Only the ones
+ * whose mark would change are returned.
+ */
+export function closeRateReportMarks(
+  agents: { id: string; salesforceUserId: string | null; onCloseRateReport: boolean | null }[],
+  namedIds: string[],
+): { on: string[]; off: string[] } {
+  const named = new Set(namedIds);
+  const marks = { on: [] as string[], off: [] as string[] };
+  for (const a of agents) {
+    if (!a.salesforceUserId) continue;
+    const on = named.has(a.salesforceUserId);
+    if (a.onCloseRateReport !== on) (on ? marks.on : marks.off).push(a.id);
+  }
+  return marks;
+}
+
+/**
+ * Marks who is on the close rate report after it has come through
+ * (webhooks/close-rates): the War Room leaves off its Agent Performance
+ * table anyone who isn't (Jeff, 2026-12-29). A report that names nobody
+ * marks nobody: that is a report gone wrong, not a team gone.
+ */
+export async function markCloseRateReport(namedIds: string[]): Promise<{ on: number; off: number }> {
+  if (namedIds.length === 0) return { on: 0, off: 0 };
+  const { data, error } = await supabase.from("agents").select("id, salesforce_user_id, on_close_rate_report");
+  if (error) throw error;
+  const marks = closeRateReportMarks(
+    (data ?? []).map((r) => ({
+      id: r.id as string,
+      salesforceUserId: (r.salesforce_user_id as string | null) ?? null,
+      onCloseRateReport: typeof r.on_close_rate_report === "boolean" ? r.on_close_rate_report : null,
+    })),
+    namedIds,
+  );
+  for (const [ids, on] of [[marks.on, true], [marks.off, false]] as const) {
+    if (ids.length === 0) continue;
+    const { error: failed } = await supabase.from("agents").update({ on_close_rate_report: on }).in("id", ids);
+    if (failed) throw failed;
+  }
+  return { on: marks.on.length, off: marks.off.length };
+}
+
 // A year's contracts run to a few hundred rows, well inside the API's
 // 1,000-row page; .range asks for more in case that grows.
 const MAX_ROWS = 5000;
@@ -538,6 +585,12 @@ export interface RosterAgent {
   closeRate12m: number;
   /** Salesforce's close rate over all time, 0–1; 0 until that report is connected */
   closeRateAllTime: number;
+  /**
+   * On Salesforce's Close Rate (Trailing 12 Months) report the last time
+   * it came through (migration 119). Null is not known: no Salesforce
+   * user id, or the report hasn't spoken for them yet.
+   */
+  onCloseRateReport: boolean | null;
 }
 
 /** Every agent in the hub, the frontlines bot included. */
@@ -545,10 +598,11 @@ export async function listAgentRoster(): Promise<RosterAgent[]> {
   const { data, error } = await supabase
     .from("agents")
     .select(
-      "name, is_active, is_frontlines, salesforce_user_id, start_date, photo_url, photo_thumb_url, close_rate_trailing_12m, close_rate_all_time",
+      "name, is_active, is_frontlines, salesforce_user_id, start_date, photo_url, photo_thumb_url, close_rate_trailing_12m, close_rate_all_time, on_close_rate_report",
     );
   if (error) throw error;
   return (data ?? []).map((r) => ({
+    onCloseRateReport: typeof r.on_close_rate_report === "boolean" ? r.on_close_rate_report : null,
     name: r.name,
     isActive: r.is_active,
     isFrontlines: r.is_frontlines,

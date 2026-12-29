@@ -463,6 +463,12 @@ function rookieUntil(startDate: string): string {
  * which for most of the team is the day the hub began. The overall close
  * rate is null until `allTimeReady`: the hub holds 0 for everyone before
  * that report first comes through, which is not a close rate of zero.
+ *
+ * An agent who is not on Salesforce's Close Rate (Trailing 12 Months)
+ * report is left out altogether (Jeff, 2026-12-29: "If they're not on the
+ * report, they don't show up"): the hub would otherwise show the last
+ * rate it happened to hold for them. Only an agent marked as off the
+ * report goes; one it hasn't spoken for yet stays.
  */
 export function agentStandings(
   agents: {
@@ -473,12 +479,13 @@ export function agentStandings(
     photo?: string | null;
     closeRate12m?: number;
     closeRateAllTime?: number;
+    onCloseRateReport?: boolean | null;
   }[],
   today: string,
   allTimeReady = false,
 ): AgentStanding[] {
   return agents
-    .filter((a) => !a.isFrontlines)
+    .filter((a) => !a.isFrontlines && a.onCloseRateReport !== false)
     .map((a) => {
       const started = a.startDate && /^\d{4}-\d{2}-\d{2}$/.test(a.startDate) ? a.startDate : null;
       return {
@@ -550,8 +557,12 @@ export const OFF_AGENT_PERFORMANCE: string[] = ["Lynn Brown"];
 const offAgentPerformance = new Set(OFF_AGENT_PERFORMANCE.map((name) => personKey(name)));
 
 /**
- * The Agent Performance table: everyone who booked a contract in `months`,
- * biggest post-split first, then the active agents who haven't, by name.
+ * The Agent Performance table: every agent who booked a contract in
+ * `months`, biggest post-split first, then the active agents who haven't,
+ * by name. Someone who booked and isn't among `agents` is left off (Jeff,
+ * 2026-12-29): `agents` are the people on Salesforce's close rate report
+ * (agentStandings), and whoever isn't on it doesn't show up. With no
+ * agents at all (the Agents page couldn't be read) nobody is left off.
  * Contracts, post-split, commission and deal size are for `months`; the
  * goal is for the year and pace is the year so far against it, in
  * contracts or in commission to the agent as the goal is, whatever the
@@ -608,6 +619,7 @@ export function agentPerformance(input: {
 
   const booked = sumPeople(input.people, input.months)
     .filter((p) => !offAgentPerformance.has(personKey(p.name)))
+    .filter((p) => input.agents.length === 0 || standing.has(personKey(p.name)))
     .map(row);
   const listed = new Set(booked.map((r) => personKey(r.name)));
   const waiting = input.agents

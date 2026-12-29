@@ -182,7 +182,7 @@ describe("the bands, rendered", () => {
     expect(html).toMatch(/<button type="button" class="btn btn-secondary btn-sm" aria-pressed="false">Show 1 inactive agent<\/button>/);
     expect(html).toContain("The totals include 2 contracts booked by an agent who has left, hidden above.");
     const foot = html.slice(html.indexOf("<tfoot>"), html.indexOf("</tfoot>"));
-    expect([...foot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1]).slice(0, 2)).toEqual(["Totals", "8"]);
+    expect([...foot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1]).slice(0, 2)).toEqual(["Totals", "6"]);
     // Under the table: the three medians, of the active agents' 12-month close rates, and the two buttons' first.
     for (const label of ["Median 12-Month Close Rate", "Median Rookie Close Rate", "Median Veteran Close Rate"]) expect(html).toContain(`<div class="wr-tile-label">${label}</div>`);
     expect(html).toMatch(/Median Rookie Close Rate<\/div><div class="wr-tile-value">4\.1%<\/div><div class="wr-tile-note">1 rookie<\/div>/);
@@ -193,9 +193,10 @@ describe("the bands, rendered", () => {
     // Ben's goal is commission to the agent: $15,000 of $40,000 with half the year gone.
     expect(row("Ben Ortiz")).toContain("$15K / $40K");
     expect(row("Ben Ortiz")).toContain("Behind");
-    // Not on the Agents page: an initial for a picture, no tag.
-    expect(row("Cy Lane")).toContain(">C</span>");
-    expect(row("Cy Lane")).not.toContain("wr-tag ");
+    // Cy booked and is no agent on the close rate report: he doesn't show up (Jeff, 2026-12-29), and the note says his contracts are left out.
+    expect(html).not.toContain("Cy Lane");
+    expect(html).toContain("The totals leave out 2 contracts booked in the period by people who aren&#x27;t on this table.");
+    expect(html).toContain("Only people on Salesforce&#x27;s Close Rate (Trailing 12 Months) report are listed.");
     // An active agent with no contracts in the period is still listed.
     expect(html).toContain(">Di Moss<");
     expect(html).not.toContain("fills in the next time");

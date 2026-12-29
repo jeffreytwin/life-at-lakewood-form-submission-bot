@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
 import { parseCloseRateReport } from "@/lib/salesforce/parse-close-rate-report";
+import { markCloseRateReport } from "@/lib/war-room/store";
 
 // Format 1: Pre-formatted agent array (original format)
 const preformattedPayloadSchema = z.object({
@@ -185,6 +186,17 @@ export async function POST(request: NextRequest) {
           created++;
         }
       }
+    }
+
+    // Who is on the report and who has dropped off it, for the War Room's Agent Performance table (Jeff,
+    // 2026-12-29: "If they're not on the report, they don't show up"). Not being able to mark it doesn't undo the rates.
+    try {
+      const marked = await markCloseRateReport(agentUpdates.map((a) => a.salesforce_user_id));
+      if (marked.on > 0 || marked.off > 0) logger.info("Close rate report: who is on it changed", marked);
+    } catch (markError) {
+      logger.warn("Marking who is on the close rate report failed", {
+        error: markError instanceof Error ? markError.message : String(markError),
+      });
     }
 
     logger.info("Close rates synced", { updated, created, skipped, total: agentUpdates.length });
