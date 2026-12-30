@@ -7,6 +7,7 @@ import {
   contractGoalsTotal,
   contractsOf,
   goalSettingNames,
+  goalSettingPeople,
   monthExpenses,
   monthsFromFirstFigure,
   agentStandings,
@@ -300,6 +301,32 @@ describe("agent performance", () => {
     expect(table(roster.map((a) => (a.name === "Ada Park" || a.name === "Di Moss" ? { ...a, onCloseRateReport: false } : a)))).toEqual(["Ben Ortiz", "Cy Lane"]);
     // The Agents page couldn't be read: nobody is known to be off the report, so everyone who booked is listed.
     expect(table([])).toEqual(["Ada Park", "Not set", "Ben Ortiz"]);
+  });
+
+  it("lets a new agent have a goal before they are on the close rate report, and lists them in the year they have one", () => {
+    // Eve and Flo are not on the report: Eve is new, Flo has left.
+    const agents = agentStandings(
+      [
+        ...roster,
+        { name: "Eve Nash", isActive: true, startDate: "2026-12-10", closeRate12m: 0.9, onCloseRateReport: false },
+        { name: "Flo Reed", isActive: false, startDate: null, onCloseRateReport: false },
+        { name: "Lynn Brown", isActive: true, startDate: null, onCloseRateReport: false },
+      ],
+      "2026-12-18",
+    );
+    const table = (goals: Parameters<typeof agentPerformance>[0]["goals"]) =>
+      agentPerformance({ people: buildPeopleMonths(contracts, 2026), months: ["2026-02"], yearMonths: ["2026-01", "2026-02"], agents, goals, yearShare: 0.5 });
+    // No goal this year: off this year's table, but there to be given next year's.
+    const now = table([]);
+    expect(now.map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss"]);
+    const settable = goalSettingPeople(now, agents);
+    expect(settable.map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss", "Eve Nash"]);
+    expect(goalSettingNames(settable, 2027, 2026)).toContain("Eve Nash");
+    // With one for the year shown, she is on the table, once, with no close rate: the hub's is not Salesforce's.
+    const withGoal = table([{ name: "eve nash", kind: "contracts", target: 15 }]);
+    expect(withGoal.map((r) => r.name)).toEqual(["Ada Park", "Cy Lane", "Di Moss", "Eve Nash"]);
+    expect(withGoal[3]).toMatchObject({ contracts: 0, closeRate12m: null, goal: { kind: "contracts", target: 15 }, standing: { rookie: true } });
+    expect(goalSettingPeople(withGoal, agents)).toHaveLength(4);
   });
 
   it("lists an agent who has left only for what they booked, and an active one even with nothing yet", () => {

@@ -446,6 +446,8 @@ export interface AgentStanding {
   closeRate12m: number | null;
   /** Salesforce's close rate over all time, 0–1; null until that report has come through */
   closeRateAllTime: number | null;
+  /** Active, but not on Salesforce's close rate report: on the table only with a goal for the year (Jeff, 2026-12-30) */
+  offReport?: boolean;
 }
 
 /** The day twelve months after "2026-01-31", as "2027-01-31" (a Feb 29 start runs to Mar 1). */
@@ -465,10 +467,12 @@ function rookieUntil(startDate: string): string {
  * that report first comes through, which is not a close rate of zero.
  *
  * An agent who is not on Salesforce's Close Rate (Trailing 12 Months)
- * report is left out altogether (Jeff, 2026-12-29: "If they're not on the
- * report, they don't show up"): the hub would otherwise show the last
- * rate it happened to hold for them. Only an agent marked as off the
- * report goes; one it hasn't spoken for yet stays.
+ * report is left out (Jeff, 2026-12-29: "If they're not on the report,
+ * they don't show up"): the hub would otherwise show the last rate it
+ * happened to hold for them. Only an agent marked as off the report goes;
+ * one it hasn't spoken for yet stays. An active one is kept here, marked
+ * `offReport` and with no close rates, for the goals: a new agent isn't on
+ * the report yet and can still be given one (Jeff, 2026-12-30).
  */
 export function agentStandings(
   agents: {
@@ -485,16 +489,18 @@ export function agentStandings(
   allTimeReady = false,
 ): AgentStanding[] {
   return agents
-    .filter((a) => !a.isFrontlines && a.onCloseRateReport !== false)
+    .filter((a) => !a.isFrontlines && (a.isActive || a.onCloseRateReport !== false))
     .map((a) => {
+      const offReport = a.onCloseRateReport === false;
       const started = a.startDate && /^\d{4}-\d{2}-\d{2}$/.test(a.startDate) ? a.startDate : null;
       return {
         name: a.name,
         inactive: !a.isActive,
         rookie: a.isActive && started !== null && started <= today && today < rookieUntil(started),
         photo: a.photo ?? null,
-        closeRate12m: a.closeRate12m ?? null,
-        closeRateAllTime: allTimeReady ? (a.closeRateAllTime ?? null) : null,
+        closeRate12m: offReport ? null : (a.closeRate12m ?? null),
+        closeRateAllTime: allTimeReady && !offReport ? (a.closeRateAllTime ?? null) : null,
+        ...(offReport && { offReport }),
       };
     });
 }
@@ -561,7 +567,8 @@ const offAgentPerformance = new Set(OFF_AGENT_PERFORMANCE.map((name) => personKe
  * `months`, biggest post-split first, then the active agents who haven't,
  * by name. Someone who booked and isn't among `agents` is left off (Jeff,
  * 2026-12-29): `agents` are the people on Salesforce's close rate report
- * (agentStandings), and whoever isn't on it doesn't show up. With no
+ * (agentStandings), and whoever isn't on it doesn't show up, unless they
+ * are active and have a goal for the year (Jeff, 2026-12-30). With no
  * agents at all (the Agents page couldn't be read) nobody is left off.
  * Contracts, post-split, commission and deal size are for `months`; the
  * goal is for the year and pace is the year so far against it, in
@@ -581,10 +588,11 @@ export function agentPerformance(input: {
   /** The share of the year gone by, 0–1 */
   yearShare: number;
 }): AgentRow[] {
-  const standing = new Map(input.agents.map((a) => [personKey(a.name), a]));
   const goals = new Map(
     input.goals.filter((g) => g.target > 0).map((g) => [personKey(g.name), { kind: g.kind, target: g.target }]),
   );
+  const agents = input.agents.filter((a) => !a.offReport || goals.has(personKey(a.name)));
+  const standing = new Map(agents.map((a) => [personKey(a.name), a]));
   const ytd = new Map(sumPeople(input.people, input.yearMonths).map((p) => [personKey(p.name), p]));
 
   const row = (p: PersonTotals): AgentRow => {
@@ -622,7 +630,7 @@ export function agentPerformance(input: {
     .filter((p) => input.agents.length === 0 || standing.has(personKey(p.name)))
     .map(row);
   const listed = new Set(booked.map((r) => personKey(r.name)));
-  const waiting = input.agents
+  const waiting = agents
     .filter((a) => !a.inactive && !listed.has(personKey(a.name)) && !offAgentPerformance.has(personKey(a.name)))
     .map((a) => row({ name: a.name, contracts: 0, preSplit: 0, postSplit: 0, avgDealSize: null, agentCommission: null }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -656,6 +664,24 @@ export function contractGoalsTotal(goals: ({ kind: AgentGoalKind; target: number
     }
   }
   return total;
+}
+
+/**
+ * The people goals can be set for: everyone on the Agent Performance table,
+ * then the active agents who aren't on it because Salesforce's close rate
+ * report doesn't have them yet, by name. A new agent gets a goal before
+ * they are on that report (Jeff, 2026-12-30).
+ */
+export function goalSettingPeople(
+  rows: AgentRow[],
+  agents: AgentStanding[],
+): Pick<AgentRow, "name" | "standing" | "goal">[] {
+  const listed = new Set(rows.map((r) => personKey(r.name)));
+  const notYet = agents
+    .filter((a) => a.offReport && !a.inactive && !listed.has(personKey(a.name)) && !offAgentPerformance.has(personKey(a.name)))
+    .map((a) => ({ name: a.name, standing: a, goal: null }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return [...rows, ...notYet];
 }
 
 /**

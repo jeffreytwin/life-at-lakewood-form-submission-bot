@@ -22,6 +22,7 @@ import {
   closeRateStanding,
   contractGoalsTotal,
   goalSettingNames,
+  goalSettingPeople,
   locationPerformance,
   monthExpenses,
   sumPeople,
@@ -1295,6 +1296,8 @@ export function AgentPerformanceBand({
       }),
     [rows, months, year, agents, goals, yearShare],
   );
+  // Goals are set for the new agents too, who aren't on the table until they have one (Jeff, 2026-12-30).
+  const goalPeople = useMemo(() => goalSettingPeople(people, agents), [people, agents]);
   type AgentKey =
     | "name"
     | "contracts"
@@ -1371,7 +1374,7 @@ export function AgentPerformanceBand({
         {!nextYear && <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />}
         {/* The period is this year's: next year's tab has none. */}
         <span className="wr-band-period">{shown === year || nextYear ? periodLabel : ""}</span>
-        <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || people.length === 0}>
+        <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || goalPeople.length === 0}>
           ✎ Edit Goals
         </button>
       </FoldHead>
@@ -1384,7 +1387,7 @@ export function AgentPerformanceBand({
           ) : nextGoals === null ? (
             <div className="wr-empty">Loading…</div>
           ) : (
-            <UpcomingAgentGoals year={shown} thisYear={year} people={people} goals={nextGoals} yearTotals={yearTotals} onSet={() => setEditing(true)} />
+            <UpcomingAgentGoals year={shown} thisYear={year} people={goalPeople} goals={nextGoals} yearTotals={yearTotals} onSet={() => setEditing(true)} />
           )
         ) : people.length === 0 ? (
           <div className="wr-empty">No contracts booked in this period yet.</div>
@@ -1560,7 +1563,7 @@ export function AgentPerformanceBand({
         <EditAgentGoalsModal
           year={year}
           openOn={shown}
-          people={people}
+          people={goalPeople}
           goals={goals}
           onClose={() => setEditing(false)}
           onSaved={() => {
@@ -1592,7 +1595,7 @@ export function UpcomingAgentGoals({
 }: {
   year: number;
   thisYear: number;
-  /** Everyone on this year's table, with their goal for it */
+  /** Everyone on this year's table and the new agents (goalSettingPeople), with their goal for it */
   people: Pick<AgentRow, "name" | "standing" | "goal">[];
   /** The goals set for `year`, everyone's */
   goals: AgentGoal[];
@@ -1900,7 +1903,7 @@ function EditAgentGoalsModal({
   year: number;
   /** The year the window opens on: the tab the card is showing */
   openOn?: number;
-  /** Everyone on the table */
+  /** Everyone on the table, and the new agents who aren't on it yet (goalSettingPeople) */
   people: Pick<AgentRow, "name" | "standing">[];
   /** The year in progress's goals, everyone's */
   goals: AgentGoal[];
