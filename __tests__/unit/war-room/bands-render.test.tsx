@@ -51,42 +51,22 @@ describe("the bands, rendered", () => {
     expect(band({ deals: null })).toContain("Loading…");
   });
 
-  it("offers to connect Google Ads until it is, then reads its spend on Refresh", () => {
+  it("reads Google Ads spend on Refresh once signed in, and never asks to connect it", () => {
     const feeds = [
       { label: "Salesforce contracts", asOf: "2026-12-28T17:24:12Z" },
       { label: "Google Ads", asOf: "2026-12-15T17:49:09Z" },
     ];
-    const line = (googleAds: { connected: boolean; error: string | null } | null, note?: { ok: boolean; text: string }) =>
-      renderToStaticMarkup(createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds, googleAdsNote: note }));
+    const line = (googleAds: { connected: boolean; error: string | null } | null) =>
+      renderToStaticMarkup(createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds }));
 
-    const before = line({ connected: false, error: null });
-    expect(before).toContain("Connect Google Ads");
-    expect(before).toContain('href="/api/internal/war-room/google-ads/connect"');
-    expect(before).toContain(">Refresh Salesforce contracts<");
-
-    const connected = line({ connected: true, error: null }, { ok: true, text: "Google Ads connected. Spend read for Life At Lakewood." });
-    expect(connected).not.toContain("Connect Google Ads");
-    expect(connected).toContain(">Refresh Salesforce contracts and Google Ads spend<");
-    expect(connected).toContain("Spend read for Life At Lakewood.");
-
-    const failing = line({ connected: true, error: "Token has been expired or revoked." });
-    expect(failing).toContain("Reconnect Google Ads");
-    expect(failing).toContain("Token has been expired or revoked.");
-
-    // With a Zap to ask, Refresh brings QuickBooks' expenses too, and the button says so (Jeff, 2026-12-29).
-    const everything = renderToStaticMarkup(
-      createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds: { connected: true, error: null }, quickbooksToo: true }),
-    );
-    expect(everything).toContain(">Refresh Salesforce contracts, QuickBooks expenses and Google Ads spend<");
-    const books = renderToStaticMarkup(
-      createElement(FreshnessLine, { feeds, onPullContracts: () => {}, googleAds: { connected: false, error: null }, quickbooksToo: true }),
-    );
-    expect(books).toContain(">Refresh Salesforce contracts and QuickBooks expenses<");
-
-    // A hub that says nothing of Google Ads: the line as it was.
-    const silent = line(null);
-    expect(silent).not.toContain("Google Ads</a>");
-    expect(silent).toContain(">Refresh Salesforce contracts<");
+    // The button to connect it came off (Jeff, 2026-12-29), signed in or not.
+    const html = [line(null), line({ connected: false, error: null }), line({ connected: true, error: "Token has been expired or revoked." })];
+    for (const each of html) {
+      expect(each).not.toMatch(/connect Google Ads/i);
+      expect(each).not.toContain("/google-ads/connect");
+    }
+    expect(html[1]).toContain(">Refresh Salesforce contracts<");
+    expect(line({ connected: true, error: null })).toContain(">Refresh Salesforce contracts and Google Ads spend<");
   });
 
   it("shows each line as something to open, the set-aside section, and profit or loss by month", () => {
@@ -183,13 +163,8 @@ describe("the bands, rendered", () => {
     expect(html).toContain("The totals include 2 contracts booked by an agent who has left, hidden above.");
     const foot = html.slice(html.indexOf("<tfoot>"), html.indexOf("</tfoot>"));
     expect([...foot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1]).slice(0, 2)).toEqual(["Totals", "6"]);
-    // Under the table: the three medians, of the active agents' 12-month close rates, and the two buttons' first.
-    for (const label of ["Median 12-Month Close Rate", "Median Rookie Close Rate", "Median Veteran Close Rate"]) expect(html).toContain(`<div class="wr-tile-label">${label}</div>`);
-    expect(html).toMatch(/Median Rookie Close Rate<\/div><div class="wr-tile-value">4\.1%<\/div><div class="wr-tile-note">1 rookie<\/div>/);
-    expect(html).toMatch(/Median Veteran Close Rate<\/div><div class="wr-tile-value">4\.1%<\/div><div class="wr-tile-note">2 veterans<\/div>/);
-    expect(html).toContain(">Generate insights</button>");
-    // Nothing from Claude yet, so nothing to clear.
-    expect(html).not.toContain("Clear insights");
+    // The insights went to a section of their own, AI Recommendations, and the medians with them (Jeff, 2026-12-29).
+    expect(html).not.toMatch(/insights|Median/i);
     // Ben's goal is commission to the agent: $15,000 of $40,000 with half the year gone.
     expect(row("Ben Ortiz")).toContain("$15K / $40K");
     expect(row("Ben Ortiz")).toContain("Behind");
