@@ -163,7 +163,7 @@ describe("the bands, rendered", () => {
     expect(html).toContain("The totals include 2 contracts booked by an agent who has left, hidden above.");
     const foot = html.slice(html.indexOf("<tfoot>"), html.indexOf("</tfoot>"));
     expect([...foot.matchAll(/<td[^>]*>([^<]*)/g)].map((m) => m[1]).slice(0, 2)).toEqual(["Totals", "6"]);
-    // The insights went to a section of their own, AI Recommendations, and the medians with them (Jeff, 2026-12-29).
+    // The insights and their medians are gone (Jeff, 2026-12-29).
     expect(html).not.toMatch(/insights|Median/i);
     // Ben's goal is commission to the agent: $15,000 of $40,000 with half the year gone.
     expect(row("Ben Ortiz")).toContain("$15K / $40K");

@@ -1,3 +1,6 @@
+-- (The section came off the War Room the same day, Jeff, 2026-12-29: nothing
+-- reads or writes these tables any more. They are left as they were.)
+--
 -- 120: AI Recommendations in the War Room (Jeff, 2026-12-29): once a week,
 -- and whenever someone presses the button, Claude reads the War Room's
 -- numbers with the form submissions' and the emails', and writes a handful
