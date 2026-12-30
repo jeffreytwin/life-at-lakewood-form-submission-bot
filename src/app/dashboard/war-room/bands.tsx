@@ -42,7 +42,6 @@ import {
   type SiteTotals,
 } from "@/lib/war-room/bands";
 import type { ExpenseItem } from "@/lib/war-room/expense-items";
-import { agentObservations, closeRateMedians, insightFacts, type GeneratedInsight, type MedianRate } from "@/lib/war-room/insights";
 import { EXPENSE_LABELS, expectedCloseDate, hasClosed, isClosedWon, monthLabel } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
 import { siteColors } from "../listings/format";
@@ -890,16 +889,17 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
  * Where The Money Goes and Agent Performance are folded when the page
  * loads, and open at a click on the title bar. Folded, the body is hidden
  * and not dropped, so what was sorted or picked in it is as it was left.
+ * AI Recommendations folds too, but starts open (Jeff, 2026-12-29).
  */
-function useFold() {
-  const [open, setOpen] = useState(false);
+export function useFold(openAtFirst = false) {
+  const [open, setOpen] = useState(openAtFirst);
   return { open, bodyId: useId(), toggle: () => setOpen((o) => !o) };
 }
 
 type Fold = ReturnType<typeof useFold>;
 
 /** The title bar of a folding section: the title is the button, and a click anywhere else on the bar that isn't on a control does the same. */
-function FoldHead({ fold, icon, title, children }: { fold: Fold; icon: ReactNode; title: string; children?: ReactNode }) {
+export function FoldHead({ fold, icon, title, children }: { fold: Fold; icon: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div
       className="wr-card-head wr-fold-head"
@@ -1235,135 +1235,6 @@ function CloseRate({ rate }: { rate: number | null }) {
   );
 }
 
-/** Where the browser keeps the insights Claude wrote, until they are cleared. */
-const INSIGHTS_KEY = "wr-agent-insights";
-
-interface KeptInsights {
-  insights: GeneratedInsight[];
-  /** When they were written, and for which period */
-  at: string;
-  period: string;
-}
-
-function readKeptInsights(): KeptInsights | null {
-  try {
-    const kept = JSON.parse(localStorage.getItem(INSIGHTS_KEY) ?? "null") as KeptInsights | null;
-    return kept && Array.isArray(kept.insights) && kept.insights.every((i) => typeof i?.headline === "string" && typeof i?.detail === "string") ? kept : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Insights under the Agent Performance table (Jeff, 2026-12-29): the
- * median close rates, what the table's own numbers say, and whatever
- * Claude wrote the last time Generate insights was pressed. Those are
- * kept in this browser until Clear insights, and say which period they
- * were written for: they don't follow the period picker.
- */
-export function AgentInsights({ rows, agents, periodLabel, year }: { rows: AgentRow[]; agents: AgentStanding[]; periodLabel: string; year: number }) {
-  const medians = useMemo(() => closeRateMedians(agents), [agents]);
-  const observations = useMemo(() => agentObservations(rows, agents), [rows, agents]);
-  const [kept, setKept] = useState<KeptInsights | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setKept(readKeptInsights()), []);
-
-  const keep = (next: KeptInsights | null) => {
-    setKept(next);
-    try {
-      if (next) localStorage.setItem(INSIGHTS_KEY, JSON.stringify(next));
-      else localStorage.removeItem(INSIGHTS_KEY);
-    } catch {
-      /* a private window: shown, not kept */
-    }
-  };
-
-  async function generate() {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await fetch("/api/internal/war-room/insights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ facts: insightFacts({ rows, agents, period: periodLabel, year }), previous: kept?.insights.map((i) => i.headline) ?? [] }),
-      });
-      const data = await r.json().catch(() => null);
-      if (!r.ok || !Array.isArray(data?.insights)) throw new Error(data?.error ?? `HTTP ${r.status}`);
-      keep({ insights: data.insights, at: data.generatedAt ?? new Date().toISOString(), period: periodLabel });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const tile = (label: string, m: MedianRate, who: string) => (
-    <div
-      className="wr-tile"
-      title={
-        m.agents === 0
-          ? undefined
-          : `The middle 12-month close rate of ${who}` + (m.rateAllTime === null ? "" : `. Their median overall close rate is ${pct(m.rateAllTime)}`)
-      }
-    >
-      <div className="wr-tile-label">{label}</div>
-      <div className="wr-tile-value">{pct(m.rate12m)}</div>
-      <div className="wr-tile-note">{m.agents === 0 ? "None right now" : who}</div>
-    </div>
-  );
-  const people = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
-
-  return (
-    <div className="wr-insights">
-      <h4>Insights</h4>
-      <div className="wr-tiles wr-insight-tiles">
-        {tile("Median 12-Month Close Rate", medians.all, people(medians.all.agents, "active agent"))}
-        {tile("Median Rookie Close Rate", medians.rookies, people(medians.rookies.agents, "rookie"))}
-        {tile("Median Veteran Close Rate", medians.veterans, people(medians.veterans.agents, "veteran"))}
-      </div>
-      {observations.length > 0 && (
-        <ul className="wr-insight-list">
-          {observations.map((o) => (
-            <li key={o}>{o}</li>
-          ))}
-        </ul>
-      )}
-      <div className="wr-insight-actions">
-        <button type="button" className="btn btn-primary btn-sm" onClick={generate} disabled={busy || rows.length === 0}>
-          {busy ? "Thinking…" : "Generate insights"}
-        </button>
-        {kept && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => keep(null)} disabled={busy}>
-            Clear insights
-          </button>
-        )}
-        {kept && (
-          <span className="wr-insight-when">
-            Written by Claude for {kept.period},{" "}
-            {new Date(kept.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-          </span>
-        )}
-      </div>
-      {error && <div className="wr-error">Couldn&apos;t generate insights: {error}</div>}
-      {kept && (
-        <ul className="wr-insight-list wr-insight-generated">
-          {kept.insights.map((i) => (
-            <li key={i.headline}>
-              <b>{i.headline}</b> {i.detail}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="wr-status-foot">
-        Medians are of the active agents&apos; 12-month close rates; a veteran is any active agent past their first 12 months. The points above them are
-        worked out from this table and follow the period. Generate insights sends this table to Claude for a fresh read; what comes back is kept in this
-        browser until cleared, and is a starting point to check, not a finding.
-      </p>
-    </div>
-  );
-}
-
 const PACE_WORD = { ahead: "Ahead", on_pace: "On pace", behind: "Behind" } as const;
 
 const GOAL_KIND_LABELS: Record<AgentGoalKind, string> = { contracts: "Contracts", commission: "Agent commission" };
@@ -1683,7 +1554,6 @@ export function AgentPerformanceBand({
               {noOverallRate && " Overall close rate arrives with its Salesforce report."}
               {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
             </p>
-            <AgentInsights rows={people} agents={agents} periodLabel={periodLabel} year={year} />
           </>
         )}
       </div>
@@ -2508,15 +2378,11 @@ export function ExpensesBand({
 // HOW FRESH EACH SOURCE IS
 // ============================================================
 
-/** Where the Connect Google Ads button sends the browser (lib/google-ads/connect.ts). */
-const GOOGLE_ADS_CONNECT = "/api/internal/war-room/google-ads/connect";
-
 export function FreshnessLine({
   feeds,
   contractsPull,
   onPullContracts,
   googleAds,
-  googleAdsNote,
   quickbooksToo = false,
 }: {
   feeds: FeedFreshness[] | null;
@@ -2525,14 +2391,11 @@ export function FreshnessLine({
   /** Asks Salesforce for the booked contracts now; without it there is no button */
   onPullContracts?: () => void;
   /**
-   * Whether the hub is signed in to Google Ads, whose spend it reads itself
-   * (Jeff, 2026-12-28), and why its latest pull failed. Not signed in, or
-   * failing: a button to sign in. Signed in: Refresh reads the spend too.
-   * Null or left out: nothing about Google Ads is offered.
+   * Whether the hub is signed in to Google Ads, whose spend Refresh then
+   * reads too (Jeff, 2026-12-28). There is no button to sign it in any
+   * more (Jeff, 2026-12-29): each ad account's own script sends its spend.
    */
   googleAds?: { connected: boolean; error: string | null } | null;
-  /** How a sign-in just finished went, said once */
-  googleAdsNote?: { ok: boolean; text: string } | null;
   /** Refresh asks for QuickBooks' expenses too (Jeff, 2026-12-29): there is a Zap to ask (lib/war-room/quickbooks-refresh.ts) */
   quickbooksToo?: boolean;
 }) {
@@ -2552,47 +2415,24 @@ export function FreshnessLine({
           </span>
         ))}
       </p>
-      {(onPullContracts || googleAds) && (
+      {onPullContracts && (
         <p className="wr-freshness-pull">
-          {onPullContracts && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={onPullContracts}
-              disabled={contractsPull?.state === "asking"}
-              title={
-                brings.length > 1
-                  ? `Ask now for the ${listed}, rather than waiting for the daily updates${quickbooksToo ? ". QuickBooks takes up to a minute longer than the rest" : ""}`
-                  : "Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
-              }
-            >
-              {contractsPull?.state === "asking" ? "Refreshing..." : `Refresh ${listed}`}
-            </button>
-          )}
-          {googleAds && (!googleAds.connected || googleAds.error) && (
-            <>
-              {" "}
-              <a
-                className="btn btn-secondary btn-sm"
-                href={GOOGLE_ADS_CONNECT}
-                title={
-                  googleAds.connected
-                    ? `The latest read of Google Ads failed: ${googleAds.error}`
-                    : "Sign the hub in to Google Ads, so it reads each site's spend in the daily update and on Refresh"
-                }
-              >
-                {googleAds.connected ? "Reconnect Google Ads" : "Connect Google Ads"}
-              </a>
-            </>
-          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onPullContracts}
+            disabled={contractsPull?.state === "asking"}
+            title={
+              brings.length > 1
+                ? `Ask now for the ${listed}, rather than waiting for the daily updates${quickbooksToo ? ". QuickBooks takes up to a minute longer than the rest" : ""}`
+                : "Ask Salesforce for the booked contracts now, rather than waiting for tonight's send"
+            }
+          >
+            {contractsPull?.state === "asking" ? "Refreshing..." : `Refresh ${listed}`}
+          </button>
           {contractsPull?.state === "failed" && (
             <span className="wr-freshness-bad"> {contractsPull.note ?? "Refresh failed, try again"}</span>
           )}
-        </p>
-      )}
-      {googleAdsNote && (
-        <p className={googleAdsNote.ok ? undefined : "wr-freshness-bad"} role="status">
-          {googleAdsNote.text}
         </p>
       )}
     </div>

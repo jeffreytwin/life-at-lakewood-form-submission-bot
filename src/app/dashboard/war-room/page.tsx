@@ -28,6 +28,7 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
+import { AiRecommendations } from "./recommendations";
 import { BannerFx } from "./banner-fx";
 import { AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, LocationPerformanceBand, MoneyChart, SitesBand } from "./bands";
 import { GoalsCard, StatusCard } from "./cards";
@@ -36,6 +37,7 @@ import { GoalsCard, StatusCard } from "./cards";
  * War Room (Jeff, 2026-11-07), laid out as a leadership dashboard since
  * 2026-12-15, top to bottom: the art; the year against its
  * goals; the period's money, booked and realized, with the months charted;
+ * what the commander makes of it all (AI Recommendations, since 2026-12-29);
  * how each location did (Location Performance, since 2026-12-29); what
  * each site spent and brought in; where the money went; how each
  * agent is doing (Agent Performance, on a line of its own since
@@ -232,24 +234,6 @@ export default function WarRoomPage() {
     };
   }, [loadSummary, loadBands]);
 
-  // Back from Google's sign-in (the Connect Google Ads button): how it went,
-  // said once, and the address tidied so a reload doesn't say it again.
-  const [adsConnect, setAdsConnect] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const result = params.get("google_ads");
-    if (!result) return;
-    const detail = params.get("detail");
-    setAdsConnect(
-      result === "connected"
-        ? { ok: true, text: `Google Ads connected. ${detail ?? ""}`.trim() }
-        : result === "denied"
-          ? { ok: false, text: "Google Ads wasn't connected: the sign-in was cancelled." }
-          : { ok: false, text: `Google Ads: ${detail ?? "connecting failed. Try again."}` },
-    );
-    window.history.replaceState(null, "", window.location.pathname);
-  }, []);
-
   useEffect(() => {
     try {
       setBannerHidden(localStorage.getItem(BANNER_KEY) === "1");
@@ -425,6 +409,8 @@ export default function WarRoomPage() {
         {/* The bands below are real numbers only: nothing to show beside sample figures. */}
         {summary && !summary.sample && (
           <>
+            {/* What to do about the numbers, straight after them (Jeff, 2026-12-29). */}
+            <AiRecommendations />
             {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, expenses and agents.</div>}
             {/* What each location booked and what its ads left (Jeff, 2026-12-29), above the leads they bought. */}
             <LocationPerformanceBand
@@ -470,7 +456,6 @@ export default function WarRoomPage() {
               onPullContracts={pullContracts}
               googleAds={bands?.googleAds ?? null}
               quickbooksToo={bands?.quickbooksRefresh === true}
-              googleAdsNote={adsConnect}
             />
           </>
         )}
