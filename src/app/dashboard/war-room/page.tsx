@@ -28,7 +28,6 @@ import {
   type StatusPeriod,
 } from "@/lib/war-room/metrics";
 import type { MonthMetrics } from "@/lib/war-room/sample-metrics";
-import { AiRecommendations } from "./recommendations";
 import { BannerFx } from "./banner-fx";
 import { AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, LocationPerformanceBand, MoneyChart, SitesBand } from "./bands";
 import { GoalsCard, StatusCard } from "./cards";
@@ -37,7 +36,6 @@ import { GoalsCard, StatusCard } from "./cards";
  * War Room (Jeff, 2026-11-07), laid out as a leadership dashboard since
  * 2026-12-15, top to bottom: the art; the year against its
  * goals; the period's money, booked and realized, with the months charted;
- * what the commander makes of it all (AI Recommendations, since 2026-12-29);
  * how each location did (Location Performance, since 2026-12-29); what
  * each site spent and brought in; where the money went; how each
  * agent is doing (Agent Performance, on a line of its own since
@@ -409,8 +407,6 @@ export default function WarRoomPage() {
         {/* The bands below are real numbers only: nothing to show beside sample figures. */}
         {summary && !summary.sample && (
           <>
-            {/* What to do about the numbers, straight after them (Jeff, 2026-12-29). */}
-            <AiRecommendations />
             {bandsFailed && !bands && <div className="wr-error">Couldn&apos;t load the sites, expenses and agents.</div>}
             {/* What each location booked and what its ads left (Jeff, 2026-12-29), above the leads they bought. */}
             <LocationPerformanceBand

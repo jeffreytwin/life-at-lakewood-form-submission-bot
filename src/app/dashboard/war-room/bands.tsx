@@ -889,17 +889,16 @@ export function MonthDetail({ month: m, expenses, onClose }: { month: MonthMetri
  * Where The Money Goes and Agent Performance are folded when the page
  * loads, and open at a click on the title bar. Folded, the body is hidden
  * and not dropped, so what was sorted or picked in it is as it was left.
- * AI Recommendations folds too, but starts open (Jeff, 2026-12-29).
  */
-export function useFold(openAtFirst = false) {
-  const [open, setOpen] = useState(openAtFirst);
+function useFold() {
+  const [open, setOpen] = useState(false);
   return { open, bodyId: useId(), toggle: () => setOpen((o) => !o) };
 }
 
 type Fold = ReturnType<typeof useFold>;
 
 /** The title bar of a folding section: the title is the button, and a click anywhere else on the bar that isn't on a control does the same. */
-export function FoldHead({ fold, icon, title, children }: { fold: Fold; icon: ReactNode; title: string; children?: ReactNode }) {
+function FoldHead({ fold, icon, title, children }: { fold: Fold; icon: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div
       className="wr-card-head wr-fold-head"

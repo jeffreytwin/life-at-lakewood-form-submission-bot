@@ -74,17 +74,6 @@ export function PinIcon({ size = 22 }: { size?: number }) {
   );
 }
 
-/** A medal on its ribbon: the commander's AI Recommendations (Jeff, 2026-12-29). */
-export function MedalIcon({ size = 22 }: { size?: number }) {
-  return (
-    <svg {...base} width={size} height={size}>
-      <path d="M8 3.5 11 10M16 3.5 13 10M8 3.5h8" />
-      <circle cx="12" cy="15" r="5.5" />
-      <path d="m12 12.4.9 1.7 1.9.3-1.4 1.3.3 1.9-1.7-.9-1.7.9.3-1.9-1.4-1.3 1.9-.3z" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 /** A wallet: where the money goes (Jeff, 2026-12-19: its own icon). */
 export function WalletIcon({ size = 22 }: { size?: number }) {
   return (

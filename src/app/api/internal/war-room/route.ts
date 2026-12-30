@@ -1,8 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { loadSummary } from "@/lib/war-room/load";
-import { easternParts } from "@/lib/war-room/sample-metrics";
+import { breakdown, buildMonthMetrics, buildUpcomingMonths, easternDate, projectExpenses, type BookedFigures, type BreakdownRow } from "@/lib/war-room/metrics";
+import { easternParts, monthlyMetrics, type MonthMetrics } from "@/lib/war-room/sample-metrics";
+import {
+  BOOKED_FEED,
+  EXPENSES_FEED,
+  adSpendForEstimates,
+  countLeadsToday,
+  getGoals,
+  getSync,
+  listClosings,
+  listContracts,
+  listExpenses,
+  type FeedSync,
+} from "@/lib/war-room/store";
 
 export const dynamic = "force-dynamic";
 
@@ -39,9 +51,83 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: NextRequest) {
   const now = new Date();
-  const year = Number(request.nextUrl.searchParams.get("year")) || easternParts(now).year;
+  const thisYear = easternParts(now).year;
+  const year = Number(request.nextUrl.searchParams.get("year")) || thisYear;
   try {
-    return NextResponse.json(await loadSummary(year, now));
+    let goalsError: string | null = null;
+    const [goals, leadsToday, sync, expensesSync] = await Promise.all([
+      // A goals failure is shown on the Big Goals card; the rest of the page still loads.
+      getGoals(year).catch((error) => {
+        logger.error("War Room: loading goals failed", { year, error: describeError(error) });
+        goalsError = describeError(error);
+        return [];
+      }),
+      // The briefing's count is a nice-to-have: a failure here doesn't take the page down.
+      countLeadsToday(easternDate(now)).catch((error) => {
+        logger.error("War Room: counting today's form submissions failed", { error: describeError(error) });
+        return null;
+      }),
+      // Unreadable (say, before migration 099 is applied): the sample figures show.
+      getSync(BOOKED_FEED).catch((error): FeedSync | null => {
+        logger.warn("War Room: reading the booked report's sync failed", { error: describeError(error) });
+        return null;
+      }),
+      getSync(EXPENSES_FEED).catch((error): FeedSync | null => {
+        logger.warn("War Room: reading the QuickBooks report's sync failed", { error: describeError(error) });
+        return null;
+      }),
+    ]);
+
+    const live = !!sync?.syncedAt;
+    let months: MonthMetrics[];
+    let upcoming: MonthMetrics[] = [];
+    let expensesThrough: string | null = null;
+    let bySite: BreakdownRow[] = [];
+    let bySalesperson: BreakdownRow[] = [];
+    if (live) {
+      const [contracts, closings, stored, history, ads] = await Promise.all([
+        listContracts(year),
+        // Income, closed and still to come, from the Commission Check Schedule alone. Null until that report
+        // has come through once, and on a failure here: the months are then left without income.
+        listClosings(`${year}-01-01`, `${year + 1}-12-31`).catch((error): BookedFigures[] | null => {
+          logger.error("War Room: reading the closings on the calendar failed", { year, error: describeError(error) });
+          return null;
+        }),
+        listExpenses(year),
+        // Last year's, for what is usual in this year's first months.
+        expensesSync?.syncedAt ? listExpenses(year - 1) : Promise.resolve([]),
+        // The ad accounts' own spend, a better guide for Marketing than its past.
+        adSpendForEstimates(year, now),
+      ]);
+      // Estimates only stand in for QuickBooks: figures typed in are taken as they are.
+      const { expenses, projections } = expensesSync?.syncedAt
+        ? projectExpenses({ year, now, expenses: stored, history, ...ads })
+        : { expenses: stored, projections: [] };
+      ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, closings: closings ?? undefined }));
+      if (closings && year === thisYear) upcoming = buildUpcomingMonths({ now, closings });
+      bySite = breakdown(contracts, year, "leadSource");
+      bySalesperson = breakdown(contracts, year, "ownerName");
+    } else {
+      months = monthlyMetrics(year, now);
+    }
+
+    return NextResponse.json({
+      year,
+      now: now.toISOString(),
+      goals,
+      goalsError,
+      months,
+      upcoming,
+      sample: !live,
+      syncedAt: sync?.syncedAt ?? null,
+      syncError: sync?.error ?? null,
+      expensesThrough,
+      expensesSyncedAt: expensesSync?.syncedAt ?? null,
+      expensesSyncError: expensesSync?.error ?? null,
+      bySite,
+      bySalesperson,
+      leadsToday,
+    });
   } catch (error) {
     logger.error("War Room: loading failed", { year, error: describeError(error) });
     return NextResponse.json({ error: describeError(error) }, { status: 500 });
