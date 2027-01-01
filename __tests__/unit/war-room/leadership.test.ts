@@ -189,6 +189,17 @@ describe("splitLeadershipPay", () => {
     });
     expect(amount(other.expenses, "2031-03", "payroll")).toBe(phantom.amount);
     expect(other.phantoms).toEqual([]);
+    // The entry recurs: it is left out for 2027 as well (Jeff, 2027-01-01), and only for the years he has named.
+    expect(PHANTOM_ENTRIES.map((p) => p.year)).toEqual(["2026", "2027"]);
+    const next = splitLeadershipPay({
+      expenses: [{ month: "2027-03", category: "marketing", amount: phantom.amount }],
+      payments: [entry("01", "", "2027")],
+      months: ["2027-03"],
+    });
+    // Nothing of it is left under either line.
+    expect(amount(next.expenses, "2027-03", "payroll") ?? 0).toBe(0);
+    expect(amount(next.expenses, "2027-03", "marketing") ?? 0).toBe(0);
+    expect(next.phantoms).toEqual([{ person: "Steve", count: 1, amount: phantom.amount }]);
   });
 
   it("leaves an agent's commission split out of Contractors, and counts it nowhere", () => {

@@ -60,9 +60,14 @@ export const NAMED_DISTRIBUTIONS: { person: string; date: string }[] = [
  * month of 2026 under Advertising & Marketing in Steve's name is "a phantom
  * expense". It has no bank memo, where every real payment to him has the
  * bank's own line, so one with a memo is never taken for it.
+ *
+ * The same entry turned up again dated 2027-01-01, once the Zaps read the
+ * new year: Jeff, 2027-01-01, "leave the $2,000 out for 2027". It recurs
+ * in QuickBooks until it is stopped there; each year is his to name.
  */
 export const PHANTOM_ENTRIES: { person: string; sorting: string; amount: number; year: string }[] = [
   { person: "Steve", sorting: "marketing", amount: 2000, year: "2026" },
+  { person: "Steve", sorting: "marketing", amount: 2000, year: "2027" },
 ];
 
 /**
