@@ -6,6 +6,7 @@ import {
   leadsWithARoom,
   mostlyPlaced,
   sortByRooms,
+  statedLead,
   unseenLeads,
   withLookedAtRooms,
   type PhotoLabel,
@@ -182,6 +183,37 @@ describe("withLookedAtRooms: the same order every run for the same answers", () 
   it("leaves a gallery nobody has looked at exactly as it came", () => {
     const untouched = plan([hero, a, b], meta);
     expect(withLookedAtRooms(untouched, new Map())).toBe(untouched);
+  });
+});
+
+describe("statedLead: the picture a builder's page shows for the home itself", () => {
+  // Perry's 262 Holly Bank Avenue, a 3024F in elevation 30 (2027-01-01).
+  const upload = "https://res.cloudinary.com/perryhomes/image/upload";
+  const [own, e1, e50, kitchen] = [
+    `${upload}/f_auto,c_limit,w_2048,q_auto/3024F_E30_web_tuh2i4`,
+    `${upload}/v1729625778/3024F_E1_web_s9r28u.jpg`,
+    `${upload}/v1765927438/3024F_E50_web_dg3kvy.jpg`,
+    `${upload}/v1798646549/13026CamelotLane-02_wd3blj.jpg`,
+  ];
+  const looked = labelled([[own, "exterior"], [e1, "front"], [e50, "exterior"], [kitchen, "kitchen"]]);
+  const leadPicture = `${upload}/v1797952541/3024F_E30_web_tuh2i4.jpg`;
+
+  it("leads the gallery though another elevation was seen to be the front, however it is spelled", () => {
+    const sorted = withLookedAtRooms(plan([e1, kitchen, own, e50], {}, { leadPicture }), looked);
+    expect(sorted.galleryImages).toEqual([own, kitchen, e1, e50]);
+    expect(withLookedAtRooms(sorted, looked).galleryImages).toEqual(sorted.galleryImages);
+  });
+
+  it("leaves the rooms to decide where the page named none, or the gallery does not have it", () => {
+    expect(withLookedAtRooms(plan([own, kitchen, e1, e50]), looked).galleryImages[0]).toBe(e1);
+    expect(withLookedAtRooms(plan([e50, kitchen, e1], {}, { leadPicture }), looked).galleryImages[0]).toBe(e1);
+    expect(statedLead(plan([e1], {}, { leadPicture: null }))).toBeNull();
+  });
+
+  it("needs no look", () => {
+    const unseen = labelled([[e1, "front"]]);
+    expect(unseenLeads([plan([own, e1, kitchen], {}, { leadPicture })], unseen)).toEqual([]);
+    expect(unseenLeads([plan([own, e1, kitchen])], unseen)).toEqual([own]);
   });
 });
 
