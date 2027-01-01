@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { breakdown, buildMonthMetrics, buildUpcomingMonths, easternDate, projectExpenses, type BookedFigures, type BreakdownRow } from "@/lib/war-room/metrics";
+import { breakdown, buildMonthMetrics, buildUpcomingMonths, easternDate, shownExpenses, type BookedFigures, type BreakdownRow } from "@/lib/war-room/metrics";
 import { easternParts, monthlyMetrics, type MonthMetrics } from "@/lib/war-room/sample-metrics";
 import {
   BOOKED_FEED,
@@ -99,9 +99,10 @@ export async function GET(request: NextRequest) {
         // The ad accounts' own spend, a better guide for Marketing than its past.
         adSpendForEstimates(year, now),
       ]);
-      // Estimates only stand in for QuickBooks: figures typed in are taken as they are.
+      // Estimates only stand in for QuickBooks: figures typed in are taken as they are. None are made while
+      // EXPENSE_ESTIMATES is off (Jeff, 2027-01-01): shownExpenses then hands back what is stored.
       const { expenses, projections } = expensesSync?.syncedAt
-        ? projectExpenses({ year, now, expenses: stored, history, ...ads })
+        ? shownExpenses({ year, now, expenses: stored, history, ...ads })
         : { expenses: stored, projections: [] };
       ({ months, expensesThrough } = buildMonthMetrics({ year, now, contracts, expenses, projections, closings: closings ?? undefined }));
       if (closings && year === thisYear) upcoming = buildUpcomingMonths({ now, closings });

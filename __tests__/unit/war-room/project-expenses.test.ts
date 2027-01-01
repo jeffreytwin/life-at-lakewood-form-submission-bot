@@ -4,7 +4,9 @@ import {
   goalProgress,
   monthRangeLabel,
   periodTotals,
+  EXPENSE_ESTIMATES,
   projectExpenses,
+  shownExpenses,
   type ExpenseCategory,
   type ExpenseEntry,
 } from "@/lib/war-room/metrics";
@@ -159,6 +161,21 @@ describe("projectExpenses", () => {
     const out = projectExpenses({ year: 2026, now: NOW, expenses: none });
     expect(out.projections.map(key)).toEqual(["2026-11 marketing", "2026-12 marketing"]);
     expect(out.projections[0]).toMatchObject({ actual: 0, estimate: 40000 });
+  });
+
+  it("shows QuickBooks' own figures, with nothing estimated, while estimates are off", () => {
+    // Off since Jeff asked for every estimated expense to come out (2027-01-01).
+    expect(EXPENSE_ESTIMATES).toBe(false);
+    const shown = shownExpenses({ year: 2026, now: NOW, expenses: REAL });
+    expect(shown.projections).toEqual([]);
+    expect(shown.expenses).toEqual(REAL);
+    // The month in progress is left as entered too: December's marketing is what the books hold.
+    expect(shown.expenses.find((e) => e.month === "2026-12" && e.category === "marketing")?.amount).toBe(5500);
+    // Another year's rows are never among them.
+    const mixed = [...REAL, ...series("marketing", [100], 2025)];
+    expect(shownExpenses({ year: 2026, now: NOW, expenses: mixed }).expenses).toEqual(REAL);
+    // Turned back on, it is projectExpenses.
+    expect(shownExpenses({ year: 2026, now: NOW, expenses: REAL }, true)).toEqual(projectExpenses({ year: 2026, now: NOW, expenses: REAL }));
   });
 
   it("leaves a year before last as it stands", () => {
