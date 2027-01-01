@@ -99,6 +99,7 @@ export function GoalsCard({
   loading,
   error,
   onSaved,
+  previous = null,
 }: {
   /** The year in progress */
   year: number;
@@ -108,17 +109,26 @@ export function GoalsCard({
   loading: boolean;
   error: string | null;
   onSaved: () => void;
+  /**
+   * Last year against its goals, as it ended (Jeff, 2027-01-01: "so I can
+   * see 2026"): a tab of its own before this year's. Null or left out when
+   * the hub holds nothing for it.
+   */
+  previous?: { year: number; goals: GoalProgress[] } | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [picked, setPicked] = useState(year);
+  const years = [...(previous ? [previous.year] : []), ...goalYears(year)];
   // The year in progress once the year turns, whatever was picked before it.
-  const shown = goalYears(year).includes(picked) ? picked : year;
+  const shown = years.includes(picked) ? picked : year;
+  const ended = previous !== null && shown === previous.year;
   // Next year's goals, read when its tab is first opened and again after a save.
   const [upcoming, setUpcoming] = useState<{ year: number; targets: GoalTarget[] } | null>(null);
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
   const [saves, setSaves] = useState(0);
   useEffect(() => {
-    if (shown === year) return;
+    // This year's and last year's come with the page: only a year to come is read here.
+    if (shown <= year) return;
     let live = true;
     readGoals<GoalTarget>("/api/internal/war-room/goals", shown)
       .then((read) => {
@@ -140,13 +150,15 @@ export function GoalsCard({
           <TargetIcon />
         </span>
         <h3>Big Goals ({shown})</h3>
-        <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />
+        <YearTabs years={years} year={shown} onYear={setPicked} inHead />
         <SampleChip show={sample && shown === year} />
         <button className="btn btn-secondary btn-sm wr-head-btn" onClick={() => setEditing(true)} disabled={loading || error !== null}>
           ✎ Edit Goals
         </button>
       </div>
-      {shown !== year ? (
+      {ended ? (
+        <EndedGoals year={shown} goals={previous.goals} />
+      ) : shown !== year ? (
         upcomingError ? (
           <div className="wr-error">Couldn&apos;t load {shown}&apos;s goals: {upcomingError}</div>
         ) : next === null ? (
@@ -182,7 +194,8 @@ export function GoalsCard({
       {editing && (
         <EditGoalsModal
           year={year}
-          openOn={shown}
+          // Goals are set for the year in progress and the next: from last year's tab the window opens on this year's.
+          openOn={ended ? year : shown}
           targets={targets}
           onClose={() => setEditing(false)}
           onSaved={() => {
@@ -193,6 +206,22 @@ export function GoalsCard({
         />
       )}
     </section>
+  );
+}
+
+/**
+ * A year that is over against its goals (Jeff, 2027-01-01: "so I can see
+ * 2026"): each bar where the year ended, with no pace and nothing it is
+ * on track for.
+ */
+export function EndedGoals({ year, goals }: { year: number; goals: GoalProgress[] }) {
+  if (goals.length === 0) return <div className="wr-empty">No goals were set for {year}.</div>;
+  return (
+    <ul className="wr-goals">
+      {goals.map((g) => (
+        <GoalRow key={g.metric} goal={g} ended />
+      ))}
+    </ul>
   );
 }
 
@@ -300,7 +329,7 @@ function GoalFireworks() {
   );
 }
 
-function GoalRow({ goal: g }: { goal: GoalProgress }) {
+function GoalRow({ goal: g, ended = false }: { goal: GoalProgress; /** The year is over: where it ended, not where it is heading */ ended?: boolean }) {
   const fill = Math.min(1, g.progress);
   // The goal is reached, or passed (Jeff, 2026-12-19): the bar lights up, white and rainbow (globals.css, .wr-goal-met).
   const met = g.progress >= 1 && g.countedThrough !== null;
@@ -354,7 +383,11 @@ function GoalRow({ goal: g }: { goal: GoalProgress }) {
           <span className="wr-pace-text">
             {g.countedThrough === null
               ? "Measured once expenses are entered"
-              : `${met ? metText : PACE_TEXT[g.pace]} · on track for ${fmtGoal(g.metric, g.projected)}`}
+              : ended
+                ? met
+                  ? metText
+                  : `Ended at ${pct(g.progress)} of the goal`
+                : `${met ? metText : PACE_TEXT[g.pace]} · on track for ${fmtGoal(g.metric, g.projected)}`}
           </span>
           <span className="wr-goal-pct">{pct(g.progress)}</span>
         </div>
@@ -727,6 +760,7 @@ export function StatusCard({
   period,
   onPeriod,
   custom,
+  hasLastYear = false,
   notBegun = null,
   source,
   year,
@@ -746,6 +780,8 @@ export function StatusCard({
    * the list while Custom is picked. Without it, Custom isn't offered.
    */
   custom?: { range: CustomRange; min: string; max: string; onChange: (range: CustomRange) => void };
+  /** The hub holds last year's months: Last Year is offered. Without it, it isn't. */
+  hasLastYear?: boolean;
   /**
    * A period with no month begun yet, in words ("Jan–Mar 2027"): nothing is
    * booked or spent in it, as with Next Year. Null or left out otherwise.
@@ -935,7 +971,7 @@ export function StatusCard({
           )}
           <select className="form-input" value={period} onChange={(e) => onPeriod(e.target.value as StatusPeriod)} aria-label="Period">
             {(Object.keys(PERIOD_LABELS) as StatusPeriod[])
-              .filter((p) => p !== "custom" || custom)
+              .filter((p) => (p !== "custom" || custom) && (p !== "last_year" || hasLastYear))
               .map((p) => (
                 <option key={p} value={p}>
                   {PERIOD_LABELS[p]}

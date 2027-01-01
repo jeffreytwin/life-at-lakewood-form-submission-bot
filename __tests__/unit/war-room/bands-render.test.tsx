@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentContracts, AgentPerformanceBand, ExpectedClosings, ExpensesBand, FreshnessLine, LocationPerformanceBand, MoneyChart, MonthDetail, SitesBand, UpcomingAgentGoals } from "@/app/dashboard/war-room/bands";
 import { BannerFx } from "@/app/dashboard/war-room/banner-fx";
-import { GoalsCard, StatusCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
+import { EndedGoals, GoalsCard, StatusCard, UpcomingGoals } from "@/app/dashboard/war-room/cards";
 import { periodTotals, type GoalProgress, type PeriodOutlook } from "@/lib/war-room/metrics";
 
 describe("the bands, rendered", () => {
@@ -267,6 +267,76 @@ describe("the bands, rendered", () => {
     const tabs = [...html.matchAll(/<button type="button" role="tab" aria-selected="(true|false)"[^>]*>(\d{4})</g)].map((m) => `${m[2]}:${m[1]}`);
     expect(tabs).toEqual(["2026:true", "2027:false"]);
     expect(html).toContain("No goals set for 2026.");
+  });
+
+  it("holds the agents to last year's goals when last year is the period, with nothing left to set", () => {
+    const band = (over: Record<string, unknown> = {}) =>
+      renderToStaticMarkup(
+        createElement(AgentPerformanceBand, {
+          rows: [{ month: "2026-03", name: "Ada Park", contracts: 3, volume: 1500000, preSplit: 45000, postSplit: 20000, agentCommission: 25000 }],
+          agents: [{ name: "Ada Park", photoUrl: null, rookie: false, inactive: false, closeRate12m: 0.05, closeRateAllTime: 0.04 }],
+          goals: [{ name: "Ada Park", kind: "contracts", target: 4 }],
+          months: Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`),
+          year: 2026,
+          yearShare: 1,
+          periodLabel: "Last Year",
+          loading: false,
+          onGoalsSaved: () => {},
+          ...over,
+        } as never),
+      );
+    const html = band({ ended: true });
+    // The year is over: where it ended against its goal, in place of a pace.
+    expect([...html.matchAll(/<th[^>]*><button[^>]*>([^<]+)</g)].map((m) => m[1])).toContain("Result");
+    expect(html).toContain(">2026 Goal<");
+    expect(html).toContain("3 / 4");
+    expect(html).toContain(">75%<");
+    expect(html).not.toContain("Behind");
+    expect(html).not.toContain("at this rate");
+    expect(html).toContain("Goal and result are for 2026");
+    // Goals are set for this year and next: no year tabs and no Edit Goals on last year's.
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain("Edit Goals");
+    // The same table for the year in progress keeps them.
+    const live = band();
+    expect(live).toContain('role="tab"');
+    expect(live).toContain("Edit Goals");
+    expect([...live.matchAll(/<th[^>]*><button[^>]*>([^<]+)</g)].map((m) => m[1])).toContain("Pace");
+  });
+
+  it("has a tab for last year on Big Goals once the hub holds it, and shows how the year ended", () => {
+    const goal = (over: Partial<GoalProgress>): GoalProgress => ({
+      metric: "transactions",
+      label: "Booked Contracts",
+      target: 200,
+      stretchTarget: null,
+      actual: 170,
+      progress: 0.85,
+      expected: 1,
+      pace: "behind",
+      projected: 170,
+      ...over,
+    });
+    const ended = [goal({}), goal({ metric: "post_split", label: "Post-Split Booked Revenue", target: 100, actual: 120, progress: 1.2, pace: "ahead", projected: 120 })];
+    const html = renderToStaticMarkup(
+      createElement(GoalsCard, { year: 2027, goals: [], targets: [], sample: false, loading: false, error: null, onSaved: () => {}, previous: { year: 2026, goals: ended } }),
+    );
+    // Last year's tab comes first; the card still opens on the year in progress.
+    const tabs = [...html.matchAll(/<button type="button" role="tab" aria-selected="(true|false)"[^>]*>(\d{4})</g)].map((m) => `${m[2]}:${m[1]}`);
+    expect(tabs).toEqual(["2026:false", "2027:true", "2028:false"]);
+    expect(html).toContain("Big Goals (2027)");
+
+    const [missed, met] = renderToStaticMarkup(createElement(EndedGoals, { year: 2026, goals: ended })).split("<li ").slice(1);
+    // Where the year ended: no pace, no pace mark and nothing it is on track for.
+    expect(missed).toContain("<strong>170</strong> / 200");
+    expect(missed).toContain("Ended at 85% of the goal");
+    expect(missed).not.toContain("on track for");
+    expect(missed).not.toContain("wr-bar-pace");
+    expect(missed).not.toContain("Behind pace");
+    expect(met).toContain("wr-goal-met");
+    expect(met).toContain("Goal met");
+    expect(met).not.toContain("on track for");
+    expect(renderToStaticMarkup(createElement(EndedGoals, { year: 2026, goals: [] }))).toContain("No goals were set for 2026.");
   });
 
   it("shows next year's goals beside this year's, with nothing measured yet", () => {
@@ -629,6 +699,10 @@ describe("the bands, rendered", () => {
     expect([...html.matchAll(/<option value="([a-z_]+)"/g)].map((m) => m[1])).toEqual(["month", "last_month", "quarter", "last_quarter", "ytd", "next_year"]);
     expect(html).toContain('<option value="last_quarter">Last Quarter</option>');
     expect(html).not.toContain('type="month"');
+    // Last Year (Jeff, 2027-01-01) is offered once the hub holds last year's months, after This Year.
+    const withLastYear = card({ hasLastYear: true });
+    expect([...withLastYear.matchAll(/<option value="([a-z_]+)"/g)].map((m) => m[1])).toEqual(["month", "last_month", "quarter", "last_quarter", "ytd", "last_year", "next_year"]);
+    expect(withLastYear).toContain('<option value="last_year">Last Year</option>');
     // No income figure is QuickBooks' (Jeff, 2026-12-29).
     expect(html).not.toMatch(/income[^.]*QuickBooks|QuickBooks records/i);
     expect(html).toContain("What is expected is post-split from 8 closings to come by Dec 31.");

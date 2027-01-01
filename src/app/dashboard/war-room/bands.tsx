@@ -1268,6 +1268,7 @@ export function AgentPerformanceBand({
   loading,
   onGoalsSaved,
   nextYear = false,
+  ended = false,
 }: {
   rows: PersonMonth[] | null;
   /** The Agents page's salespeople; someone who books and isn't among them has no picture, tags or close rates */
@@ -1283,6 +1284,12 @@ export function AgentPerformanceBand({
   onGoalsSaved: () => void;
   /** The period picked is next year: the table shows next year's goals, as its tab does */
   nextYear?: boolean;
+  /**
+   * The period picked is last year (Jeff, 2027-01-01): `year` and `goals`
+   * are last year's, and the table shows how it ended against them. Goals
+   * are set for this year and next, so the tabs and Edit Goals are away.
+   */
+  ended?: boolean;
 }) {
   const people = useMemo(
     () =>
@@ -1328,7 +1335,7 @@ export function AgentPerformanceBand({
 
   // A tab for next year, as on Big Goals (Jeff, 2026-12-19): its goals, read when the tab is first opened and again after a save.
   const [picked, setPicked] = useState(year);
-  const shown = nextYear ? year + 1 : goalYears(year).includes(picked) ? picked : year;
+  const shown = ended ? year : nextYear ? year + 1 : goalYears(year).includes(picked) ? picked : year;
   const [upcoming, setUpcoming] = useState<{ year: number; goals: AgentGoal[] } | null>(null);
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
   const [saves, setSaves] = useState(0);
@@ -1371,12 +1378,14 @@ export function AgentPerformanceBand({
       <FoldHead fold={fold} icon={<BreakdownIcon />} title="Agent Performance">
         {/* The year tabs and Edit Goals belong to the table: folded, they are hidden with it (.wr-folded, globals.css). */}
         {/* With next year as the period, the period is the year: no tabs to pick it by. */}
-        {!nextYear && <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />}
+        {!nextYear && !ended && <YearTabs years={goalYears(year)} year={shown} onYear={setPicked} inHead />}
         {/* The period is this year's: next year's tab has none. */}
         <span className="wr-band-period">{shown === year || nextYear ? periodLabel : ""}</span>
-        <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || goalPeople.length === 0}>
-          ✎ Edit Goals
-        </button>
+        {!ended && (
+          <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} disabled={loading || goalPeople.length === 0}>
+            ✎ Edit Goals
+          </button>
+        )}
       </FoldHead>
       <div id={fold.bodyId} hidden={!fold.open}>
         {loading ? (
@@ -1424,7 +1433,7 @@ export function AgentPerformanceBand({
                       k="goal"
                       sort={sort}
                       onSort={onSort}
-                      title={`The goal for ${year}: contracts to book, or commission to the agent; set with Edit Goals`}
+                      title={`The goal for ${year}: contracts to book, or commission to the agent${ended ? "" : "; set with Edit Goals"}`}
                     >
                       {year} Goal
                     </SortTh>
@@ -1432,9 +1441,9 @@ export function AgentPerformanceBand({
                       k="pace"
                       sort={sort}
                       onSort={onSort}
-                      title={`${year} so far against the goal, held to the share of the year gone by`}
+                      title={ended ? `How ${year} ended against the goal` : `${year} so far against the goal, held to the share of the year gone by`}
                     >
-                      Pace
+                      {ended ? "Result" : "Pace"}
                     </SortTh>
                     <SortTh
                       k="avgDealSize"
@@ -1481,7 +1490,7 @@ export function AgentPerformanceBand({
                           p.goal && p.pace
                             ? `${goalAmount(p.goal.kind, p.pace.booked)} of ${goalAmount(p.goal.kind, p.goal.target)} ${
                                 p.goal.kind === "commission" ? "in commission to the agent" : "booked"
-                              } in ${year}; at this rate the year ends at ${goalAmount(p.goal.kind, Math.round(p.pace.projected))}`
+                              } in ${year}${ended ? "" : `; at this rate the year ends at ${goalAmount(p.goal.kind, Math.round(p.pace.projected))}`}`
                             : p.goal
                               ? "Commission to Agent hasn't come through from Salesforce yet"
                               : undefined
@@ -1494,7 +1503,10 @@ export function AgentPerformanceBand({
                             {p.pace.progress >= 1 ? (
                               <span className="wr-agent-pace wr-agent-pace-met">Goal met</span>
                             ) : (
-                              <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>{PACE_WORD[p.pace.status]}</span>
+                              <span className={`wr-agent-pace wr-agent-pace-${p.pace.status}`}>
+                                {/* A year that is over has no pace left: where it ended. */}
+                                {ended ? `${Math.round(p.pace.progress * 100)}%` : PACE_WORD[p.pace.status]}
+                              </span>
                             )}
                           </>
                         ) : (
@@ -1551,8 +1563,8 @@ export function AgentPerformanceBand({
               Only people on Salesforce&apos;s Close Rate (Trailing 12 Months) report are listed. Open an agent for their contracts in the period.
               Contracts, post-split, commission and deal size follow the period above. Close rates are
               Salesforce&apos;s, whatever the period: yellow slightly below {mark(CLOSE_RATE_MARK)}, red under{" "}
-              {mark(CLOSE_RATE_WELL_BELOW)}. Goal and pace are for {year}: contracts booked, or commission to the agent,
-              so far against the goal.
+              {mark(CLOSE_RATE_WELL_BELOW)}. {ended ? "Goal and result" : "Goal and pace"} are for {year}: contracts booked, or commission to the agent,
+              {ended ? " over the year against the goal." : " so far against the goal."}
               {noOverallRate && " Overall close rate arrives with its Salesforce report."}
               {noAgentCommission && " Commission to Agent fills in the next time the Salesforce report comes through."}
             </p>

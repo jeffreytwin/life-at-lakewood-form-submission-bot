@@ -850,7 +850,7 @@ const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
  * The months a period is held against: last month for this month, the
  * month before for last month, the quarter before for this quarter or
  * last, and for a custom range the same number of months just before it.
- * Nothing for the year so far or next year. They may reach into last
+ * Nothing for the year so far, last year or next year. They may reach into last
  * year: whether there are figures for them is for the caller to see.
  */
 export function previousPeriodMonths(period: StatusPeriod, now: Date, custom?: CustomRange | null): string[] {
@@ -875,6 +875,7 @@ export function previousPeriodMonths(period: StatusPeriod, now: Date, custom?: C
       return run(from, length);
     }
     case "ytd":
+    case "last_year":
     case "next_year":
       return [];
   }

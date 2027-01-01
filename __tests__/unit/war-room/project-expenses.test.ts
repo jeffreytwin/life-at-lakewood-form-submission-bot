@@ -161,8 +161,33 @@ describe("projectExpenses", () => {
     expect(out.projections[0]).toMatchObject({ actual: 0, estimate: 40000 });
   });
 
-  it("only estimates the year in progress", () => {
-    expect(projectExpenses({ year: 2025, now: NOW, expenses: series("marketing", MARKETING, 2025) }).projections).toEqual([]);
+  it("leaves a year before last as it stands", () => {
+    expect(projectExpenses({ year: 2025, now: new Date("2027-01-01T15:00:00Z"), expenses: series("marketing", MARKETING, 2025) }).projections).toEqual([]);
+  });
+
+  it("keeps the estimates of the year just ended while its last months are behind", () => {
+    // New Year's Day: 2026 is over, and its books still stop short from October.
+    const jan = new Date("2027-01-01T15:00:00Z");
+    const out = projectExpenses({ year: 2026, now: jan, expenses: REAL });
+    expect(out.projections.map(key)).toEqual(["2026-10 marketing", "2026-11 marketing", "2026-12 marketing", "2026-12 software", "2026-12 payroll"]);
+    // Every one of them a month that is over: none is carried to a month's end.
+    expect(out.projections.every((p) => p.wholeMonth === undefined)).toBe(true);
+    // The usual figure, the middle of July to September.
+    expect(out.projections[0]).toMatchObject({ actual: 7500, estimate: 40500 });
+    expect(out.expenses.find((e) => e.month === "2026-12" && e.category === "marketing")?.amount).toBe(40500);
+    // With the ad accounts' own spend, marketing is that and the usual rest of it.
+    const ads = MARKETING.map((_, i) => ({ month: `2026-${String(i + 1).padStart(2, "0")}`, cost: 30000 }));
+    const withAds = projectExpenses({ year: 2026, now: jan, expenses: REAL, adSpend: ads });
+    expect(withAds.projections.find((p) => p.month === "2026-12" && p.category === "marketing")).toMatchObject({ estimate: 40500, adSpend: 30000 });
+  });
+
+  it("estimates nothing in the year just ended once its December is complete", () => {
+    const jan = new Date("2027-01-01T15:00:00Z");
+    // October and November dipped, and December came back: the dip was real and the books are done.
+    const done = series("marketing", [45000, 38000, 40000, 39500, 39000, 37000, 40500, 44000, 40000, 7500, 8500, 41000]);
+    const out = projectExpenses({ year: 2026, now: jan, expenses: done });
+    expect(out.projections).toEqual([]);
+    expect(out.expenses).toEqual(done);
   });
 
   it("doesn't count a month with no data as a usual month of nothing", () => {

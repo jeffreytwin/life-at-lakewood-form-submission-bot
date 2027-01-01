@@ -151,7 +151,8 @@ export function goalProgress(
 
 // Next year (Jeff, 2026-12-21) has nothing booked or spent in it yet: it shows the closings already on its calendar.
 // Last quarter, and a range of months of one's own choosing, since 2026-12-29.
-export type StatusPeriod = "month" | "last_month" | "quarter" | "last_quarter" | "ytd" | "next_year" | "custom";
+// Last year (Jeff, 2027-01-01: "so I can see 2026"): the whole of the year just ended, once a new one begins.
+export type StatusPeriod = "month" | "last_month" | "quarter" | "last_quarter" | "ytd" | "last_year" | "next_year" | "custom";
 
 /** In the order the list offers them. */
 export const PERIOD_LABELS: Record<StatusPeriod, string> = {
@@ -161,6 +162,7 @@ export const PERIOD_LABELS: Record<StatusPeriod, string> = {
   last_quarter: "Last Quarter",
   // It was Year to Date (Jeff, 2026-12-29): the year so far, as before.
   ytd: "This Year",
+  last_year: "Last Year",
   next_year: "Next Year",
   custom: "Custom",
 };
@@ -244,8 +246,9 @@ export interface PeriodTotals {
  * The months a period covers, of the ones given, for a year in progress
  * up to `now`. Next year's are the months to come (buildUpcomingMonths),
  * when `months` has them. Last month and last quarter reach into last
- * year in its first months, and a custom range may too: they cover what
- * `months` holds of it, which is nothing unless last year's are given.
+ * year in its first months, last year is all of it, and a custom range
+ * may reach there too: they cover what `months` holds of it, which is
+ * nothing unless last year's are given.
  */
 export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now: Date, custom?: CustomRange | null): MonthMetrics[] {
   const { year, month } = easternParts(now);
@@ -263,6 +266,8 @@ export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now
       return between(shiftMonth(quarterStart(current), -3), shiftMonth(quarterStart(current), -1));
     case "ytd":
       return between(key(year, 1), current);
+    case "last_year":
+      return between(key(year - 1, 1), key(year - 1, 12));
     case "next_year":
       return between(key(year + 1, 1), key(year + 1, 12));
     case "custom":
@@ -289,8 +294,8 @@ export interface PeriodOutlook {
  * The income a period still expects (Jeff, 2026-12-21): the closings
  * dated from today to the end of this month, this quarter, this year or
  * next year, whichever the period is, or to the end of a custom range
- * that hasn't ended. Last month and last quarter are over, so they expect
- * nothing. `months` are the year's so far and the ones to come
+ * that hasn't ended. Last month, last quarter and last year are over, so
+ * they expect nothing. `months` are the year's so far and the ones to come
  * (buildMonthMetrics, buildUpcomingMonths).
  */
 export function periodOutlook(months: MonthMetrics[], period: StatusPeriod, now: Date, custom?: CustomRange | null): PeriodOutlook {
@@ -625,8 +630,15 @@ function usual(values: number[]): number {
  * Books are done in order, so only the unbroken run of months ending with
  * the current one can be estimated: a dip months ago, with complete months
  * after it, was real and is left alone. `history` is last year's expenses,
- * for the usual figures of a year's first months. Only the year in
- * progress is estimated.
+ * for the usual figures of a year's first months.
+ *
+ * The year in progress is estimated, and the year just ended (Jeff,
+ * 2027-01-01, looking back at 2026 with October to December still short
+ * of the Google Ads charges): its books are finished in the new year, so
+ * the run of its months ending with December that still look behind keeps
+ * its estimates, every one of them a month that is over. A December that
+ * is complete means the year's books are done, and nothing is estimated.
+ * Years before that are taken as they stand.
  *
  * Marketing has a better guide than its own past (Jeff, 2026-12-15):
  * Google Ads is most of it and is always up to date. With `adSpend`, a
@@ -652,16 +664,18 @@ export function projectExpenses(input: {
   const { year, now } = input;
   const today = easternParts(now);
   const own = input.expenses.filter((e) => e.month.startsWith(`${year}-`));
-  if (year !== today.year) return { expenses: own, projections: [] };
+  // The year just ended: all twelve months, each of them over.
+  const ended = year === today.year - 1;
+  if (year !== today.year && !ended) return { expenses: own, projections: [] };
 
   const all = [...(input.history ?? []).filter((e) => e.month < `${year}-01`), ...own];
   const amount = new Map(all.map((e) => [`${e.month}|${e.category}`, e.amount]));
   // A month QuickBooks has nothing at all for says nothing about what is usual.
   const hasData = new Set(all.map((e) => e.month));
-  const yearMonths = Array.from({ length: today.month }, (_, i) => monthKey(year, i + 1));
+  const yearMonths = Array.from({ length: ended ? 12 : today.month }, (_, i) => monthKey(year, i + 1));
   const earlier = [...hasData].filter((m) => m < yearMonths[0]).sort();
   const timeline = [...earlier, ...yearMonths];
-  const share = today.day / daysInMonth(year, today.month);
+  const share = ended ? 1 : today.day / daysInMonth(year, today.month);
   const ads = new Map((input.adSpend ?? []).map((a) => [a.month, a.cost]));
 
   /** Estimates for the year's months from `from` on, every month before it taken as it stands. */
@@ -671,7 +685,7 @@ export function projectExpenses(input: {
       const estimated = new Set<string>();
       for (let i = from; i < yearMonths.length; i++) {
         const month = yearMonths[i];
-        const inProgress = i === yearMonths.length - 1;
+        const inProgress = !ended && i === yearMonths.length - 1;
         const actual = amount.get(`${month}|${category}`) ?? 0;
 
         // What is below the estimate: anything short of a whole month for the one in progress, a figure far below usual for one that is over.
@@ -720,6 +734,8 @@ export function projectExpenses(input: {
   // Where the open run begins: back from the current month while each month has something behind.
   const first = new Set(pass(0).map((p) => p.month));
   let start = yearMonths.length - 1;
+  // An ended year's run has to reach its December: with that month complete, its books are done.
+  if (ended && !first.has(yearMonths[start])) return { expenses: own, projections: [] };
   while (start > 0 && first.has(yearMonths[start - 1])) start--;
 
   const projections = pass(start).sort(
