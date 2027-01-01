@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/shared/logger";
 import { describeError } from "@/lib/shared/describe-error";
-import { EXPENSE_CATEGORIES, projectExpenses } from "@/lib/war-room/metrics";
+import { EXPENSE_CATEGORIES, shownExpenses } from "@/lib/war-room/metrics";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import { EXPENSES_FEED, adSpendForEstimates, getSync, listExpenses, saveExpenses } from "@/lib/war-room/store";
 
@@ -25,6 +25,7 @@ const bodySchema = z.object({
  * category entered for a month. `projections` lists the ones the War Room
  * is estimating while QuickBooks looks behind (metrics.ts,
  * projectExpenses): [{ month, category, actual, estimate, adSpend? }].
+ * None while estimates are off (metrics.ts, EXPENSE_ESTIMATES).
  */
 export async function GET(request: NextRequest) {
   const year = Number(request.nextUrl.searchParams.get("year")) || easternParts(new Date()).year;
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
     const [expenses, sync] = await Promise.all([listExpenses(year), getSync(EXPENSES_FEED).catch(() => null)]);
     const now = new Date();
     const projections = sync?.syncedAt
-      ? projectExpenses({
+      ? shownExpenses({
           year,
           now,
           expenses,

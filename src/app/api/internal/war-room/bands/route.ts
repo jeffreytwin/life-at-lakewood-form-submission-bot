@@ -12,7 +12,7 @@ import {
   type AgentGoal,
   type FeedFreshness,
 } from "@/lib/war-room/bands";
-import { easternDate, projectExpenses } from "@/lib/war-room/metrics";
+import { easternDate, shownExpenses } from "@/lib/war-room/metrics";
 import { easternParts } from "@/lib/war-room/sample-metrics";
 import { quickbooksRefreshConfigured } from "@/lib/war-room/quickbooks-refresh";
 import {
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
 
     // The same estimates the page's main numbers use, so the bands add up to them.
     const { expenses, projections } = quickbooks?.syncedAt
-      ? projectExpenses({ year, now, expenses: stored, history, ...adSpendForRows(adRows, now) })
+      ? shownExpenses({ year, now, expenses: stored, history, ...adSpendForRows(adRows, now) })
       : { expenses: stored, projections: [] };
 
     const feeds: FeedFreshness[] = [

@@ -749,6 +749,30 @@ export function projectExpenses(input: {
   return { expenses, projections };
 }
 
+/**
+ * Whether the War Room estimates expenses at all. Off since 2027-01-01:
+ * once the card that pays Google Ads was feeding QuickBooks and the books
+ * had caught up, Jeff asked for every estimated expense to come out, the
+ * rest of the month in progress included ("All of them"). Expenses are
+ * what QuickBooks holds and nothing else. projectExpenses is kept, with
+ * its tests, should estimates be wanted again: turn this back on.
+ */
+export const EXPENSE_ESTIMATES: boolean = false;
+
+/**
+ * The year's expenses as the War Room shows them: QuickBooks' own while
+ * EXPENSE_ESTIMATES is off, projectExpenses' otherwise. The page's main
+ * numbers, the bands and the expenses window all go through here, so they
+ * agree.
+ */
+export function shownExpenses(
+  input: Parameters<typeof projectExpenses>[0],
+  estimate: boolean = EXPENSE_ESTIMATES,
+): ReturnType<typeof projectExpenses> {
+  if (estimate) return projectExpenses(input);
+  return { expenses: input.expenses.filter((e) => e.month.startsWith(`${input.year}-`)), projections: [] };
+}
+
 /** "Oct 2026", "Oct–Dec 2026" for months in a row, or each one named. */
 export function monthRangeLabel(months: string[]): string {
   const sorted = [...new Set(months)].sort();
