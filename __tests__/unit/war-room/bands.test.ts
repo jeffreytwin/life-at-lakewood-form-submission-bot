@@ -457,6 +457,8 @@ describe("where the money goes", () => {
     expect(previousPeriodMonths("quarter", now)).toEqual(["2026-07", "2026-08", "2026-09"]);
     expect(previousPeriodMonths("ytd", now)).toEqual([]);
     expect(previousPeriodMonths("next_year", now)).toEqual([]);
+    // Last year is a whole year, as this year is: held against nothing.
+    expect(previousPeriodMonths("last_year", now)).toEqual([]);
     // Last quarter against the quarter before it.
     expect(previousPeriodMonths("last_quarter", now)).toEqual(["2026-04", "2026-05", "2026-06"]);
     // A custom range against the same number of months just before it, whichever way round it was given.

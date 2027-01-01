@@ -103,7 +103,8 @@ export default function WarRoomPage() {
   // The Custom period's months, once someone has picked them (Jeff, 2026-12-29); until then it is the year so far.
   const [customPicked, setCustomPicked] = useState<CustomRange | null>(null);
   // Last year's months and bands, put before this year's so a period can reach back into them: last month and
-  // last quarter in January, a custom range. Read once the year is known, and again after a Refresh.
+  // last quarter in January, a custom range, and Last Year, all of it (Jeff, 2027-01-01). Read once the year is
+  // known, and again after a Refresh.
   const [lastYear, setLastYear] = useState<{ summary: Summary; bands: Bands | null } | null>(null);
   const [bannerHidden, setBannerHidden] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -264,6 +265,18 @@ export default function WarRoomPage() {
     [summary, now],
   );
 
+  // Last year against its goals, as it ended: the Big Goals card's tab for it (Jeff, 2027-01-01).
+  const lastYearGoals = useMemo(
+    () =>
+      summary && !summary.sample && lastYear
+        ? {
+            year: lastYear.summary.year,
+            goals: goalProgress(lastYear.summary.goals, lastYear.summary.months, 1, { expensesThrough: lastYear.summary.expensesThrough, now }),
+          }
+        : null,
+    [summary, lastYear, now],
+  );
+
   // Last year's months, from the first the hub has anything for, then the year's so far and the ones to come:
   // next year, as a period, is made of the last (Jeff, 2026-12-21).
   const earlierMonths = useMemo(() => (summary && !summary.sample ? monthsFromFirstFigure(lastYear?.summary.months ?? []) : []), [summary, lastYear]);
@@ -315,6 +328,8 @@ export default function WarRoomPage() {
   }, [allMonths, period, now, custom]);
   // What the bands call the period: its name, or a custom range's months.
   const periodLabel = period === "custom" ? monthRangeLabel(periodMonths) || PERIOD_LABELS.custom : PERIOD_LABELS[period];
+  // Last Year is only offered with last year's months in hand; should they go, the period falls back to the year so far.
+  const lastYearPicked = period === "last_year" && earlierMonths.length > 0;
   // A custom range with no month begun yet has nothing booked or spent in it, as Next Year hasn't.
   const notBegun = period === "custom" && chartMonths.length > 0 && chartMonths.every((m) => m.upcoming) ? periodLabel : null;
 
@@ -374,6 +389,7 @@ export default function WarRoomPage() {
             loading={!summary && !summaryError}
             error={summary?.goalsError ?? (summary ? null : summaryError)}
             onSaved={loadSummary}
+            previous={lastYearGoals}
           />
         </div>
         <StatusCard
@@ -386,6 +402,7 @@ export default function WarRoomPage() {
               ? { range: custom, min: allMonths[0].month, max: allMonths[allMonths.length - 1].month, onChange: setCustomPicked }
               : undefined
           }
+          hasLastYear={earlierMonths.length > 0}
           notBegun={notBegun}
           source={{
             sample: summary?.sample ?? true,
@@ -437,14 +454,16 @@ export default function WarRoomPage() {
             <AgentPerformanceBand
               rows={rows?.peopleMonths ?? null}
               agents={bands?.agents ?? []}
-              goals={bands?.agentGoals ?? []}
+              // Last year as the period is held to last year's goals, all of the year gone by (Jeff, 2027-01-01).
+              goals={lastYearPicked ? (lastYear?.bands?.agentGoals ?? []) : (bands?.agentGoals ?? [])}
               months={periodMonths}
-              year={summary.year}
-              yearShare={yearElapsed(summary.year, now)}
+              year={lastYearPicked ? summary.year - 1 : summary.year}
+              yearShare={lastYearPicked ? 1 : yearElapsed(summary.year, now)}
               periodLabel={periodLabel}
               loading={!bands && !bandsFailed}
               onGoalsSaved={loadBands}
               nextYear={period === "next_year"}
+              ended={lastYearPicked}
             />
             <FreshnessLine
               feeds={bands?.feeds ?? null}

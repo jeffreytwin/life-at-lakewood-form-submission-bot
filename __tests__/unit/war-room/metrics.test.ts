@@ -422,6 +422,14 @@ describe("income still expected from the closings on the calendar", () => {
     expect(monthsInPeriod(all, "next_year", DEC).map((m) => m.month)).toEqual(Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`));
     // The year to date stops at this month, months to come or not.
     expect(monthsInPeriod(all, "ytd", DEC)).toHaveLength(12);
+    // Last year (Jeff, 2027-01-01): once the year turns, all twelve of the months just ended, and nothing of the new year.
+    const JAN = new Date("2027-01-01T15:00:00Z");
+    const turned = [...all.filter((m) => m.month < "2027-01"), ...buildMonthMetrics({ year: 2027, now: JAN, contracts: [], expenses: [], closings }).months];
+    expect(monthsInPeriod(turned, "last_year", JAN).map((m) => m.month)).toEqual(Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`));
+    expect(monthsInPeriod(turned, "ytd", JAN).map((m) => m.month)).toEqual(["2027-01"]);
+    // It is over: nothing is still expected in it. Without last year's months in hand it is empty.
+    expect(periodOutlook(turned, "last_year", JAN)).toMatchObject({ expectedIncome: 0, expectedClosings: 0, expectedMonths: [], through: null });
+    expect(monthsInPeriod(all, "last_year", DEC)).toEqual([]);
   });
 
   it("counts the month in progress's expected income in realized profit, and never in the income that has closed", () => {
