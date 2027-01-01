@@ -21,6 +21,7 @@ import { ROOM_ORDER, type GalleryMeta, type NormalizedPlan, type Room } from "@/
 import { orderGallery, type GalleryInput, type OrderedGallery } from "@/lib/floorplans/gallery-order";
 import { askableBatches } from "@/lib/floorplans/media";
 import { fetchPictures, imageBlock } from "@/lib/floorplans/claude-image";
+import { pictureKey } from "@/lib/floorplans/extractors/plan-page";
 
 const MODEL = "claude-opus-5";
 
@@ -222,9 +223,12 @@ export async function labelPhotos(urls: string[], parallel = PARALLEL): Promise<
  * rather than the front, and with nothing to lead them the kitchen did,
  * and a quick move-in shows the site its first picture alone (Jeff,
  * 2026-09-23).
+ *
+ * `stated` is the picture the builder's page shows for the home itself
+ * (statedLead), which leads whatever the others are seen to show.
  */
-export function sortByRooms(urls: string[], labels: Map<string, PhotoLabel | null>): OrderedGallery {
-  const lead = urls.find((src) => labels.get(src) === "front") ?? urls.find((src) => labels.get(src) === "exterior");
+export function sortByRooms(urls: string[], labels: Map<string, PhotoLabel | null>, stated: string | null = null): OrderedGallery {
+  const lead = (stated && urls.includes(stated) ? stated : undefined) ?? urls.find((src) => labels.get(src) === "front") ?? urls.find((src) => labels.get(src) === "exterior");
   const items: GalleryInput[] = urls.map((src) => {
     const label = labels.get(src) ?? null;
     if (src === lead) return { src, kind: "primary" as const };
@@ -233,6 +237,21 @@ export function sortByRooms(urls: string[], labels: Map<string, PhotoLabel | nul
     return { src, room: label as Room | null };
   });
   return orderGallery(items);
+}
+
+/**
+ * The photo of a gallery that its builder's page shows for that very home
+ * (leadPicture), however the gallery spells it, or null where the page
+ * named none or the gallery does not have it. Which of a design's
+ * elevations is "the front" cannot be told by looking: each is the front of
+ * a house, one is called so and the rest "exterior", and five Perry homes
+ * built in elevations 30 and 50 of the 3024F were proposed with its
+ * elevation 1, which their pages do not show (Jeff, 2027-01-01). Pure.
+ */
+export function statedLead(plan: Partial<Pick<NormalizedPlan, "galleryImages" | "leadPicture">>): string | null {
+  if (!plan.leadPicture) return null;
+  const key = pictureKey(plan.leadPicture);
+  return (plan.galleryImages ?? []).find((url) => pictureKey(url) === key) ?? null;
 }
 
 /**
@@ -286,7 +305,7 @@ export function withLookedAtRooms(plan: NormalizedPlan, looked: Map<string, Phot
     return label;
   };
   const labels = new Map(urls.map((url) => [url, looked.get(url) ?? presumed(url)] as const));
-  const ordered = sortByRooms(urls, labels);
+  const ordered = sortByRooms(urls, labels, statedLead(plan));
   const meta = Object.fromEntries(
     ordered.urls.map((url) => [url, { ...ordered.meta[url], caption: plan.galleryMeta?.[url]?.caption ?? null }])
   );
@@ -307,12 +326,13 @@ export function withLookedAtRooms(plan: NormalizedPlan, looked: Map<string, Phot
  * (sortByRooms), and one that does not gives way as before (Pulte's "Peace
  * of Mind" graphic). Each picture once, in the order the plans came. Pure.
  */
-export function unseenLeads(plans: Pick<NormalizedPlan, "galleryImages">[], looked: Map<string, PhotoLabel | null>): string[] {
+export function unseenLeads(plans: Pick<NormalizedPlan, "galleryImages" | "leadPicture">[], looked: Map<string, PhotoLabel | null>): string[] {
   const leads = new Set<string>();
   for (const plan of plans) {
     const urls = plan.galleryImages ?? [];
     const lead = urls[0];
-    if (urls.length < 2 || !lead || looked.has(lead)) continue;
+    // One the page names as the home's own leads without a look.
+    if (urls.length < 2 || !lead || looked.has(lead) || statedLead(plan) === lead) continue;
     if (urls.some((url) => looked.get(url) === "front")) leads.add(lead);
   }
   return [...leads];

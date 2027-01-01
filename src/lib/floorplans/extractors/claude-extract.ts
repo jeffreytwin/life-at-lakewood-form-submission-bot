@@ -29,6 +29,7 @@ import { looksLikeHighlights, looksLikeSpecList, looksLikeTagline, writtenInSent
 import { seriesOf as seriesOfPage } from "@/lib/floorplans/series-labels";
 import { ashtonPictures, ashtonTour, isAshtonPage } from "@/lib/floorplans/extractors/ashton";
 import { isMedallionPage, medallionTour } from "@/lib/floorplans/extractors/medallion";
+import { isPerryPage, perryHomePicture } from "@/lib/floorplans/extractors/perry";
 import { isRichmondPage, richmondHeroPictures, richmondHomeGallery, richmondTour } from "@/lib/floorplans/extractors/richmond";
 import { isWilliamRyanPage, williamRyanPictures } from "@/lib/floorplans/extractors/william-ryan";
 import { relatedNameFromPage } from "@/lib/floorplans/quick-move-ins";
@@ -1289,9 +1290,17 @@ export async function readPlanPageWithClaude(
     page = withoutBlanks((toolUse?.input ?? {}) as ExtractedPlanPage);
     await rememberRead(plan.sourceUrl, "plan", digest, variant, page, PLAN_READ_MODEL, content);
   }
+  // A Perry home's own picture leads its gallery, ahead of its design's
+  // other elevations (perry.ts). Where the list gave the same picture, the
+  // list's spelling of it stands, as it did before.
+  const perryHome = home && isPerryPage(page_.url || plan.sourceUrl);
+  const own = perryHome ? perryHomePicture(html) : null;
+  const ownListed = own ? plan.galleryImages.find((src) => pictureKey(src) === pictureKey(own)) : undefined;
+  const ownLead = ownListed ?? own;
   // One photograph once, at the largest size any spelling asks for.
   const { photos, enlarged } = onePerPicture(
     [
+      ...(ownLead ? [ownLead] : []),
       ...plan.galleryImages,
       ...pictureAddresses(page.photoImages),
       ...outsides.map((i) => i.src),
@@ -1340,7 +1349,10 @@ export async function readPlanPageWithClaude(
     said[fullSize(image.src, html)] = { caption, room: classifyRoom(caption), kind: "photo" };
   }
   const outside = Object.fromEntries([
-    ...carried.filter((i) => i.outside).map((i) => [fullSize(i.src, html), OUTSIDE_META] as const),
+    // Nor the home's own picture, which leads.
+    ...carried
+      .filter((i) => i.outside && !(ownLead && pictureKey(i.src) === pictureKey(ownLead)))
+      .map((i) => [fullSize(i.src, html), OUTSIDE_META] as const),
     // Not the picture the list led with: it stays the plan's main picture
     // though it is also one of the elevations.
     ...outsides
@@ -1458,6 +1470,8 @@ export async function readPlanPageWithClaude(
     ...(ownTour ? { tourStated: true } : {}),
     ...(ownTour && !ownTour.tour ? { virtualTourImage: null } : {}),
     galleryImages: photos,
+    // Null where the page names none, so one an earlier run read is cleared.
+    ...(perryHome ? { leadPicture: ownLead ?? null } : {}),
     blueprintImages: blueprints,
     // What the list said of a picture stays with it at its larger size.
     galleryMeta: {

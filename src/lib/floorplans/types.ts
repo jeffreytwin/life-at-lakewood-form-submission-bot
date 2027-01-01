@@ -67,6 +67,12 @@ export interface NormalizedPlan {
   copiesOf?: Record<string, string>;
   /** A waiting change only: every photo of its gallery has been looked at and the gallery put in order (sort-queue.ts). */
   photosSorted?: boolean;
+  /**
+   * The picture the builder's page shows for this very home, where its
+   * data says which that is (perry.ts). It leads the gallery whatever the
+   * photos are seen to show (photo-rooms.ts, statedLead).
+   */
+  leadPicture?: string | null;
   /** The builder's own description of the plan, when the page gives one. */
   description?: string | null;
   /** Virtual tour link: a Matterport share link, an InsideMaps walkthrough, whatever the builder offers. */

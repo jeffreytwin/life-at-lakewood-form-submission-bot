@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase/client";
 import { logger } from "@/lib/shared/logger";
-import { labelPhotos, sortByRooms } from "@/lib/floorplans/photo-rooms";
+import { labelPhotos, sortByRooms, statedLead } from "@/lib/floorplans/photo-rooms";
 import { samePhotos, withoutDuplicates } from "@/lib/floorplans/photo-duplicates";
 import { withRunContext } from "@/lib/floorplans/run-context";
 
@@ -32,19 +32,20 @@ export async function POST(
     const body = await request.json().catch(() => null);
     const asked: unknown = body?.galleryImages;
 
+    const { data: change, error } = await supabase
+      .from("fp_pending_changes")
+      .select("proposed_record")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw error;
+    const rec = (change?.proposed_record ?? {}) as { galleryImages?: string[]; leadPicture?: string | null };
+
     // The overlay's list where it sent one, else the row's own.
     let gallery: string[];
     if (Array.isArray(asked) && asked.every((u) => typeof u === "string")) {
       gallery = asked as string[];
     } else {
-      const { data: change, error } = await supabase
-        .from("fp_pending_changes")
-        .select("proposed_record")
-        .eq("id", id)
-        .maybeSingle();
-      if (error) throw error;
       if (!change) return NextResponse.json({ error: "Change not found" }, { status: 404 });
-      const rec = (change.proposed_record ?? {}) as { galleryImages?: string[] };
       gallery = Array.isArray(rec.galleryImages) ? rec.galleryImages : [];
     }
     gallery = gallery.filter((url, i) => url && gallery.indexOf(url) === i);
@@ -52,7 +53,7 @@ export async function POST(
 
     const [labels, duplicates] = await withRunContext({ source: "sort-button" }, () => Promise.all([labelPhotos(gallery), samePhotos(gallery)]));
     const once = withoutDuplicates(gallery, duplicates.same);
-    const ordered = sortByRooms(once.urls, labels);
+    const ordered = sortByRooms(once.urls, labels, statedLead({ galleryImages: once.urls, leadPicture: rec.leadPicture }));
     const placed = once.urls.filter((url) => labels.get(url)).length;
     logger.info("Floor plan photos sorted by what they show", { id, photos: gallery.length, placed, removed: once.removed.length });
     return NextResponse.json({
