@@ -841,6 +841,23 @@ describe("the bands, rendered", () => {
     for (const gone of ["Booked (post-split)", "Spent", "Profit / Loss"]) expect(next).not.toContain(gone);
     // Months to come with no closing on the calendar: nothing to draw.
     expect(renderToStaticMarkup(createElement(MoneyChart, { months: [ahead("2027-01"), ahead("2027-02")] as never }))).toBe("");
+
+    // This year's chart runs on through the months to come (Jeff, 2027-01-01): the month in progress as it is, then
+    // each later month with only what its closings are expected to bring in.
+    const year = renderToStaticMarkup(
+      createElement(MoneyChart, { months: [month("2027-01", { expectedIncome: 10000, expectedClosings: 2 }), ahead("2027-02", { expectedIncome: 50000, expectedClosings: 4 }), ahead("2027-03")] as never }),
+    );
+    expect(year).toContain("Booked (post-split)");
+    expect(year).toContain("Income still expected");
+    expect(year).toContain("Jan 2027: booked $20K, income $40K of which $10K still expected, expenses $8K. Open for its contracts and expenses");
+    expect(year).toContain("Feb 2027: $50K expected from 4 closings to come. Open for the closings");
+    expect(year).toContain("Mar 2027: no closings on the calendar yet");
+    // February's bar is all expected income: the whole of it hatched, at the top of a $50K axis.
+    expect(year).toMatch(/<div class="wr-chart-bar" style="height:100%"><i class="wr-chart-hatch" style="color:#00b894;height:100%"><\/i>/);
+    // In the table a month to come has its expected income and dashes elsewhere: no $0 booked or spent, no profit with nothing against it.
+    expect(year).toMatch(/Feb 2027<\/button><\/td><td[^>]*>—<\/td><td[^>]*>\$50K<\/td><td[^>]*>\$50K<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><td[^>]*>—<\/td><\/tr>/);
+    expect(year).toMatch(/Mar 2027<\/button><\/td>(<td[^>]*>—<\/td>){6}<\/tr>/);
+    expect(year).toMatch(/Jan 2027<\/button><\/td><td[^>]*>\$20K<\/td><td[^>]*>\$40K<\/td><td[^>]*>\$10K<\/td><td[^>]*>\$8K<\/td><td[^>]*class="wr-good">\+\$12K<\/td><td[^>]*class="wr-good">\+\$32K<\/td>/);
   });
 
   it("opens the closings in a window that reads them when it opens, and a month's from the month", () => {

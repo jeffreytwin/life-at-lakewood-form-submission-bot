@@ -9,6 +9,7 @@ import {
   goalProgress,
   hasClosed,
   monthLabel,
+  chartMonthsInPeriod,
   monthsInPeriod,
   paceStatus,
   periodOutlook,
@@ -430,6 +431,35 @@ describe("income still expected from the closings on the calendar", () => {
     // It is over: nothing is still expected in it. Without last year's months in hand it is empty.
     expect(periodOutlook(turned, "last_year", JAN)).toMatchObject({ expectedIncome: 0, expectedClosings: 0, expectedMonths: [], through: null });
     expect(monthsInPeriod(all, "last_year", DEC)).toEqual([]);
+  });
+
+  it("draws this quarter and this year on to their end, through the months to come (Jeff, 2027-01-01)", () => {
+    const JAN = new Date("2027-01-01T15:00:00Z");
+    const last = buildMonthMetrics({ year: 2026, now: JAN, contracts: [], expenses: [], closings }).months;
+    const all = [...last, ...buildMonthMetrics({ year: 2027, now: JAN, contracts: [], expenses: [], closings }).months, ...buildUpcomingMonths({ now: JAN, closings })];
+    const drawn = (period: Parameters<typeof chartMonthsInPeriod>[1], custom?: Parameters<typeof chartMonthsInPeriod>[3]) =>
+      chartMonthsInPeriod(all, period, JAN, custom).map((m) => m.month);
+    // This year: January, then the eleven months that haven't begun, and nothing of the year after.
+    expect(drawn("ytd")).toEqual(Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`));
+    const year = chartMonthsInPeriod(all, "ytd", JAN);
+    expect(year[0].upcoming).toBeUndefined();
+    expect(year.slice(1).every((m) => m.upcoming)).toBe(true);
+    // The ones to come carry what their closings are expected to bring in, and only that.
+    expect(year[3]).toMatchObject({ month: "2027-04", expectedIncome: 3500, expectedClosings: 2, postSplit: 0, adSpend: 0 });
+    // This quarter: to March.
+    expect(drawn("quarter")).toEqual(["2027-01", "2027-02", "2027-03"]);
+    // What the tiles and the bands count is unchanged: the year so far.
+    expect(monthsInPeriod(all, "ytd", JAN).map((m) => m.month)).toEqual(["2027-01"]);
+    // The other periods are drawn as they were.
+    expect(drawn("month")).toEqual(["2027-01"]);
+    expect(drawn("last_month")).toEqual(["2026-12"]);
+    expect(drawn("last_quarter")).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(drawn("last_year")).toHaveLength(12);
+    expect(drawn("next_year")).toEqual(Array.from({ length: 12 }, (_, i) => `2028-${String(i + 1).padStart(2, "0")}`));
+    expect(drawn("custom", { from: "2026-12", to: "2027-02" })).toEqual(["2026-12", "2027-01", "2027-02"]);
+    // In December nothing of the year is still to come, and without the months to come in hand there is nothing to add.
+    expect(chartMonthsInPeriod([...last, ...buildUpcomingMonths({ now: DEC, closings })], "ytd", DEC)).toHaveLength(12);
+    expect(chartMonthsInPeriod(all.filter((m) => !m.upcoming), "ytd", JAN).map((m) => m.month)).toEqual(["2027-01"]);
   });
 
   it("counts the month in progress's expected income in realized profit, and never in the income that has closed", () => {

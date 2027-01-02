@@ -415,15 +415,17 @@ export function MoneyChart({
                       {monthLabel(d.month)}
                     </button>
                   </td>
-                  {!ahead && <td style={NUM}>{money(d.booked)}</td>}
-                  {!ahead && hasReceived && <td style={NUM}>{money(d.received + d.expected)}</td>}
+                  {/* A month to come among months gone by (this year's chart runs to December): nothing is booked or
+                      spent in it yet, so those read as a dash, not as $0 or as a profit with no expenses against it. */}
+                  {!ahead && <td style={NUM}>{d.upcoming ? "—" : money(d.booked)}</td>}
+                  {!ahead && hasReceived && <td style={NUM}>{d.upcoming ? dash(d.expected, money(d.expected)) : money(d.received + d.expected)}</td>}
                   {ahead && <td style={NUM}>{dash(d.expectedClosings, count(d.expectedClosings))}</td>}
                   {anyExpected && <td style={NUM}>{dash(d.expected, money(d.expected))}</td>}
                   {anyUnmarked && <td style={NUM}>{dash(d.unmarked, money(d.unmarked))}</td>}
-                  {!ahead && <td style={NUM}>{money(d.spent)}</td>}
+                  {!ahead && <td style={NUM}>{d.upcoming ? "—" : money(d.spent)}</td>}
                   {anyEstimate && <td style={NUM}>{dash(d.estimated, money(d.estimated))}</td>}
-                  {!ahead && <ResultCell amount={d.booked - d.spent} />}
-                  {!ahead && hasReceived && <ResultCell amount={d.received + d.expected - d.spent} />}
+                  {!ahead && <ResultCell amount={d.upcoming ? 0 : d.booked - d.spent} />}
+                  {!ahead && hasReceived && <ResultCell amount={d.upcoming ? 0 : d.received + d.expected - d.spent} />}
                 </tr>
               ))}
             </tbody>

@@ -275,6 +275,25 @@ export function monthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now
   }
 }
 
+/**
+ * The months the chart draws for a period (Jeff, 2027-01-01: the income
+ * expected later on, "for forecasting purposes"): the period's own, and
+ * for this quarter and this year the ones in it that haven't begun, each
+ * with only the closings on its calendar (buildUpcomingMonths). The tiles
+ * and the bands below still count the period's own months alone. The
+ * other periods are drawn as they are: this month has no month to come,
+ * the ones gone by are over, next year is all months to come, and a
+ * custom range already reaches as far ahead as it is set to.
+ */
+export function chartMonthsInPeriod(months: MonthMetrics[], period: StatusPeriod, now: Date, custom?: CustomRange | null): MonthMetrics[] {
+  const own = monthsInPeriod(months, period, now, custom);
+  if (period !== "quarter" && period !== "ytd") return own;
+  const { year, month } = easternParts(now);
+  const current = `${year}-${String(month).padStart(2, "0")}`;
+  const end = period === "quarter" ? shiftMonth(quarterStart(current), 2) : `${year}-12`;
+  return [...own, ...months.filter((m) => m.upcoming && m.month > current && m.month <= end)];
+}
+
 /** What a period still expects from the closings on the calendar, and what it counts as closed without Salesforce saying so. */
 export interface PeriodOutlook {
   /** Post-split on the closings still to come, from today to the end of the period's span */

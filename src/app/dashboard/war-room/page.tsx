@@ -18,6 +18,7 @@ import {
   PERIOD_LABELS,
   goalProgress,
   monthRangeLabel,
+  chartMonthsInPeriod,
   monthsInPeriod,
   periodOutlook,
   periodTotals,
@@ -316,10 +317,13 @@ export default function WarRoomPage() {
   const [closingsOpen, setClosingsOpen] = useState(false);
   const closingMonths = useMemo(() => (outlook ? [...new Set([...outlook.unmarkedMonths, ...outlook.expectedMonths])].sort() : []), [outlook]);
 
-  // The period's months: the chart draws them (Jeff, 2026-12-19: it follows the period picked, as the tiles
-  // above it do), and the lower bands add them up, against the ones before.
-  const chartMonths = useMemo(() => (summary ? monthsInPeriod(allMonths, period, now, custom) : []), [summary, allMonths, period, now, custom]);
-  const periodMonths = useMemo(() => chartMonths.map((m) => m.month), [chartMonths]);
+  // The period's months: the lower bands add them up, against the ones before, and the chart draws them (Jeff,
+  // 2026-12-19: it follows the period picked, as the tiles above it do). For this quarter and this year the chart
+  // runs on to the end of the period, through the months still to come and what their closings are expected to
+  // bring in (Jeff, 2027-01-01).
+  const ownMonths = useMemo(() => (summary ? monthsInPeriod(allMonths, period, now, custom) : []), [summary, allMonths, period, now, custom]);
+  const chartMonths = useMemo(() => (summary ? chartMonthsInPeriod(allMonths, period, now, custom) : []), [summary, allMonths, period, now, custom]);
+  const periodMonths = useMemo(() => ownMonths.map((m) => m.month), [ownMonths]);
   // Held against the months before only where there are figures for every one of them.
   const previousMonths = useMemo(() => {
     const known = new Set(allMonths.filter((m) => !m.upcoming).map((m) => m.month));
@@ -331,7 +335,7 @@ export default function WarRoomPage() {
   // Last Year is only offered with last year's months in hand; should they go, the period falls back to the year so far.
   const lastYearPicked = period === "last_year" && earlierMonths.length > 0;
   // A custom range with no month begun yet has nothing booked or spent in it, as Next Year hasn't.
-  const notBegun = period === "custom" && chartMonths.length > 0 && chartMonths.every((m) => m.upcoming) ? periodLabel : null;
+  const notBegun = period === "custom" && ownMonths.length > 0 && ownMonths.every((m) => m.upcoming) ? periodLabel : null;
 
   return (
     <div className="wr">
