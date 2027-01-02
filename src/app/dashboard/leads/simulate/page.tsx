@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, Fragment } from "react";
 import type { Location } from "@/lib/supabase/types";
+import FormSubmissionTabs from "../tabs";
 
 type SimMode = "single" | "bulk" | "30day";
 
@@ -256,6 +257,7 @@ export default function SimulatePage() {
           database. All times use Eastern (New York) timezone.
         </p>
       </div>
+      <FormSubmissionTabs />
 
       {/* Mode tabs */}
       <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>

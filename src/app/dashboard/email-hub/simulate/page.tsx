@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import type { Location } from "@/lib/supabase/types";
+import EmailTabs from "../tabs";
 
 interface DraftResponse {
   draft_id: string;
@@ -133,6 +134,7 @@ export default function EmailSimulatePage() {
           Compose a mock inbound email and see how the AI responds.
         </p>
       </div>
+      <EmailTabs />
 
       {error && (
         <div

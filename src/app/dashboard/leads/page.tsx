@@ -6,6 +6,7 @@ import { formatDateTimeET, formatTimeET } from "@/lib/shared/format-date";
 import { suppressNextSoundForLead } from "@/components/StatusSoundMonitor";
 import { emitLeadEvent } from "@/lib/lead-events";
 import { STATUS_SOUNDS, playSound } from "@/lib/notification-sounds";
+import FormSubmissionTabs from "./tabs";
 
 interface Lead {
   id: string;
@@ -440,6 +441,7 @@ export default function LeadsPage() {
         <h2>Form Submissions</h2>
         <p>Track incoming form submissions and their routing status</p>
       </div>
+      <FormSubmissionTabs />
 
       <div className="card">
         <div className="card-header">
