@@ -41,17 +41,67 @@ export function draftReadyText(
   return note ? `${body}\n\n${note}` : body;
 }
 
+/** Why Jeff hasn't read an auto-approved draft, overnight. */
+export const JEFF_ASLEEP_LINE = "Jeff is likely sleeping";
+
+/**
+ * Why Jeff hasn't read an auto-approved draft, in the daytime. One is picked
+ * at random for each text. Each is followed by " - please review the draft
+ * carefully before sending", so none ends in punctuation. Keep them obviously
+ * made up (nobody should think Jeff is really at a closing) and in plain
+ * keyboard characters: an emoji or curly quote makes the text cost more.
+ */
+export const JEFF_DAYTIME_LINES: readonly string[] = [
+  "Jeff is out saving the world before bedtime",
+  "Jeff is teaching an alligator to use a turn signal",
+  "Jeff is negotiating a peace treaty between the sandhill cranes and the golfers",
+  "Jeff is wrestling a bear (the bear started it)",
+  "Jeff is on a secret mission and was never here",
+  "Jeff is sneaking past a very suspicious goose",
+  "Jeff is getting his cape dry cleaned",
+  "Jeff is training for the Olympic napping team",
+  "Jeff is fighting crime in a very tight costume",
+  "Jeff is giving Batman some pointers",
+  "Jeff is arm wrestling a manatee and losing",
+  "Jeff is stuck in a staring contest with a pelican",
+  "Jeff is searching for buried treasure on Siesta Key",
+  "Jeff is being chased by a flock of angry flamingos",
+  "Jeff is hiding from the robots he built",
+  "Jeff is on the moon, where the cell service is terrible",
+  "Jeff is riding a dolphin to his next appointment",
+  "Jeff is busy inventing the eighth day of the week",
+  "Jeff is explaining the internet to a tortoise",
+  "Jeff is auditioning to be the next James Bond",
+  "Jeff is rescuing a kitten from a very tall palm tree",
+  "Jeff is stopping an asteroid with a pickleball paddle",
+  "Jeff is teaching squirrels to waterski",
+  "Jeff is locked in a dance battle he cannot afford to lose",
+  "Jeff is lost in a corn maze and too proud to ask for directions",
+  "Jeff is time traveling and will be back yesterday",
+  "Jeff is hunting for Bigfoot and has a really good feeling about today",
+  "Jeff is helping Santa debug the naughty list",
+  "Jeff is herding cats, and the cats are winning",
+  "Jeff is hosting a tea party for some very demanding pirates",
+];
+
+/** Jeff's whereabouts for an auto-approved text: asleep in quiet hours, up to something otherwise. */
+export function jeffAwayLine(quietHours: boolean): string {
+  if (quietHours) return JEFF_ASLEEP_LINE;
+  return JEFF_DAYTIME_LINES[Math.floor(Math.random() * JEFF_DAYTIME_LINES.length)];
+}
+
 /**
  * Sent when a new draft is approved automatically, with nobody having read
  * it first. The owner comes before the warning so it is not the last line of
- * a long text.
+ * a long text. `awayLine` comes from jeffAwayLine.
  */
 export function autoApprovedDraftReadyText(
   locationName: string | null,
   leadName: string | null,
-  owner?: OwnerNote | null
+  owner: OwnerNote | null | undefined,
+  awayLine: string
 ): string {
-  return `${draftReadyText(locationName, leadName, owner)}\n\nJeff is likely sleeping - please review the draft carefully before sending`;
+  return `${draftReadyText(locationName, leadName, owner)}\n\n${awayLine} - please review the draft carefully before sending`;
 }
 
 /** Sent as a nudge about an approved draft that has not gone out. */

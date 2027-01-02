@@ -31,7 +31,8 @@ import {
 import { selectHandoffAgent } from "@/lib/routing/select-handoff-agent";
 import { threadOwnerName } from "@/lib/email/thread-owner";
 import { loadOwnerAgent } from "@/lib/email/owner-agent";
-import { autoApprovedDraftReadyText, type OwnerNote } from "@/lib/email/draft-texts";
+import { autoApprovedDraftReadyText, jeffAwayLine, type OwnerNote } from "@/lib/email/draft-texts";
+import { isQuietHoursClockNow } from "@/lib/routing/quiet-hours";
 import { stripQuotedText } from "./quote";
 import { getTwilioClient, getTwilioPhoneNumber } from "@/lib/twilio/client";
 import type { EmailAccount, GmailCredentials } from "@/lib/supabase/types";
@@ -804,7 +805,8 @@ async function maybeAutoApproveDraft(
     let smsBody = autoApprovedDraftReadyText(
       locationName && locationName !== "General" ? locationName : null,
       leadName ?? null,
-      flags.owner
+      flags.owner,
+      jeffAwayLine(await isQuietHoursClockNow())
     );
     if (flags.handoffWithoutCc) {
       smsBody += "\n\nThis draft mentions CCing a teammate, but nobody is CC'd - fix that before sending";
