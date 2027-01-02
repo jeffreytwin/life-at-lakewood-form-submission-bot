@@ -2,6 +2,14 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // Where Simulation was before it moved into Form Submissions and Email
+  // (Jeff, 2027-01-01), for anyone with the old address saved.
+  async redirects() {
+    return [
+      { source: "/dashboard/simulation", destination: "/dashboard/leads/simulate", permanent: false },
+      { source: "/dashboard/simulate", destination: "/dashboard/leads/simulate", permanent: false },
+    ];
+  },
   // The headless browser the render_claude engine uses ships its own
   // binaries; bundling them breaks the unpack, so they stay external.
   serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core"],

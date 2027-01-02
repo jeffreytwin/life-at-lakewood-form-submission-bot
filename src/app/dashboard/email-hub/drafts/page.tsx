@@ -7,6 +7,7 @@ import { emitLeadEvent } from "@/lib/lead-events";
 import { stripQuotedText } from "@/lib/gmail/quote";
 import { formatDateET } from "@/lib/shared/format-date";
 import LeadDistributionCard from "../../lead-distribution-card";
+import EmailTabs from "../tabs";
 
 type EmailDraftStatus = "drafted" | "approved" | "sent" | "discarded";
 type TrainingCategory =
@@ -899,6 +900,7 @@ function EmailDraftsPageInner() {
         <h2>Email Drafts</h2>
         <p>Review, edit, and approve AI-generated email drafts.</p>
       </div>
+      <EmailTabs />
 
       {/* Filter bar */}
       <div className="card" style={{ marginBottom: 16 }}>

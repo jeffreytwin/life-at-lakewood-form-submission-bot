@@ -160,6 +160,8 @@ export default function Sidebar({
 
   function isActive(href: string) {
     if (href === "/dashboard") return pathname === href;
+    // Email opens on its drafts; the simulation is its other tab.
+    if (href === "/dashboard/email-hub/drafts" && pathname === "/dashboard/email-hub/simulate") return true;
     // The campaign is a tab of Floor Plans (Jeff, 2026-09-21), so Floor
     // Plans is lit for it too.
     return pathname?.startsWith(href) ?? false;
@@ -235,16 +237,6 @@ export default function Sidebar({
               </Link>
             </li>
           ))}
-          <li>
-            <Link
-              href="/dashboard/simulation"
-              className={isActive("/dashboard/simulation") || pathname === "/dashboard/simulate" || pathname === "/dashboard/email-hub/simulate" ? "active" : ""}
-              onClick={onClose}
-            >
-              <span className="nav-icon">{"\u2699"}</span>
-              Simulation
-            </Link>
-          </li>
           <li>
             <Link
               href="/dashboard/war-room"
