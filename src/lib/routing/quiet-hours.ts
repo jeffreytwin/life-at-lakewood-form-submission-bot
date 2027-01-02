@@ -124,6 +124,20 @@ export function getEffectiveQuietHoursEnd(
 
 
 /**
+ * Whether it is currently night by the quiet hours clock. Goes by the times
+ * alone, whether or not Night Mode is switched on: the switch decides how
+ * leads are routed, not what time it is. Says night if the check fails.
+ */
+export async function isQuietHoursClockNow(): Promise<boolean> {
+  try {
+    const settings = await getQuietHoursSettings();
+    return isInQuietHours(settings.quiet_hours_start, getEffectiveQuietHoursEnd(settings));
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Calculate the deferred expiration time — the next occurrence of quiet_hours_end
  * in Eastern Time, returned as an ISO string.
  *
